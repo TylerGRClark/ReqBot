@@ -82,7 +82,7 @@ export default function ChecklistPreviewView() {
                 {data.summary.total_items} item{data.summary.total_items !== 1 ? 's' : ''}
                 {flaggedCount > 0 && (
                   <span className="ml-2 text-amber-700">
-                    · {flaggedCount} with a hint to check
+                    · {flaggedCount} with a heads-up
                   </span>
                 )}
               </p>
@@ -95,7 +95,7 @@ export default function ChecklistPreviewView() {
                     onChange={e => setFlaggedOnly(e.target.checked)}
                     className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   />
-                  Hints only
+                  Heads-up only
                 </label>
               )}
             </div>

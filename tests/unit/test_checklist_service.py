@@ -118,9 +118,10 @@ def test_generate_returns_envelope_keys(tmp_path):
     processed_dir = _make_doc(tmp_path, "testdoc", [COMPLETE_REQ])
     result = generate(processed_dir, "testdoc", "cybersecurity")
     assert result["format"] == "reqbot-checklist"
-    assert result["format_version"] == "1.2"
+    assert result["format_version"] == "1.3"
     assert "generated_at" in result
     assert result["generator"]["tool"] == "reqbot"
+    assert all(isinstance(i["heads_up"], list) for i in result["items"])  # format 1.3: plain-English notes on what to double-check (empty for a clean row)
     assert "testdoc" in result["generator"]["command"]
     assert result["document"]["document_id"] == COMPLETE_REQ["document_id"]
     assert result["document"]["source_pdf"] == COMPLETE_REQ["source_pdf"]

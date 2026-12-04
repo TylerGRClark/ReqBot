@@ -116,6 +116,53 @@ def item_flags(quote: str, source_ref: str, applies: str, extra_verbs=()) -> lis
     return flags
 
 
+# Plain-English wording for a row's hints and review reasons: what the "Heads-up" column says. Anything not listed falls back to its own code, spelled out.
+_HEADS_UP_FLAGS = {
+    "starts_mid_sentence": "Starts mid-sentence; read the passage",
+    "list_item": "A list item; its lead-in is in the passage",
+    "table_fragment": "From a table; check the full row",
+    "no_stated_actor": "Doesn't say who must do this",
+    "applicability_statement": "Says who this applies to; not an action to check",
+    "definition_or_description": "Reads like a definition, not a requirement",
+    "no_passage": "No surrounding passage was found",
+    "quote_not_located_in_passage": "Quote not found in the passage; check the source",
+}
+_HEADS_UP_REASONS = {
+    "missing-source-ref": "No paragraph number found",
+    "missing-section-title-path": "Section heading missing",
+    "missing-page-refs": "Page number missing",
+    "profile-mismatch": "Read under a different profile than this checklist",
+}
+_HEADS_UP_QUESTION_REASONS = {
+    "question-has-terms-not-in-row": "Draft question uses terms not found in the requirement: {}",
+    "question-actor-not-in-row": "Draft question names {}, found only in the surrounding text, not the requirement",
+}
+
+
+def _spell_out(code: str) -> str:
+    text = code.replace("_", " ").replace("-", " ").strip()
+    return text[:1].upper() + text[1:]
+
+
+def heads_up(item: dict) -> list[str]:
+    """What a reader should double-check on this row, in plain words (empty for a row that looks clean).
+
+    The row's hints come first, then its specific review reasons. Low confidence says nothing (it is true of nearly every row), and a missing paragraph number is moot
+    when the row carries a citation read from the document in its place.
+    """
+    notes = [_HEADS_UP_FLAGS.get(f) or _spell_out(f) for f in (item.get("item_flags") or [])]
+    cited = bool(item.get("citation") or item.get("source_ref"))
+    for reason in item.get("review_reasons") or []:
+        if reason == "low-confidence" or (reason == "missing-source-ref" and cited):
+            continue
+        code, _, detail = reason.partition(": ")
+        if code in _HEADS_UP_QUESTION_REASONS and detail:
+            notes.append(_HEADS_UP_QUESTION_REASONS[code].format(detail))
+        else:
+            notes.append(_HEADS_UP_REASONS.get(code) or _spell_out(reason))
+    return notes
+
+
 def _flex_pattern(text: str):
     """A pattern that finds `text` in the document's text whatever the spacing: any run of whitespace between words, and optional spaces inside brackets and before closing
     punctuation (the extraction pipeline tidies "Program ." to "Program." and "( COMPUSEC )" to "(COMPUSEC)"; the document keeps the original)."""

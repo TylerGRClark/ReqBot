@@ -29,6 +29,28 @@ describe('needsAttention', () => {
     expect(needsAttention({ ...base, item_flags: ['table_fragment'] })).toBe(true)
     expect(needsAttention({ ...base, review_reasons: ['low-confidence', 'missing-source-ref'] })).toBe(true)
   })
+  it('trusts the heads-up notes the server wrote when there are any, even an empty list', () => {
+    expect(needsAttention({ ...base, heads_up: [], item_flags: ['table_fragment'] })).toBe(false)
+    expect(needsAttention({ ...base, heads_up: ["Doesn't say who must do this"] })).toBe(true)
+  })
+})
+
+describe('ChecklistTable heads-up and trace columns', () => {
+  it('shows the plain-English heads-up notes, one per line', () => {
+    render(<ChecklistTable items={[{ ...base, heads_up: ["Doesn't say who must do this", 'From a table; check the full row'] }]} />)
+    expect(screen.getByText('Heads-up')).toBeTruthy()
+    expect(screen.getByText("Doesn't say who must do this")).toBeTruthy()
+    expect(screen.getByText('From a table; check the full row')).toBeTruthy()
+  })
+
+  it('leaves out the trace, check and confidence columns', () => {
+    render(<ChecklistTable items={[{ ...base, domain_tags: ['x'], confidence: 0.9, item_flags: ['table_fragment'], heads_up: ['From a table; check the full row'] }]} />)
+    for (const header of ['Item ID', 'Req IDs', 'Conf.', 'Tags', 'Check', 'Reasons', 'Trace', 'Verify']) {
+      expect(screen.queryByText(header)).toBeNull()
+    }
+    expect(screen.queryByText('CHK-1')).toBeNull()
+    expect(screen.queryByText('REQ-1')).toBeNull()
+  })
 })
 
 describe('ChecklistTable audit layout', () => {
