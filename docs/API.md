@@ -243,7 +243,7 @@ The checklist envelope contains:
 
 | Field | Shape / meaning |
 |---|---|
-| `format`, `format_version` | `"reqbot-checklist"`, `"1.2"` (1.1 added `applies_to`, `passage`, `item_flags` and `summary.items_with_flags`; 1.2 removed `possible_missed`, `summary.possible_missed` and `summary.found_by_text_scan` with the text scan). |
+| `format`, `format_version` | `"reqbot-checklist"`, `"1.3"` (1.1 added `applies_to`, `passage`, `item_flags` and `summary.items_with_flags`; 1.2 removed `possible_missed`, `summary.possible_missed` and `summary.found_by_text_scan` with the text scan; 1.3 added `heads_up` to each item). |
 | `generated_at` | UTC ISO 8601 timestamp. |
 | `generator` | `{tool, command}`. |
 | `document` | `{document_id, source_pdf}`. |
@@ -263,7 +263,7 @@ the requirement marked `>> <<`; for a list item or a quote that starts
 mid-sentence, the end of the previous chunk is put in front) and `item_flags`
 (rule-based hints such as `starts_mid_sentence`, `list_item`, `table_fragment`,
 `no_stated_actor`, `definition_or_description`, `applicability_statement`, `no_passage`; a flagged row is
-never dropped). It also initializes
+never dropped) and `heads_up` (a list of plain-English notes on what to double-check, built from the hints and the specific review reasons, e.g. "Doesn't say who must do this"; low confidence alone adds nothing, and a missing paragraph number adds nothing when the row has a citation; an empty list means the row looks clean). It also initializes
 `audit_question`, `evidence_to_request`, `generation_notes`, `assessor_notes`,
 and `status` (`"not-started"`). Those initially empty fields are not completed
 assessments or automatically generated evidence.

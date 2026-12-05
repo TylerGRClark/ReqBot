@@ -290,6 +290,7 @@ export interface ChecklistItem {
   parent_text?: string
   passage?: string
   item_flags?: string[]
+  heads_up?: string[] // plain-English notes on what to double-check (checklist format 1.3); absent in older saved envelopes
   audit_question: string
   status: string
   assessor_notes: string

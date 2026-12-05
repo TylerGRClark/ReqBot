@@ -60,9 +60,11 @@ def test_generate_adds_the_audit_layout_and_flags_a_missing_chunk_file(tmp_path)
     (run_dir / "doc_chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in chunks))
     result = generate(tmp_path, "doc", "cybersecurity")
     item = result["items"][0]
-    assert result["format_version"] == "1.2" and "The Director will:" in item["passage"] and ">> (a) Review logs monthly. <<" in item["passage"]
+    assert result["format_version"] == "1.3" and "The Director will:" in item["passage"] and ">> (a) Review logs monthly. <<" in item["passage"]
     assert "no_passage" not in item["item_flags"] and "list_item" in item["item_flags"]
     assert result["summary"]["items_with_flags"] == 1
+    assert "A list item; its lead-in is in the passage" in item["heads_up"]  # the same hint, in plain words
+    assert "No surrounding passage was found" in no_chunks["heads_up"] and "No surrounding passage was found" not in item["heads_up"]
 
 
 def test_chunk_file_is_found_when_the_document_name_contains_requirements(tmp_path):
@@ -309,3 +311,38 @@ def test_citation_follows_the_clause_labelers_source_ref_origin():
     assert A.citation("3.1.1", "", [], "", "number_above") == "3.1.1 (inferred)"
     assert A.citation("4.2", "", [], "", "section_path") == "4.2 (inferred)"
     assert A.citation("3.1", "", [], "") == "3.1"  # a record from before clause labeling (no origin) keeps the old rule
+
+
+# --- heads_up: the plain-English notes ---
+
+def test_heads_up_is_empty_for_a_clean_row_and_for_low_confidence_alone():
+    assert A.heads_up({"item_flags": [], "review_reasons": [], "citation": "3.4"}) == []
+    assert A.heads_up({"item_flags": [], "review_reasons": ["low-confidence"], "citation": "3.4"}) == []
+
+
+def test_heads_up_puts_the_hints_first_then_the_reasons_in_plain_words():
+    item = {"item_flags": ["no_stated_actor", "table_fragment"], "review_reasons": ["low-confidence", "question-has-terms-not-in-row: 81st", "question-actor-not-in-row: ISSM"], "citation": "2.1"}
+    assert A.heads_up(item) == [
+        "Doesn't say who must do this",
+        "From a table; check the full row",
+        "Draft question uses terms not found in the requirement: 81st",
+        "Draft question names ISSM, found only in the surrounding text, not the requirement",
+    ]
+
+
+def test_heads_up_a_missing_paragraph_number_counts_only_when_the_row_has_no_citation_either():
+    reason = {"item_flags": [], "review_reasons": ["missing-source-ref"]}
+    assert A.heads_up({**reason, "citation": "3.4 (inferred)"}) == []
+    assert A.heads_up({**reason, "source_ref": "2.1"}) == []
+    assert A.heads_up({**reason, "citation": "", "source_ref": ""}) == ["No paragraph number found"]
+
+
+def test_heads_up_spells_out_a_code_nobody_wrote_wording_for():
+    assert A.heads_up({"item_flags": ["brand_new_flag"], "review_reasons": ["some-new-reason"], "citation": "1"}) == ["Brand new flag", "Some new reason"]
+
+
+def test_every_hint_the_pipeline_can_raise_has_wording():
+    for flag in ("starts_mid_sentence", "list_item", "table_fragment", "no_stated_actor", "applicability_statement", "definition_or_description", "no_passage", "quote_not_located_in_passage"):
+        assert flag in A._HEADS_UP_FLAGS
+    for reason in ("missing-source-ref", "missing-section-title-path", "missing-page-refs", "profile-mismatch"):
+        assert reason in A._HEADS_UP_REASONS

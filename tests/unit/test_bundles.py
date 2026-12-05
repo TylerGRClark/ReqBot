@@ -81,7 +81,7 @@ def test_workbook_has_a_contents_tab_and_a_tab_per_loaded_publication(tmp_path, 
     rows = [[c for c in r] for r in wb["Contents"].iter_rows(min_row=5, max_row=6, values_only=True)]
     assert rows[0][:5] == ["doc-a", "Doc A, the first", 2, 1, "yes"]
     assert rows[1][:5] == [None, "Doc B", None, None, "not loaded yet"]
-    assert wb["doc-a"].cell(row=4, column=2).value == "Requirement"
+    assert "Requirement" in [c.value for c in wb["doc-a"][4]]  # a tab is a checklist sheet: its headers are on row 4
 
 
 def test_tab_titles_are_unique_short_and_safe():

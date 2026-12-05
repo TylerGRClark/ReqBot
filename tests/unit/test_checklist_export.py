@@ -373,25 +373,24 @@ def test_to_xlsx_sheet_name():
 def test_to_xlsx_group_headers_in_row_3():
     wb = _load_xlsx(to_xlsx(ENVELOPE))
     ws = wb["Checklist"]
-    group_values = [ws.cell(row=3, column=c).value for c in range(1, 15)]  # rows 1 and 2 are the document's name and the facts about the sheet
-    assert [g for g in group_values if g] == ["Ask", "Record", "Context", "Locate", "Trace"]
+    group_values = [ws.cell(row=3, column=c).value for c in range(1, 11)]  # rows 1 and 2 are the document's name and the facts about the sheet
+    assert [g for g in group_values if g] == ["Locate", "Ask", "Record", "Context", "Review"]
 
 
 def test_to_xlsx_column_order():
-    # the owner's order: what to check, the question, where to write the finding, the surrounding text, where to find it, then the trace
+    # the owner's order: where to find it (the citation leads), what to check, the question, where to write the finding, the surrounding text, then what to double-check
     expected_headers = [
-        "Review",
+        "Ref", "Tier",
         "Requirement", "Audit Question (draft)",
-        "Status", "Notes", "Check",
-        "Passage (click to read all)",
-        "Ref", "Tier", "Pages",
-        "Item ID", "Req IDs", "Conf.", "Tags",
+        "Status", "Notes",
+        "Passage (click to read all)", "Pages",
+        "Heads-up",
     ]
     wb = _load_xlsx(to_xlsx(ENVELOPE))
     ws = wb["Checklist"]
-    actual = [ws.cell(row=4, column=c).value for c in range(1, 15)]
+    actual = [ws.cell(row=4, column=c).value for c in range(1, 10)]
     assert actual == expected_headers
-    assert ws.max_column == 14
+    assert ws.max_column == 9
 
 
 def test_to_xlsx_leaves_section_applies_to_parent_and_reasons_off_the_sheet_but_not_off_the_other_exports():
@@ -402,32 +401,36 @@ def test_to_xlsx_leaves_section_applies_to_parent_and_reasons_off_the_sheet_but_
     assert {"section_title_path", "applies_to", "parent_paragraph", "review_reasons"} <= set(csv_header)
 
 
-def test_to_xlsx_keeps_the_trace_ids_but_small_and_narrow():
-    ws = _load_xlsx(to_xlsx(ENVELOPE))["Checklist"]
-    for header in ("Item ID", "Req IDs"):
-        col = _col(ws, header)
-        assert ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width <= 12
-        assert ws.cell(row=5, column=col).font.size == 8
+def test_to_xlsx_leaves_the_trace_columns_off_the_sheet_but_not_off_the_data_exports():
+    item = {**COMPLETE_ITEM, "domain_tags": ["access-control"], "confidence": 0.9}
+    checklist = {**EMPTY_ENVELOPE, "items": [item]}
+    headers = [c.value for c in _load_xlsx(to_xlsx(checklist))["Checklist"][4]]
+    for gone in ("Item ID", "Req IDs", "Conf.", "Tags", "Check", "Review"):
+        assert gone not in headers  # nobody reads these on the sheet; the first two tie a row back to its record
+    csv_header = next(csv.reader(io.StringIO(to_csv(checklist))))
+    assert {"checklist_item_id", "requirement_ids", "confidence", "domain_tags"} <= set(csv_header)
+    kept = json.loads(to_json(checklist))["items"][0]
+    assert kept["checklist_item_id"] == item["checklist_item_id"] and kept["requirement_ids"] == item["requirement_ids"]
 
 
 def test_to_xlsx_freeze_panes():
     wb = _load_xlsx(to_xlsx(ENVELOPE))
     ws = wb["Checklist"]
-    assert ws.freeze_panes == "C5"  # the marker and the requirement stay in view; the headers stay on top
+    assert ws.freeze_panes == "D5"  # the citation, the tier and the requirement stay in view; the headers stay on top
 
 
 def test_to_xlsx_auto_filter_covers_data_rows():
     # ENVELOPE has 2 items → 4 title and header rows + 2 data rows = max_row 6; the filter starts at the column headers (row 4) and must end at row 6
     wb = _load_xlsx(to_xlsx(ENVELOPE))
     ws = wb["Checklist"]
-    assert ws.auto_filter.ref == "A4:N6", f"expected the filter on A4:N6, got {ws.auto_filter.ref}"
+    assert ws.auto_filter.ref == "A4:I6", f"expected the filter on A4:I6, got {ws.auto_filter.ref}"
 
 
 def test_to_xlsx_auto_filter_empty_checklist_is_the_header_row_alone():
     wb = _load_xlsx(to_xlsx(EMPTY_ENVELOPE))
     ws = wb["Checklist"]
     assert ws.auto_filter.ref is not None
-    assert ws.auto_filter.ref == "A4:N4", f"expected the filter on the header row alone, got {ws.auto_filter.ref}"
+    assert ws.auto_filter.ref == "A4:I4", f"expected the filter on the header row alone, got {ws.auto_filter.ref}"
 
 
 def test_to_xlsx_status_data_validation_exists():
@@ -457,23 +460,17 @@ def test_to_xlsx_empty_items_no_crash():
     assert ws.max_row == 4  # only the title and header rows
 
 
-def test_to_xlsx_flagged_row_has_a_filled_marker_cell_and_no_row_shading():
+def test_to_xlsx_a_row_with_a_heads_up_has_a_filled_note_cell_and_no_row_shading():
     wb = _load_xlsx(to_xlsx(ENVELOPE))
     ws = wb["Checklist"]
+    note = _col(ws, "Heads-up")
     # REVIEW_ITEM is second data row (row 6); COMPLETE_ITEM is row 5
-    assert ws.cell(row=6, column=1).value == "!"
-    assert ws.cell(row=6, column=1).fill.patternType == "solid"
-    assert ws.cell(row=5, column=1).value in (None, "")
-    assert ws.cell(row=5, column=1).fill.patternType is None
+    assert ws.cell(row=6, column=note).value
+    assert ws.cell(row=6, column=note).fill.patternType == "solid"
+    assert ws.cell(row=5, column=note).value in (None, "")
+    assert ws.cell(row=5, column=note).fill.patternType is None
     # the rest of the row is left to the alternating stripes: no static fill on any other cell
-    assert all(ws.cell(row=6, column=c).fill.patternType is None for c in range(2, 14))
-
-
-def test_to_xlsx_confidence_percentage_format():
-    wb = _load_xlsx(to_xlsx(ENVELOPE))
-    ws = wb["Checklist"]
-    conf_cell = ws.cell(row=5, column=_col(ws, "Conf."))
-    assert conf_cell.number_format == "0%"
+    assert all(ws.cell(row=6, column=c).fill.patternType is None for c in range(1, note))
 
 
 def test_to_xlsx_formula_injection_protection():
@@ -503,7 +500,8 @@ def test_audit_layout_fields_reach_every_export_format():
     md = to_markdown(checklist)
     assert "**Applies to:** AF/A3" in md and "**Parent paragraph:** 2.17 MAJCOM/DRUs." in md and ">> The requirement. <<" in md and "**Check:** list_item, no_passage" in md
     ws = _load_xlsx(to_xlsx(checklist))["Checklist"]
-    assert [ws.cell(row=5, column=_col(ws, h)).value for h in ("Passage (click to read all)", "Check")] == ["Lead-in:\n>> The requirement. <<", "list_item; no_passage"]
+    assert [ws.cell(row=5, column=_col(ws, h)).value for h in ("Passage (click to read all)", "Heads-up")] == [
+        "Lead-in:\n>> The requirement. <<", "A list item; its lead-in is in the passage\nNo surrounding passage was found"]
     status_cell = ws.cell(row=5, column=_col(ws, "Status"))
     assert status_cell.value == item["status"] and any(status_cell.coordinate in dv.sqref for dv in ws.data_validations.dataValidation)
 
@@ -515,12 +513,13 @@ def test_old_items_without_the_new_fields_still_export():
     assert _load_xlsx(to_xlsx(checklist))["Checklist"].max_row == 5
 
 
-def test_sheet_marks_only_rows_with_a_specific_reason_not_low_confidence_alone():
+def test_sheet_notes_only_rows_with_a_specific_reason_not_low_confidence_alone():
     only_confidence = {**COMPLETE_ITEM, "requires_human_review": True, "review_reasons": ["low-confidence"], "item_flags": []}
     flagged = {**COMPLETE_ITEM, "checklist_item_id": "CHK-2", "requires_human_review": True, "review_reasons": ["low-confidence"], "item_flags": ["table_fragment"]}
     ws = _load_xlsx(to_xlsx({**EMPTY_ENVELOPE, "items": [only_confidence, flagged]}))["Checklist"]
-    assert ws.cell(row=5, column=1).value in (None, "") and ws.cell(row=5, column=1).fill.patternType is None
-    assert ws.cell(row=6, column=1).value == "!" and ws.cell(row=6, column=1).fill.patternType == "solid"
+    note = _col(ws, "Heads-up")
+    assert ws.cell(row=5, column=note).value in (None, "") and ws.cell(row=5, column=note).fill.patternType is None
+    assert ws.cell(row=6, column=note).value == "From a table; check the full row" and ws.cell(row=6, column=note).fill.patternType == "solid"
     headers = [c.value for c in ws[4]]
     assert "Flag" not in headers  # a column that is Yes on every row says nothing
     assert "Reasons" not in headers
@@ -548,21 +547,24 @@ def test_the_stored_front_matter_label_is_shown_as_opening_pages_on_the_sheet_an
     assert json.loads(to_json(checklist))["items"][0]["citation"] == "Front matter"
 
 
-def test_xlsx_hides_the_tags_and_confidence_columns_when_no_row_has_a_value():
-    from io import BytesIO
-
-    from openpyxl import load_workbook
-
+def test_the_sheet_has_no_tags_or_confidence_column_whatever_the_rows_hold():
     base = {"checklist_item_id": "CHK-1", "requirement_ids": ["REQ-1"], "source_ref": "1.1", "page_refs": [1], "section_title_path": ["A"], "source_quote": "Systems must log.",
             "item_flags": [], "review_reasons": [], "status": "not-started", "assessor_notes": "", "audit_question": "", "applies_to": "", "parent_text": "", "passage": ""}
+    for item in ({**base, "domain_tags": [], "confidence": None}, {**base, "domain_tags": ["x"], "confidence": 0.9}):
+        ws = openpyxl.load_workbook(io.BytesIO(to_xlsx({"items": [item], "summary": {}, "document": {}}))).active
+        headers = [c.value for c in ws[4]]
+        assert "Conf." not in headers and "Tags" not in headers
+        assert not any(ws.column_dimensions[openpyxl.utils.get_column_letter(c)].hidden for c in range(1, ws.max_column + 1))  # nothing is hidden: it is simply not there
 
-    def hidden(item):
-        ws = load_workbook(BytesIO(to_xlsx({"items": [item], "summary": {}, "document": {}}))).active
-        letters = [openpyxl.utils.get_column_letter(_col(ws, h)) for h in ("Conf.", "Tags")]
-        return ws.column_dimensions[letters[0]].hidden, ws.column_dimensions[letters[1]].hidden
 
-    assert hidden({**base, "domain_tags": [], "confidence": None}) == (True, True)
-    assert hidden({**base, "domain_tags": ["x"], "confidence": 0.9}) == (False, False)
+def test_the_notes_the_checklist_carries_are_shown_as_they_are_and_an_empty_list_is_trusted():
+    custom = {**COMPLETE_ITEM, "heads_up": ["A note the server wrote"], "item_flags": []}
+    quiet = {**COMPLETE_ITEM, "checklist_item_id": "CHK-Q", "heads_up": [], "item_flags": ["table_fragment"]}  # the server says nothing to double-check: believe it
+    ws = _sheet({**EMPTY_ENVELOPE, "items": [custom, quiet]})
+    note = _col(ws, "Heads-up")
+    assert ws.cell(row=5, column=note).value == "A note the server wrote"
+    assert ws.cell(row=6, column=note).value in (None, "")
+    assert "1 of them have a heads-up" in ws["A2"].value
 
 
 # --- the look of the sheet ---
@@ -577,7 +579,7 @@ def test_the_sheet_says_which_document_it_is_and_the_facts_about_it():
     assert ws["A1"].value == "Audit checklist: afi17-203.pdf"
     facts = ws["A2"].value
     assert "Profile: cybersecurity" in facts and "Generated: 2026-10-11 15:04 UTC" in facts and "2 items" in facts
-    assert "of them flagged (!) for a second look" in facts  # ENVELOPE has one row with a specific reason; the count is of the extracted items
+    assert "of them have a heads-up" in facts  # ENVELOPE has one row with a specific reason; the count is of the extracted items
 
 
 def test_the_title_falls_back_to_the_document_id_and_the_facts_survive_a_bare_envelope():
@@ -601,12 +603,12 @@ def test_a_document_name_that_looks_like_a_formula_is_not_one():
 
 def test_each_column_group_has_its_own_color_and_the_headers_carry_the_lighter_shade():
     ws = _sheet(ENVELOPE)
-    bands = {ws.cell(row=3, column=c).value: ws.cell(row=3, column=c).fill.fgColor.rgb for c in (1, 4, 7, 8, 11)}
-    assert list(bands) == ["Ask", "Record", "Context", "Locate", "Trace"]
+    bands = {ws.cell(row=3, column=c).value: ws.cell(row=3, column=c).fill.fgColor.rgb for c in (1, 3, 5, 7, 9)}
+    assert list(bands) == ["Locate", "Ask", "Record", "Context", "Review"]
     assert len(set(bands.values())) == 5
     assert ws.cell(row=3, column=1).font.color.rgb.endswith("FFFFFF")
     # a header sits under its group and is shaded in the group's lighter tint, so the groups read down the page
-    assert ws.cell(row=4, column=1).fill.fgColor.rgb == ws.cell(row=4, column=3).fill.fgColor.rgb != ws.cell(row=4, column=4).fill.fgColor.rgb
+    assert ws.cell(row=4, column=1).fill.fgColor.rgb == ws.cell(row=4, column=2).fill.fgColor.rgb != ws.cell(row=4, column=3).fill.fgColor.rgb
     assert ws.cell(row=4, column=1).font.bold
 
 
@@ -621,7 +623,7 @@ def test_the_status_cell_is_colored_by_what_is_chosen():
     rules = [r for ranges in ws.conditional_formatting for r in ranges.rules if r.type == "cellIs"]  # the stripes are expression rules, tested on their own
     wanted = {r.formula[0].strip('"') for r in rules}
     assert wanted == {"compliant", "non-compliant", "in-progress", "not-applicable"}
-    assert any("D5" in str(rng.sqref) for rng in ws.conditional_formatting)  # the Status column
+    assert any("E5" in str(rng.sqref) for rng in ws.conditional_formatting)  # the Status column
 
 
 def test_the_sheet_prints_landscape_with_the_headers_repeated_and_the_document_in_the_footer():
@@ -632,12 +634,12 @@ def test_the_sheet_prints_landscape_with_the_headers_repeated_and_the_document_i
     assert "Page &P of &N" in ws.oddFooter.right.text
 
 
-def test_the_facts_count_flagged_items():
+def test_the_facts_count_the_rows_with_a_heads_up():
     flagged = {**COMPLETE_ITEM, "checklist_item_id": "CHK-F", "item_flags": ["table_fragment"]}
     facts = _sheet({**EMPTY_ENVELOPE, "items": [flagged]})["A2"].value
-    assert "1 item · 1 of them flagged (!) for a second look" in facts and "missed" not in facts
+    assert "1 item · 1 of them have a heads-up" in facts and "missed" not in facts
     none = _sheet({**EMPTY_ENVELOPE, "items": []})["A2"].value
-    assert "0 items" in none and "of them flagged" not in none
+    assert "0 items" in none and "heads-up" not in none
 
 
 # --- row height ---
@@ -681,8 +683,8 @@ def test_rows_alternate_by_a_rule_that_follows_sorting_and_filtering():
     assert stripes, "no alternating-row rule"
     assert all("SUBTOTAL(103" in r.formula[0] and "MOD(" in r.formula[0] for _s, r in stripes)  # counts the rows still showing, so a filter keeps the stripes even
     covered = {rng for rng, _r in stripes}
-    assert any(rng.startswith("B5:") for rng in covered)  # every column after the marker
-    assert any(rng.startswith("A5:A") for rng in covered)  # the marker column too, where it is empty
+    assert any(rng.startswith("A5:H") for rng in covered)  # every column before Heads-up
+    assert any(rng.startswith("I5:I") for rng in covered)  # the Heads-up column too, where it is empty
 
 
 def test_the_status_colors_outrank_the_stripes():
@@ -692,33 +694,32 @@ def test_the_status_colors_outrank_the_stripes():
     assert status and stripe and max(status) < min(stripe)  # a lower number wins
 
 
-def test_the_marker_column_is_narrow_and_says_what_it_is():
+def test_the_heads_up_column_is_last_and_has_room():
     ws = _sheet(ENVELOPE)
-    assert ws.cell(row=4, column=1).value == "Review"
-    assert ws.column_dimensions["A"].width <= 8
-    assert "(!)" in ws["A2"].value  # the facts line says what the mark means
+    assert ws.cell(row=4, column=ws.max_column).value == "Heads-up"
+    assert ws.column_dimensions[openpyxl.utils.get_column_letter(ws.max_column)].width >= 30  # plain sentences, not a mark
+    assert "heads-up" in ws["A2"].value  # the facts line says how many rows have one
 
 
-def test_a_marked_row_always_says_why_in_the_check_column():
+def test_a_row_with_a_heads_up_says_why_in_plain_words():
     flagged_by_reason = {**COMPLETE_ITEM, "checklist_item_id": "CHK-R", "item_flags": [], "review_reasons": ["question-actor-not-in-row: CST/CSL", "low-confidence"]}
     ws = _sheet({**EMPTY_ENVELOPE, "items": [flagged_by_reason]})
-    assert ws.cell(row=5, column=1).value == "!"
-    check = ws.cell(row=5, column=_col(ws, "Check")).value
-    assert "question-actor-not-in-row: CST/CSL" in check and "low-confidence" not in check
+    note = ws.cell(row=5, column=_col(ws, "Heads-up")).value
+    assert note == "Draft question names CST/CSL, found only in the surrounding text, not the requirement"
+    assert "low-confidence" not in note
     with_hint = {**COMPLETE_ITEM, "item_flags": ["table_fragment"], "review_reasons": ["not-extracted"]}
     ws = _sheet({**EMPTY_ENVELOPE, "items": [with_hint]})
-    assert ws.cell(row=5, column=_col(ws, "Check")).value == "table_fragment; not-extracted"
+    assert ws.cell(row=5, column=_col(ws, "Heads-up")).value == "From a table; check the full row\nNot extracted"  # a reason nobody wrote wording for is spelled out, not dropped
 
 
-def test_a_missing_source_ref_is_not_a_reason_to_mark_a_row_that_has_a_citation_on_the_sheet():
+def test_a_missing_source_ref_is_not_a_reason_to_note_a_row_that_has_a_citation_on_the_sheet():
     cited = {**COMPLETE_ITEM, "checklist_item_id": "CHK-C", "item_flags": [], "source_ref": "", "citation": "3.4 (inferred)", "review_reasons": ["missing-source-ref"]}
     uncited = {**COMPLETE_ITEM, "checklist_item_id": "CHK-U", "item_flags": [], "source_ref": "", "citation": "", "review_reasons": ["missing-source-ref"]}
     ws = _sheet({**EMPTY_ENVELOPE, "items": [cited, uncited]})
-    assert ws.cell(row=5, column=1).value in (None, "")  # the sheet shows "3.4 (inferred)" in Ref: nothing is missing
-    assert ws.cell(row=6, column=1).value == "!"  # no reference at all: still worth a look, and Check says so
-    assert ws.cell(row=6, column=_col(ws, "Check")).value == "missing-source-ref"
-    assert "1 of them flagged" in ws["A2"].value
-
+    note = _col(ws, "Heads-up")
+    assert ws.cell(row=5, column=note).value in (None, "")  # the sheet shows "3.4 (inferred)" in Ref: nothing is missing
+    assert ws.cell(row=6, column=note).value == "No paragraph number found"  # no reference at all: still worth a look, and the note says so
+    assert "1 of them have a heads-up" in ws["A2"].value
 
 
 def test_the_tier_reaches_the_xlsx_column_and_the_markdown_line():
