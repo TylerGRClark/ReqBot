@@ -62,9 +62,6 @@ export default function LibraryDetailView() {
               <dt className="text-gray-400 whitespace-nowrap">Requirements</dt>
               <dd className="text-gray-700">{doc.count.toLocaleString()}</dd>
 
-              <dt className="text-gray-400 whitespace-nowrap">Profile</dt>
-              <dd className="text-gray-700">{doc.profile || 'cybersecurity'}</dd>
-
               <dt className="text-gray-400 whitespace-nowrap">Extraction mode</dt>
               <dd className="text-gray-700">{doc.mode}</dd>
 

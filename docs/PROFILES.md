@@ -10,6 +10,14 @@ inside `checklist_guidance` other than its one defined sub-field (`evidence_cate
 type-checked nor rejected — see that field's row below. `core.profiles.load_profile()` is the only
 supported way to read a profile; nothing else parses `profiles/*.json` directly.
 
+## Status (2026-12-08): the profile is an internal setting
+
+The profile is **not shown** on the checklist sheet, the Markdown export, the checklist page, the Library, or the requirement page: a reader of a personnel checklist should not be told
+"cybersecurity", and the profile does very little today (see the table below). The command-line and API option, the stored `domain_profile` and the JSON and CSV exports are unchanged, so
+scripts still see it. More profiles are on hold until a second one is shown to help: nothing has measured whether profile-specific settings improve a checklist, and a "general" profile would
+differ from `cybersecurity` only in its name and tags. If one is added later, make a checklist default to the document's own recorded profile (not a hard-coded one) and relabel the
+documents already loaded, or every row would carry a profile-mismatch note.
+
 ## Schema
 
 ### Required fields

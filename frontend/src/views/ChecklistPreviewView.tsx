@@ -53,7 +53,7 @@ export default function ChecklistPreviewView() {
           <div>
             <h1 className="text-xl font-bold text-gray-900">Checklist</h1>
             <p className="mt-1 text-xs text-gray-400 font-mono">
-              {docId} · {profile}
+              {docId}
             </p>
           </div>
 
