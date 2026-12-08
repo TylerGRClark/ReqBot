@@ -288,13 +288,6 @@ export default function TraceView() {
                     <dd className="text-gray-700 text-xs">{formatPath(req.section_ref_path)}</dd>
                   </>
                 )}
-
-                {req.domain_profile && (
-                  <>
-                    <dt className="text-gray-400 whitespace-nowrap">Profile</dt>
-                    <dd className="text-gray-700 text-xs">{req.domain_profile}</dd>
-                  </>
-                )}
               </dl>
             </Section>
 

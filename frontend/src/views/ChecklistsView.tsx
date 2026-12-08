@@ -15,42 +15,19 @@ export default function ChecklistsView() {
   const [docKey, setDocKey] = useState(searchParams.get('doc') ?? '')
   const [docsError, setDocsError] = useState(false)
 
-  const [profileOptions, setProfileOptions] = useState<string[]>([])
-  const [profile, setProfile] = useState('cybersecurity')
-  const [profilesLoaded, setProfilesLoaded] = useState(false)
-  const [profilesError, setProfilesError] = useState(false)
-
   useEffect(() => {
     api.docs()
       .then(d => setDocOptions(d.docs))
       .catch(() => setDocsError(true))
   }, [])
 
-  useEffect(() => {
-    api.profiles()
-      .then(p => {
-        setProfileOptions(p.profiles)
-        if (p.profiles.length > 0 && !p.profiles.includes('cybersecurity')) {
-          setProfile(p.profiles[0])
-        }
-        setProfilesLoaded(true)
-      })
-      .catch(() => setProfilesError(true))
-  }, [])
-
   function handleGenerate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!canSubmit) return
-    navigate(
-      `/checklists/${encodeURIComponent(docKey)}?profile=${encodeURIComponent(profile)}`,
-    )
+    navigate(`/checklists/${encodeURIComponent(docKey)}`)  // the profile is an internal setting (the preview falls back to the default), not something a reader picks
   }
 
-  const canSubmit =
-    docKey !== '' &&
-    profile !== '' &&
-    profilesLoaded &&
-    profileOptions.length > 0
+  const canSubmit = docKey !== ''
 
   return (
     <AppShell>
@@ -60,11 +37,6 @@ export default function ChecklistsView() {
         {docsError && (
           <div className="mb-4">
             <ErrorBanner message="Could not load document list. Check that the API is reachable." />
-          </div>
-        )}
-        {profilesError && (
-          <div className="mb-4">
-            <ErrorBanner message="Could not load profiles. Checklist generation is unavailable until profiles load." />
           </div>
         )}
 
@@ -86,34 +58,6 @@ export default function ChecklistsView() {
               {docOptions.map(d => (
                 <option key={d.doc_key} value={d.doc_key}>
                   {docValue(d)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              className="block text-xs text-gray-500 mb-1"
-              htmlFor="profile-select"
-            >
-              Profile
-            </label>
-            <select
-              id="profile-select"
-              value={profile}
-              onChange={e => setProfile(e.target.value)}
-              disabled={!profilesLoaded || profileOptions.length === 0}
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-400"
-            >
-              {!profilesLoaded && (
-                <option value="cybersecurity">cybersecurity</option>
-              )}
-              {profilesLoaded && profileOptions.length === 0 && (
-                <option value="">No profiles available</option>
-              )}
-              {profilesLoaded && profileOptions.map(p => (
-                <option key={p} value={p}>
-                  {p}
                 </option>
               ))}
             </select>

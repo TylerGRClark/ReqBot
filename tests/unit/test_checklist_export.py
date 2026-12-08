@@ -190,9 +190,9 @@ def test_to_markdown_title_includes_source_pdf():
     assert "test-doc.pdf" in result
 
 
-def test_to_markdown_profile_present():
+def test_to_markdown_does_not_show_the_profile():
     result = to_markdown(ENVELOPE)
-    assert "cybersecurity" in result
+    assert "cybersecurity" not in result and "**Profile:**" not in result  # an internal setting; the JSON export still carries it
 
 
 def test_to_markdown_source_quote_present():
@@ -578,7 +578,8 @@ def test_the_sheet_says_which_document_it_is_and_the_facts_about_it():
     ws = _sheet(checklist)
     assert ws["A1"].value == "Audit checklist: afi17-203.pdf"
     facts = ws["A2"].value
-    assert "Profile: cybersecurity" in facts and "Generated: 2026-10-11 15:04 UTC" in facts and "2 items" in facts
+    assert "Generated: 2026-10-11 15:04 UTC" in facts and "2 items" in facts
+    assert "rofile" not in facts and "cybersecurity" not in facts  # the profile is an internal setting: a reader of a personnel checklist is not told "cybersecurity"
     assert "of them have a heads-up" in facts  # ENVELOPE has one row with a specific reason; the count is of the extracted items
 
 
@@ -733,3 +734,11 @@ def test_the_tier_reaches_the_xlsx_column_and_the_markdown_line():
     assert [ws.cell(row=r, column=col).value for r in (5, 6, 7)] == ["T-1", "T-0", None]
     md = to_markdown(env)
     assert md.count("**Tier:** T-1") == 1 and md.count("**Tier:** T-0") == 1 and md.count("**Tier:**") == 2
+
+
+def test_the_profile_stays_in_the_data_exports_but_is_not_shown_on_the_markdown_or_the_sheet():
+    checklist = {**ENVELOPE, "profile": "cybersecurity"}
+    assert json.loads(to_json(checklist))["profile"] == "cybersecurity"  # scripts still see it
+    assert "**Profile:**" not in to_markdown(checklist)
+    ws = _sheet(checklist)
+    assert not any("cybersecurity" in str(c.value) for row in ws.iter_rows() for c in row if c.value and c.row < 5)

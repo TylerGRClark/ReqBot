@@ -305,7 +305,7 @@ def to_xlsx(checklist: dict, *, workbook=None, sheet_title: str = "Checklist") -
 
     With `workbook`, the sheet is added to that workbook under `sheet_title` instead and nothing is returned (used to put several documents in one workbook).
 
-    Layout (rows): 1 the document's name, 2 a line of facts (profile, when, how many items, how many have a heads-up), 3 the column groups (Locate, Ask, Record,
+    Layout (rows): 1 the document's name, 2 a line of facts (when, how many items, how many have a heads-up), 3 the column groups (Locate, Ask, Record,
     Context, Review), each in its own color, 4 the column headers in the lighter shade of the group's color, then one row per item.
     Columns: Ref (the citation, first), Tier, Requirement, Audit Question, Status (a drop-down, colored by what is chosen), Notes, Passage, Pages, then Heads-up (plain words on
     what to double-check; the cell is amber when it has a note and empty on a row that looks clean). The trace columns (item and requirement IDs, confidence, tags) are not on the sheet;
@@ -355,8 +355,6 @@ def to_xlsx(checklist: dict, *, workbook=None, sheet_title: str = "Checklist") -
     ws.row_dimensions[1].height = 26
     ws.cell(row=1, column=1).alignment = Alignment(vertical="center")
     facts = []
-    if checklist.get("profile"):
-        facts.append(f"Profile: {checklist['profile']}")
     if checklist.get("generated_at"):
         facts.append(f"Generated: {_when(checklist['generated_at'])}")
     facts.append(f"{len(items_all)} item{'' if len(items_all) == 1 else 's'}")
@@ -499,7 +497,6 @@ def to_markdown(checklist: dict) -> str:
     lines = [
         f"# Checklist: {title}",
         "",
-        f"**Profile:** {checklist.get('profile', '')}  ",
         f"**Generated:** {checklist.get('generated_at', '')}  ",
         f"**Items:** {total} total, {review_count} requiring review  ",
         "",

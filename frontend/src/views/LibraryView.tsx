@@ -38,8 +38,6 @@ function DocRow({ entry }: { entry: DocsEntry }) {
           <p className="text-xs text-gray-400 mt-1">
             {entry.count.toLocaleString()} requirement{entry.count !== 1 ? 's' : ''}
             {' · '}
-            {entry.profile || 'cybersecurity'}
-            {' · '}
             {entry.mode}
             {' · '}
             {entry.run_date}

@@ -48,6 +48,12 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Library page', () => {
+  it('does not show a profile on a document row (it is an internal setting, and every old document carries the same one)', async () => {
+    show()
+    expect(await screen.findByText('test-policy-99-1.pdf')).toBeInTheDocument()
+    expect(screen.queryByText(/cybersecurity/)).not.toBeInTheDocument()
+  })
+
   it('is the whole library: a heading, the totals and every document, with the add panel closed', async () => {
     show()
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument()
