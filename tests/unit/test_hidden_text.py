@@ -100,3 +100,34 @@ def test_a_small_font_scaled_up_is_not_tiny(tmp_path):
 def test_punctuation_has_a_small_box_but_is_not_tiny_text(tmp_path):
     r = audit(tmp_path, "BT /F1 12 Tf 72 700 Td (- . - , ' ---) Tj ET\n")
     assert r.findings == []
+
+
+def test_text_squashed_flat_by_a_rotated_matrix_is_tiny(tmp_path):
+    # 12 pt font, matrix (a b c d) = (0 1 -0.01 0): the vertical basis is (-0.01, 0), so the text is drawn 0.12 pt tall
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 0 1 -0.01 0 72 300 Tm (squashed flat) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_TOO_SMALL]
+
+
+def test_ordinary_text_rotated_a_quarter_turn_is_not_tiny(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 0 1 -1 0 300 300 Tm (a rotated label) Tj ET\n")
+    assert r.findings == []
+
+
+def test_outline_text_with_an_unused_white_fill_is_visible(tmp_path):
+    r = audit(tmp_path, "BT /F1 24 Tf 1 Tr 1 1 1 rg 0 0 0 RG 72 600 Td (outlined heading) Tj ET\n")
+    assert r.findings == []
+
+
+def test_outline_text_stroked_in_white_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 24 Tf 1 Tr 0 0 0 rg 1 1 1 RG 72 600 Td (white outline only) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_SAME_COLOR]
+
+
+def test_fill_and_stroke_text_is_visible_if_either_paint_is(tmp_path):
+    r = audit(tmp_path, "BT /F1 24 Tf 2 Tr 1 1 1 rg 0 0 0 RG 72 600 Td (white fill black outline) Tj ET\n")
+    assert r.findings == []
+
+
+def test_clip_only_text_paints_nothing_and_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 7 Tr 72 600 Td (clip only words) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_INVISIBLE]

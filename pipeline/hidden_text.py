@@ -128,28 +128,49 @@ def _area(b: tuple) -> float:
 
 
 def _drawn_size(raw, obj) -> float:
-    """The size the text is actually drawn at: the font size times the vertical scale of the object's matrix (a 1-point font scaled up 12 times is a 12-point font).
+    """The size the text is actually drawn at: the font size times the vertical scale of the object's matrix (rotation and shear included) (a 1-point font scaled up 12 times is a 12-point font).
     Not the bounding box: a hyphen or a period has a tiny box at any size."""
     size = ctypes.c_float()
     if not raw.FPDFTextObj_GetFontSize(obj.raw, ctypes.byref(size)):
         return MIN_VISIBLE_POINTS
     m = obj.get_matrix()
-    return abs(size.value) * (m.b ** 2 + m.d ** 2) ** 0.5
+    return abs(size.value) * (m.c ** 2 + m.d ** 2) ** 0.5   # the vertical basis vector of the matrix is (c, d)
+
+
+_FILL_MODES = {0, 2, 4, 6}        # PDF text render modes that paint the glyph's fill
+_STROKE_MODES = {1, 2, 5, 6}      # ... and its outline. Modes 3 (nothing) and 7 (clip only) paint neither.
+
+
+def _paint_state(raw, getter, obj, backdrop: bool) -> str:
+    """'ok' (a person can see it), 'transparent' or 'white' for one paint operation."""
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    if not getter(obj.raw, r, g, b, a):
+        return "ok"
+    if a.value == 0:
+        return "transparent"
+    if min(r.value, g.value, b.value) >= NEAR_WHITE and not backdrop:
+        return "white"
+    return "ok"
 
 
 def _classify(raw, obj, bounds: tuple, box: tuple, backdrops: list, scan: bool) -> Optional[str]:
-    if raw.FPDFTextObj_GetTextRenderMode(obj.raw) == RENDER_MODE_INVISIBLE:
-        return None if scan else REASON_INVISIBLE      # a scan's invisible text is its OCR layer
+    mode = raw.FPDFTextObj_GetTextRenderMode(obj.raw)
+    if mode not in _FILL_MODES and mode not in _STROKE_MODES:
+        return None if scan else REASON_INVISIBLE      # painted with nothing (3) or only added to the clip (7); on a scan this is its OCR layer
     if not _overlaps(bounds, box):
         return REASON_OFF_PAGE
     if _drawn_size(raw, obj) < MIN_VISIBLE_POINTS:
         return REASON_TOO_SMALL
-    r, g, b, a = (ctypes.c_uint() for _ in range(4))
-    if raw.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a):
-        if a.value == 0:
-            return REASON_TRANSPARENT
-        if min(r.value, g.value, b.value) >= NEAR_WHITE and not any(_overlaps(bounds, d) for d in backdrops):
-            return REASON_SAME_COLOR
+    backdrop = any(_overlaps(bounds, d) for d in backdrops)
+    states = []
+    if mode in _FILL_MODES:
+        states.append(_paint_state(raw, raw.FPDFPageObj_GetFillColor, obj, backdrop))
+    if mode in _STROKE_MODES:
+        states.append(_paint_state(raw, raw.FPDFPageObj_GetStrokeColor, obj, backdrop))
+    if all(st == "transparent" for st in states):
+        return REASON_TRANSPARENT
+    if all(st in ("transparent", "white") for st in states):
+        return REASON_SAME_COLOR
     return None
 
 
