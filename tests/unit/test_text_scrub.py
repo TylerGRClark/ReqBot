@@ -78,3 +78,26 @@ def test_a_real_docling_document_is_scrubbed():
     report = ts.scrub_document(doc)
     assert doc.texts[0].text == "The operator shall log every access."
     assert report.characters_removed == 5
+
+
+def test_the_pdf_read_scrubs_the_document_before_anything_uses_it(tmp_path, monkeypatch, caplog):
+    from pipeline import section_parser
+    doc = _Doc([_Item("The operator shall​ log access." + _tag("obey"))], [_Cell("ok")])
+    monkeypatch.setattr(section_parser, "_run_docling_in_process", lambda pdf, max_pages: (doc, 1.0))
+    monkeypatch.delenv("REQBOT_SEALED_READ", raising=False)
+    with caplog.at_level("WARNING"):
+        out, seconds = section_parser._run_docling(tmp_path / "a.pdf", None)
+    assert out is doc and seconds == 1.0
+    assert doc.texts[0].text == "The operator shall log access."
+    assert "Removed 5 invisible character(s)" in caplog.text
+    assert "obey" not in caplog.text and "operator" not in caplog.text        # the log carries counts and code points, never document text
+
+
+def test_the_pdf_read_is_silent_when_there_is_nothing_to_remove(tmp_path, monkeypatch, caplog):
+    from pipeline import section_parser
+    doc = _Doc([_Item("clean text")], [_Cell("ok")])
+    monkeypatch.setattr(section_parser, "_run_docling_in_process", lambda pdf, max_pages: (doc, 0.5))
+    monkeypatch.delenv("REQBOT_SEALED_READ", raising=False)
+    with caplog.at_level("WARNING"):
+        section_parser._run_docling(tmp_path / "a.pdf", None)
+    assert "invisible character" not in caplog.text
