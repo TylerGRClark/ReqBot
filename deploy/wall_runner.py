@@ -44,6 +44,8 @@ STDERR_KEEP_BYTES = 8192
 FRAME_MAGIC = b"REQBOT-WALL-1\n"
 MAX_FRAME_HEADER = 1024
 COPY_CHUNK = 1 << 20
+HEARTBEAT_NAME = "runner.heartbeat"
+HEARTBEAT_SECONDS = 5.0
 
 
 @dataclass
@@ -387,9 +389,29 @@ def pending_jobs(cfg: Config) -> list[str]:
     return sorted(p.name for p in base.iterdir() if ID_PATTERN.match(p.name) and p.is_dir() and not p.is_symlink())
 
 
+def _beat(cfg: Config, stop: threading.Event) -> None:
+    """Touch a file every few seconds so the app can tell the runner is alive even while one long container run blocks the main loop."""
+    path = cfg.spool / HEARTBEAT_NAME
+    while not stop.is_set():
+        try:
+            path.touch()
+        except OSError:
+            pass
+        stop.wait(HEARTBEAT_SECONDS)
+
+
 def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Callable = default_executor) -> None:
     for sub in ("incoming", "work", "done"):
         (cfg.spool / sub).mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
+    try:
+        _loop(cfg, interval, once, executor)
+    finally:
+        stop.set()
+
+
+def _loop(cfg: Config, interval: float, once: bool, executor: Callable) -> None:
     last_gc = 0.0
     while True:
         for job_id in pending_jobs(cfg):

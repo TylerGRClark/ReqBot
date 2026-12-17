@@ -1,0 +1,21 @@
+# systemd unit for the ReqBot wall runner. Copy to /etc/systemd/system/, adjust the paths and user, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now reqbot-wall-runner
+# The user needs access to Docker (it starts one sealed container per PDF) and nothing else. Do NOT give the ReqBot app's user Docker access:
+# that is the whole point of having a separate runner.
+[Unit]
+Description=ReqBot wall runner (reads untrusted PDFs in a sealed container)
+After=docker.service
+Requires=docker.service
+
+[Service]
+User=reqbot-wall
+Group=reqbot
+# Group-writable files in the spool, so the app (a member of group "reqbot") and the runner can hand jobs back and forth.
+UMask=0002
+ExecStart=/usr/bin/python3 /opt/reqbot/deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

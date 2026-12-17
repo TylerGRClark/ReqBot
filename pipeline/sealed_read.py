@@ -40,7 +40,9 @@ CHILD_ENV_FORCE = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_D
 
 
 def enabled() -> bool:
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on")
+    """The sealed reader is on if the switch says so, or if the container wall is configured (the wall is a stronger form of it)."""
+    from pipeline import wall_client
+    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on") or wall_client.enabled()
 
 
 def _env_int(name: str, default: int) -> int:
@@ -71,7 +73,15 @@ def _limits_prelude() -> str:
 
 
 def _spawn(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
-    """Run the reader child. The seam a container-based wall replaces."""
+    """Run the reader: in the container wall if REQBOT_SEALED_WALL_DIR is set (pipeline/wall_client.py), otherwise as a local child process."""
+    from pipeline import wall_client
+    if wall_client.enabled():
+        return wall_client.run(pdf, out_json, max_pages, timeout)
+    return _spawn_local(pdf, out_json, max_pages, timeout)
+
+
+def _spawn_local(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
+    """The reader as a separate local process (scrubbed environment, empty working folder)."""
     code = _limits_prelude() + "import sys\nfrom pipeline.sealed_read import _child_main\nsys.exit(_child_main(sys.argv[1:]))\n"
     args = [str(pdf), str(out_json)] + (["--max-pages", str(max_pages)] if max_pages else [])
     repo_root = str(Path(__file__).resolve().parent.parent)

@@ -13,11 +13,12 @@ A PDF from an unknown source can attack the software that reads it, or carry tex
 | Docling reads the PDF in a separate child (scrubbed environment, no model-hub access); only its JSON document comes back, validated, with a size cap | `REQBOT_SEALED_READ=1` | **Off by default** |
 | Text a reader cannot see (invisible, white on the page, transparent, under 2 pt, off the page) is found and logged | runs inside the sealed reader | On when the sealed reader is on; **report only** |
 | Invisible characters (tag characters, bidirectional overrides, zero-width characters, stray control characters) are removed from the text before chunking; visible wording is never changed | every ingest | On |
+| **Container wall:** the read happens in a sealed container (no network, read-only filesystem, no capabilities, no secrets, unprivileged user, memory/CPU/process caps), started by a small separate runner. Only two named files come back, size-capped. A wall that is on but whose runner is down fails closed. | `REQBOT_SEALED_WALL_DIR` plus the runner | **Off by default**; on in the enterprise setup |
 | Adversarial test files (decompression bomb, fake headers, encrypted, truncated, looping page tree) fail cleanly | test suite | On |
 
 ## Not built yet
 
-A container wall around the reader (no network, read-only filesystem, no secrets); a runner service to start it; separate storage and customer tagging for uploads from outside; a Qdrant API key and quotas; dropping a document that hides text (needs a review of real documents first). Until the wall exists, the sealed reader is a separate process, not a separate machine: a flaw in the PDF libraries could still reach what that process can reach. **Do not accept uploads from the open internet on this basis.**
+Customer tagging and separate storage for uploads from outside; a Qdrant API key and quotas; dropping a document that hides text (needs a review of real documents first); a signed, versioned runner image. **Do not accept uploads from the open internet until those are done.** With the container wall on, a flaw in the PDF libraries is trapped in a throwaway container with no network and no secrets; the remaining risks are on the storage and search side.
 
 ## Turning on the sealed reader
 
@@ -28,6 +29,21 @@ A container wall around the reader (no network, read-only filesystem, no secrets
 
 Settings (environment only): `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (3600), `REQBOT_SEALED_READ_MAX_JSON_MB` (300), `REQBOT_SEALED_READ_MEMORY_MB` (none). Full list in [Configuration](CONFIGURATION.md).
 
+## Turning on the container wall
+
+The wall adds one small always-on process, the runner (a few megabytes while idle; the 5 GB reader exists only while a PDF is being read). It is off unless you set `REQBOT_SEALED_WALL_DIR`.
+
+1. Do steps 1 and 3 above (models, memory). The runner mounts the models folder read-only into each container.
+2. Create the spool folder and a shared group: the runner's user and the app's user must both be in it (or run both as the same user). Mode `2770`, group-owned.
+3. Give **only the runner's user** access to Docker. Never the app's user: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.
+4. Start the runner: `python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest`, or install `deploy/reqbot-wall-runner.service`.
+5. Set `REQBOT_SEALED_WALL_DIR=/var/lib/reqbot/wall` for the app (in Docker, mount the same folder, as in `docker-compose.example.yml`).
+6. Ingest a known PDF. Check `docker ps` shows a `reqbot-wall-<id>` container while it runs and none afterward.
+
+To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner. The runner image must contain the same ReqBot code as the app (rebuild both together).
+
+Verified on a development host with real Docker: a hostile PDF went through in about 20 seconds; from inside the container, network and DNS access, writing to the app, input, models and system folders, running programs from temp space, reaching the Docker socket or the host's files, and raising privileges were all blocked. Only the output folder was writable.
+
 ## What you will see, and what to do
 
 | Log line or error | Meaning | Do this |
@@ -37,10 +53,12 @@ Settings (environment only): `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (3600), `REQBO
 | `the sealed reader has no network, and Docling's models are not on disk` | Step 1 or 2 above was skipped. | Download the models and set `DOCLING_ARTIFACTS_PATH`. |
 | `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the file's page count and the host's load; raise the timeout only for a trusted file. |
 | `the sealed reader's document is N MB, over the ... limit` or `did not validate` | The child returned something unexpected. | Treat as suspicious: keep the file, do not retry in-process, look at the job log. |
+| `The container wall is switched on but its runner is not running` | The runner is stopped or its heartbeat is older than a minute. | Start it (`systemctl status reqbot-wall-runner`, then its log). The app never reads without the wall while it is on. |
 | Upload refused: `not_pdf`, `too_large`, `too_many_pages`, `unreadable` | Intake checks. | Expected for bad files; the message says why. |
 
 ## Operator duties this adds
 
+- **The runner:** keep it running (a systemd unit restarts it); watch its log; patch Docker and the host kernel promptly, since the wall depends on them; rebuild the image whenever ReqBot or Docling changes.
 - **Patching:** the host kernel and container runtime; the ReqBot image (rebuild when Docling, pypdfium2 or their libraries get security fixes; they are pinned in `pyproject.toml`, so a fix is a deliberate version bump).
 - **Models:** keep the downloaded models folder with the deployment; re-download when Docling is upgraded.
 - **Watching:** the ingest log for the warnings above; failed ingest jobs; disk space under the processed folder.
