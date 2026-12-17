@@ -19,6 +19,7 @@ differ.
 | [Connecting AI tools](AI_TOOLS.md) | MCP setup, subprocess configuration, tools, and troubleshooting. |
 | [CLI reference](CLI.md) | Every public subcommand and its options. |
 | [API reference](API.md) | HTTP endpoints, request fields, response envelopes, exports, and errors. |
+| [Files from outside](UNTRUSTED_UPLOADS.md) | What protects ReqBot from hostile PDFs today, what is not built yet, how to turn on the sealed reader, and the operator duties it adds. |
 | [Operations](OPERATIONS.md) | Health checks, resume, backup/restore, reindex, and troubleshooting. |
 | [Profiles](PROFILES.md) | Domain profile schema and current limitations. |
 | [Document styles](DOCUMENT_STYLES.md) | Per-document-type numbering rules: what each style does, how one is chosen automatically, how it is recorded, how to apply it. |
