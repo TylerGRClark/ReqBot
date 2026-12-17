@@ -1,6 +1,7 @@
 """pipeline/sealed_read.py: the JSON hand-off between reading a PDF and everything after it (docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
 
 The Docling-dependent checks are skipped where docling-core is not installed; the contract checks (environment, limits, size cap, failures) run everywhere."""
+import json
 import os
 import signal
 import subprocess
@@ -151,3 +152,69 @@ def test_the_reader_dies_when_its_parent_is_killed(tmp_path):
         pytest.fail("the reader outlived its parent")
     finally:
         parent.kill()
+
+
+def _write_report(path, payload):
+    path.write_text(json.dumps(payload))
+    return path
+
+
+def test_a_well_formed_hidden_text_report_is_loaded_without_any_document_text(tmp_path):
+    pytest.importorskip("pypdfium2")
+    f = _write_report(tmp_path / "h.json", {"pages_checked": 3, "findings": [{"page": 2, "reason": "invisible_render_mode", "characters": 14}]})
+    rep = sealed_read.load_hidden_text_report(f)
+    assert rep.pages_checked == 3 and rep.findings[0].page == 2 and rep.findings[0].sample == ""
+    assert "page 2" in rep.summary()
+
+
+@pytest.mark.parametrize("payload", [
+    {"error": "PdfiumError"},
+    {"pages_checked": "3", "findings": []},
+    {"pages_checked": 3, "findings": "none"},
+    {"pages_checked": 3, "findings": [{"page": 0, "reason": "invisible_render_mode", "characters": 1}]},
+    {"pages_checked": 3, "findings": [{"page": 1, "reason": "made_up", "characters": 1}]},
+    {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode", "characters": -5}]},
+    {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode"}]},
+    {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode", "characters": 1}] * 6000},
+    ["not", "a", "dict"],
+])
+def test_a_malformed_or_failed_hidden_text_report_is_ignored(tmp_path, payload):
+    pytest.importorskip("pypdfium2")
+    assert sealed_read.load_hidden_text_report(_write_report(tmp_path / "h.json", payload)) is None
+
+
+def test_a_missing_or_oversized_hidden_text_report_is_ignored(tmp_path):
+    pytest.importorskip("pypdfium2")
+    assert sealed_read.load_hidden_text_report(tmp_path / "nope.json") is None
+    big = tmp_path / "big.json"
+    big.write_bytes(b" " * (sealed_read.MAX_HIDDEN_TEXT_JSON_BYTES + 1))
+    assert sealed_read.load_hidden_text_report(big) is None
+
+
+def test_hidden_text_is_logged_but_never_stops_the_read(tmp_path, monkeypatch, caplog):
+    docling_doc = pytest.importorskip("docling_core.types.doc")
+    pytest.importorskip("pypdfium2")
+    original = docling_doc.DoclingDocument(name="t")
+    original.add_text(label=docling_doc.DocItemLabel.PARAGRAPH, text="The operator shall log every access.")
+
+    def write(pdf, out_json, max_pages, timeout):
+        original.save_as_json(out_json)
+        _write_report(out_json.with_name(sealed_read.HIDDEN_TEXT_FILE), {"pages_checked": 1, "findings": [{"page": 1, "reason": "same_color_as_page", "characters": 40}]})
+        return _done(0)
+
+    monkeypatch.setattr(sealed_read, "_spawn", write)
+    with caplog.at_level("WARNING"):
+        doc, _ = sealed_read.read_document(tmp_path / "a.pdf")
+    assert doc.export_to_dict() == original.export_to_dict()           # the document is still returned
+    assert "Hidden text found in a.pdf" in caplog.text and "white on white" in caplog.text and "40 characters" in caplog.text
+
+
+@pytest.mark.parametrize("stderr", [
+    "RuntimeError: ... Cannot find an appropriate cached snapshot folder ... outgoing traffic has been disabled. To enable ...",
+    "RuntimeError: The value of self.artifacts_path=PosixPath('/x') is not valid.",
+])
+def test_missing_models_in_the_sealed_reader_give_the_admin_the_exact_fix(tmp_path, monkeypatch, stderr):
+    monkeypatch.setattr(sealed_read, "_spawn", lambda *a, **k: _done(1, stderr))
+    with pytest.raises(RuntimeError) as e:
+        sealed_read.read_document(tmp_path / "a.pdf")
+    assert "docling-tools models download -o" in str(e.value) and "DOCLING_ARTIFACTS_PATH" in str(e.value)

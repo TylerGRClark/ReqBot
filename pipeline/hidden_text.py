@@ -40,6 +40,9 @@ _SENTENCES = {
 }
 
 
+REASONS = (REASON_INVISIBLE, REASON_SAME_COLOR, REASON_TRANSPARENT, REASON_TOO_SMALL, REASON_OFF_PAGE)
+
+
 @dataclass
 class Finding:
     page: int                       # 1-based

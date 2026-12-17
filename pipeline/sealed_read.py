@@ -13,6 +13,7 @@ Child entry point: `python -m pipeline.sealed_read <pdf> <out.json> [--max-pages
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import subprocess
@@ -28,6 +29,9 @@ ENV_SWITCH = "REQBOT_SEALED_READ"
 ENV_TIMEOUT = "REQBOT_SEALED_READ_TIMEOUT_SECONDS"
 ENV_MAX_JSON_MB = "REQBOT_SEALED_READ_MAX_JSON_MB"
 ENV_MEMORY_MB = "REQBOT_SEALED_READ_MEMORY_MB"
+HIDDEN_TEXT_FILE = "hidden_text.json"
+MAX_HIDDEN_TEXT_JSON_BYTES = 2 * 1024 * 1024
+MAX_HIDDEN_TEXT_FINDINGS = 5000
 DEFAULT_TIMEOUT_SECONDS = 3600
 DEFAULT_MAX_JSON_MB = 300
 # Only what the interpreter and the already-downloaded models need. Nothing here is a secret. API keys, Qdrant/Ollama addresses and tokens never reach the child.
@@ -90,7 +94,11 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"Docling conversion failed: the sealed reader ran longer than {int(timeout)} seconds and was stopped") from None
         if r.returncode != 0:
-            tail = (r.stderr or "").strip().splitlines()[-1:] or [""]
+            err = r.stderr or ""
+            if "outgoing traffic has been disabled" in err or "artifacts_path" in err:
+                raise RuntimeError("Docling conversion failed: the sealed reader has no network, and Docling's models are not on disk. Download them once with "
+                                   "`docling-tools models download -o <folder>` and set DOCLING_ARTIFACTS_PATH=<folder> (see docs/CONFIGURATION.md).")
+            tail = err.strip().splitlines()[-1:] or [""]
             raise RuntimeError(f"Docling conversion failed: the sealed reader exited with code {r.returncode}. {tail[0][:200]}")
         if not out_json.is_file():
             raise RuntimeError("Docling conversion failed: the sealed reader produced no document")
@@ -102,7 +110,37 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
             doc = DoclingDocument.load_from_json(out_json)   # validated against the document model; a malformed file raises
         except Exception as e:
             raise RuntimeError(f"Docling conversion failed: the sealed reader's document did not validate ({type(e).__name__})") from e
+        report = load_hidden_text_report(Path(out_dir) / HIDDEN_TEXT_FILE)
+    if report is not None and report.findings:
+        # REPORT ONLY: the document is still read. The summary has no document text; reasons and pages are enough to look at the file.
+        log.warning("Hidden text found in %s: %s", pdf.name, report.summary())
     return doc, round(time.time() - t0, 1)
+
+
+def load_hidden_text_report(path: Path):
+    """The hidden-text audit the sealed child wrote, checked field by field (it comes from the side that touched the PDF), or None if absent or unusable.
+    Only counts cross the boundary: no document text."""
+    from pipeline import hidden_text
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_HIDDEN_TEXT_JSON_BYTES:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or "error" in data:
+            if isinstance(data, dict):
+                log.info("Hidden-text audit could not run (%s)", str(data.get("error"))[:60])
+            return None
+        pages, raw_findings = data["pages_checked"], data["findings"]
+        if not isinstance(pages, int) or not isinstance(raw_findings, list) or len(raw_findings) > MAX_HIDDEN_TEXT_FINDINGS:
+            return None
+        report = hidden_text.HiddenTextReport(pages_checked=pages)
+        for f in raw_findings:
+            page, reason, chars = f["page"], f["reason"], f["characters"]
+            if not (isinstance(page, int) and isinstance(chars, int) and reason in hidden_text.REASONS and page >= 1 and chars >= 0):
+                return None
+            report.findings.append(hidden_text.Finding(page=page, reason=reason, characters=chars))
+        return report
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _child_main(argv: list[str]) -> int:
@@ -114,6 +152,14 @@ def _child_main(argv: list[str]) -> int:
     from pipeline.section_parser import _run_docling_in_process
     doc, _seconds = _run_docling_in_process(args.pdf, args.max_pages)
     doc.save_as_json(args.out_json)
+    # Report-only audit for text a reader cannot see, in the same sealed process. Never lets a failure here fail the read.
+    try:
+        from pipeline import hidden_text
+        rep = hidden_text.audit_pdf(args.pdf, args.max_pages)
+        payload = {"pages_checked": rep.pages_checked, "findings": [{"page": f.page, "reason": f.reason, "characters": f.characters} for f in rep.findings]}
+    except Exception as e:
+        payload = {"error": type(e).__name__}
+    args.out_json.with_name(HIDDEN_TEXT_FILE).write_text(json.dumps(payload), encoding="utf-8")
     return 0
 
 
