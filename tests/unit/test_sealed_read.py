@@ -258,3 +258,32 @@ def test_the_child_succeeds_even_when_the_audit_report_cannot_be_written(tmp_pat
     assert sealed_read._child_main([str(tmp_path / "a.pdf"), str(out)]) == 0
     assert out.exists()
     assert "hidden-text report not written" in capsys.readouterr().err
+
+
+def test_the_streaming_mode_writes_a_frame_the_runner_can_split(tmp_path, monkeypatch):
+    import importlib.util
+
+    from pipeline import section_parser
+
+    spec = importlib.util.spec_from_file_location("wall_runner", os.path.join(os.path.dirname(__file__), "..", "..", "deploy", "wall_runner.py"))
+    wr = importlib.util.module_from_spec(spec)
+    sys.modules["wall_runner"] = wr
+    spec.loader.exec_module(wr)
+    assert sealed_read.FRAME_MAGIC == wr.FRAME_MAGIC
+
+    monkeypatch.setattr(section_parser, "_run_docling_in_process", lambda pdf, max_pages: (_FakeDoc(), 0.1))
+    stream_file = tmp_path / "stream.bin"
+    saved = os.dup(1)
+    fd = os.open(stream_file, os.O_WRONLY | os.O_CREAT)
+    os.dup2(fd, 1)                                        # point the process's real standard output at a file, as the container's pipe would be
+    try:
+        rc = sealed_read._child_main([str(tmp_path / "a.pdf"), "-"])
+    finally:
+        os.dup2(saved, 1)
+        os.close(fd)
+        os.close(saved)
+    assert rc == 0
+    dest = tmp_path / "out"
+    dest.mkdir()
+    names = wr.extract_frame(stream_file, dest, 1000)
+    assert names[0] == "document.json" and (dest / "document.json").read_text() == "{}"

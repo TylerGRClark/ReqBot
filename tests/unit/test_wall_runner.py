@@ -1,0 +1,363 @@
+"""deploy/wall_runner.py: the standalone helper that runs untrusted PDFs in a sealed container. Docker is never called here: a fake executor stands in."""
+import importlib.util
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location("wall_runner", Path(__file__).resolve().parents[2] / "deploy" / "wall_runner.py")
+wr = importlib.util.module_from_spec(_spec)
+sys.modules["wall_runner"] = wr          # dataclasses looks the module up by name
+_spec.loader.exec_module(wr)
+
+JOB = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    c = wr.Config(spool=tmp_path / "spool", models=models)
+    for sub in ("incoming", "work", "done"):
+        (c.spool / sub).mkdir(parents=True)
+    return c
+
+
+def submit(cfg, job_id=JOB, pdf=b"%PDF-1.4 fake", request=None):
+    d = cfg.spool / "incoming" / job_id
+    d.mkdir()
+    (d / wr.INPUT_NAME).write_bytes(pdf)
+    (d / wr.REQUEST_NAME).write_text(json.dumps(request if request is not None else {"version": 1, "max_pages": 3, "timeout_seconds": 60}))
+    return d
+
+
+def result(cfg, job_id=JOB):
+    return json.loads((cfg.spool / "done" / job_id / wr.RESULT_NAME).read_text())
+
+
+def frame(files):
+    """The reader's output stream for the given {name: bytes}."""
+    header = json.dumps({"files": [{"name": n, "size": len(b)} for n, b in files.items()]}).encode() + b"\n"
+    return wr.FRAME_MAGIC + header + b"".join(files.values())
+
+
+def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
+    stdout_file.write_bytes(frame({"document.json": b"{}", "hidden_text.json": b'{"pages_checked": 1, "findings": []}'}))
+    return 0, ""
+
+
+# --------------------------------------------------------------------------- the container command
+
+def test_the_container_command_is_a_fixed_sealed_template(cfg, tmp_path):
+    cmd = wr.build_command(cfg, JOB, tmp_path / "in", 7)
+    joined = " ".join(cmd)
+    for flag in ("--network none", "--log-driver none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--user 65534:65534", "--memory-swap 8g", "--pids-limit 512"):
+        assert flag in joined
+    assert "docker.sock" not in joined and "--privileged" not in joined and "--volumes-from" not in joined and "--device" not in joined
+    mounts = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"]
+    assert len(mounts) == 2 and mounts[0].endswith(":/models:ro") and mounts[1].endswith(":/in:ro")      # no writable host folder at all
+    assert cmd[-6:] == ["-m", "pipeline.sealed_read", "/in/document.pdf", "-", "--max-pages", "7"]
+    assert "HF_HUB_OFFLINE=1" in cmd and "DOCLING_ARTIFACTS_PATH=/models" in cmd
+
+
+def test_nothing_from_a_request_can_reach_the_command_except_a_bounded_number(cfg, tmp_path):
+    with pytest.raises(ValueError):
+        wr.build_command(cfg, "../../etc; rm -rf /", tmp_path / "in", None)
+    cmd = wr.build_command(cfg, JOB, tmp_path / "in", None)
+    assert "--max-pages" not in cmd
+
+
+# --------------------------------------------------------------------------- checking jobs
+
+def test_a_good_job_is_accepted(cfg):
+    assert wr.reject_reason(cfg, submit(cfg)) is None
+
+
+@pytest.mark.parametrize("request_body", [
+    {"version": 2, "max_pages": 3, "timeout_seconds": 60},
+    {"version": 1, "max_pages": "3", "timeout_seconds": 60},
+    {"version": 1, "max_pages": True, "timeout_seconds": 60},
+    {"version": 1, "max_pages": 0, "timeout_seconds": 60},
+    {"version": 1, "max_pages": 3, "timeout_seconds": -5},
+    ["not", "a", "dict"],
+])
+def test_a_bad_request_is_rejected(cfg, request_body):
+    assert wr.reject_reason(cfg, submit(cfg, request=request_body)) == "request.json is missing or invalid."
+
+
+def test_extra_files_a_symlinked_pdf_and_an_oversized_pdf_are_rejected(cfg):
+    d = submit(cfg)
+    (d / "extra.txt").write_text("x")
+    assert "exactly" in wr.reject_reason(cfg, d)
+    (d / "extra.txt").unlink()
+    (d / wr.INPUT_NAME).unlink()
+    (d / wr.INPUT_NAME).symlink_to("/etc/passwd")
+    assert "plain file" in wr.reject_reason(cfg, d)
+    (d / wr.INPUT_NAME).unlink()
+    (d / wr.INPUT_NAME).write_bytes(b"x" * (cfg.max_pdf_bytes + 1))
+    assert "limit" in wr.reject_reason(cfg, d)
+
+
+def test_a_request_file_that_is_huge_is_rejected(cfg):
+    d = submit(cfg)
+    (d / wr.REQUEST_NAME).write_text(" " * (wr.MAX_REQUEST_BYTES + 1))
+    assert wr.read_request(d) is None
+
+
+def test_only_well_named_real_folders_are_picked_up(cfg, tmp_path):
+    submit(cfg)
+    (cfg.spool / "incoming" / "not-a-job-id").mkdir()
+    (cfg.spool / "incoming" / ("f" * 32)).symlink_to(tmp_path)
+    assert wr.pending_jobs(cfg) == [JOB]
+
+
+# --------------------------------------------------------------------------- running jobs
+
+def test_a_job_runs_and_the_two_named_outputs_come_back(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, ok_executor)
+    assert result(cfg)["ok"] is True
+    out = sorted(p.name for p in (cfg.spool / "done" / JOB / "out").iterdir())
+    assert out == ["document.json", "hidden_text.json"]
+    assert not (cfg.spool / "work" / JOB).exists() and not (cfg.spool / "incoming" / JOB).exists()
+
+
+def test_the_pdf_is_mounted_read_only_and_alone(cfg):
+    seen = {}
+
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+        in_dir = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][1].split(":")[0])
+        seen["files"] = sorted(p.name for p in in_dir.iterdir())
+        seen["mode"] = oct(os.stat(in_dir / wr.INPUT_NAME).st_mode & 0o777)
+        return 1, "failed"
+
+    submit(cfg)
+    wr.run_job(cfg, JOB, spy)
+    assert seen["files"] == ["document.pdf"] and seen["mode"] == "0o644"
+
+
+def test_a_failed_container_is_reported_with_its_message_and_no_outputs(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda *a: (1, "Traceback...\nRuntimeError: boom\x1b[31m"))
+    r = result(cfg)
+    assert r["ok"] is False and r["returncode"] == 1 and "boom" in r["stderr_tail"] and "\x1b" not in r["stderr_tail"]
+    assert list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+
+
+def test_a_container_that_exits_zero_without_a_document_is_a_failure(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda *a: (0, ""))
+    assert result(cfg)["ok"] is False
+
+
+def test_a_rejected_job_gets_a_result_so_the_app_does_not_wait_forever(cfg):
+    d = submit(cfg)
+    (d / "extra.txt").write_text("x")
+    called = []
+    wr.run_job(cfg, JOB, lambda *a: called.append(1) or (0, ""))
+    assert result(cfg)["ok"] is False and called == []
+
+
+def test_a_crash_inside_the_runner_still_publishes_a_result(cfg):
+    submit(cfg)
+
+    def boom(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+        raise RuntimeError("docker went away")
+
+    wr.run_job(cfg, JOB, boom)
+    r = result(cfg)
+    assert r["ok"] is False and "RuntimeError" in r["stderr_tail"]
+
+
+def test_the_timeout_is_capped_and_the_container_is_the_thing_that_gets_killed(cfg):
+    submit(cfg, request={"version": 1, "max_pages": None, "timeout_seconds": 10 ** 6})
+    seen = {}
+
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+        seen["timeout"] = timeout
+        return 124, "ran too long"
+
+    wr.run_job(cfg, JOB, spy)
+    assert seen["timeout"] == cfg.max_timeout + 30 and result(cfg)["returncode"] == 124
+
+
+def test_the_default_executor_kills_the_container_on_timeout():
+    killed = []
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, lambda: killed.append("container"), Path(os.devnull), 1000)
+    assert rc == 124 and killed == ["container"] and "stopped" in msg
+
+
+def test_a_reader_that_floods_its_error_output_cannot_fill_the_runners_memory():
+    flood = "import sys\nfor _ in range(20):\n    sys.stderr.write('x' * 1000000)\nsys.stderr.write('THE END')\n"
+    rc, err = wr.default_executor([sys.executable, "-c", flood], 60, lambda: None, Path(os.devnull), 1000)
+    assert rc == 0 and len(err) <= wr.STDERR_KEEP_BYTES and err.endswith("THE END")      # 20 MB written, a few KB kept, the last words survive
+
+
+def test_a_second_runner_cannot_take_a_job_that_is_already_claimed(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, ok_executor)
+    calls = []
+    wr.run_job(cfg, JOB, lambda *a: calls.append(1) or (0, ""))
+    assert calls == []
+
+
+def test_serve_once_runs_everything_waiting(cfg):
+    submit(cfg, "a" * 32)
+    submit(cfg, "b" * 32)
+    wr.serve(cfg, once=True, executor=ok_executor)
+    assert result(cfg, "a" * 32)["ok"] and result(cfg, "b" * 32)["ok"]
+
+
+def test_old_folders_are_cleaned_up_and_recent_ones_are_kept(cfg):
+    old, new = submit(cfg, "c" * 32), submit(cfg, "d" * 32)
+    long_ago = time.time() - cfg.retention_seconds - 100
+    os.utime(old, (long_ago, long_ago))
+    assert wr.collect_garbage(cfg) == 1
+    assert not old.exists() and new.exists()
+
+
+# --------------------------------------------------------------------------- a compromised submitter
+
+def test_a_pdf_swapped_for_a_symlink_after_the_check_is_never_followed(cfg, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("private")
+    victim.chmod(0o600)
+    submit(cfg)
+    real_copy = wr.copy_regular
+
+    def swap_then_copy(src, dst, cap):
+        src.unlink()
+        src.symlink_to(victim)                          # what a compromised app holding an open handle could do between the check and the copy
+        return real_copy(src, dst, cap)
+
+    called = []
+    original = wr.copy_regular
+    wr.copy_regular = swap_then_copy
+    try:
+        wr.run_job(cfg, JOB, lambda *a: called.append(1) or (0, ""))
+    finally:
+        wr.copy_regular = original
+    assert result(cfg)["ok"] is False and "refused" in result(cfg)["stderr_tail"] and called == []
+    assert oct(victim.stat().st_mode & 0o777) == "0o600" and victim.read_text() == "private"
+
+
+def test_a_named_pipe_in_place_of_the_pdf_is_refused_not_waited_on(cfg):
+    d = submit(cfg)
+    (d / wr.INPUT_NAME).unlink()
+    os.mkfifo(d / wr.INPUT_NAME)
+    wr.run_job(cfg, JOB, lambda *a: (0, ""))
+    assert result(cfg)["ok"] is False
+
+
+def test_the_container_only_ever_sees_a_runner_made_copy_and_it_is_cleaned_up(cfg):
+    seen = {}
+
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+        mounts = [cmd[i + 1].split(":")[0] for i, a in enumerate(cmd) if a == "-v"]
+        seen["in"], seen["spool_run"] = mounts[1], str(cfg.spool / "run")
+        seen["work_exists"] = (cfg.spool / "work" / JOB).exists()
+        return 1, "x"
+
+    submit(cfg)
+    wr.run_job(cfg, JOB, spy)
+    assert seen["in"].startswith(seen["spool_run"]) and seen["work_exists"] is False     # the submitter's folder was already gone
+    assert not (cfg.spool / "run" / JOB).exists()
+
+
+def test_a_copy_cannot_exceed_its_cap_even_if_the_file_grows(tmp_path):
+    src = tmp_path / "a.bin"
+    src.write_bytes(b"x" * 100)
+    with pytest.raises(ValueError):
+        wr.copy_regular(src, tmp_path / "b.bin", 50)
+    assert wr.copy_regular(src, tmp_path / "c.bin", 100) == 100
+
+
+def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
+    cfg.max_output_bytes = 10
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"x" * 50})), (0, ""))[1])
+    r = result(cfg)
+    assert r["ok"] is False and "refused" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+
+
+@pytest.mark.parametrize("stream", [
+    b"",
+    b"not the magic line\n{}\n",
+    wr.FRAME_MAGIC + b"not json\n",
+    wr.FRAME_MAGIC + b'{"files": []}\n',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "../../etc/passwd", "size": 1}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "extra.bin", "size": 1}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 1}, {"name": "document.json", "size": 1}]}\nxx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": -1}]}\n',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": true}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 5}]}\nabc',                  # shorter than it says
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 2}]}\nabcdef',               # longer than it says
+    wr.FRAME_MAGIC + b'{"files": [{"name": "hidden_text.json", "size": 2}]}\n{}',                # no document
+    wr.FRAME_MAGIC + b"x" * (wr.MAX_FRAME_HEADER + 10),                                        # header with no end
+])
+def test_a_malformed_output_stream_is_refused_and_nothing_is_published(cfg, stream):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(stream), (0, ""))[1])
+    r = result(cfg)
+    assert r["ok"] is False and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+
+
+def test_a_good_stream_with_only_the_document_is_accepted(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"{}"})), (0, ""))[1])
+    assert result(cfg)["ok"] is True and [p.name for p in (cfg.spool / "done" / JOB / "out").iterdir()] == ["document.json"]
+
+
+def test_a_reader_that_floods_standard_output_is_stopped_at_the_cap_and_cannot_fill_the_disk(tmp_path):
+    flood = "import sys\nfor _ in range(200):\n    sys.stdout.buffer.write(b'x' * 1000000)\n    sys.stdout.buffer.flush()\n"
+    killed = []
+    out = tmp_path / "stream.bin"
+    rc, msg = wr.default_executor([sys.executable, "-c", flood], 60, lambda: killed.append(1), out, 2_000_000)
+    assert rc == 125 and "more output than the limit" in msg and killed == [1]
+    assert out.stat().st_size <= 2_000_000               # 200 MB were offered; at most the cap reached the disk
+
+
+def test_a_kill_that_raises_still_reaps_the_client_process():
+    def broken_kill():
+        raise OSError("docker is gone")
+
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, broken_kill, Path(os.devnull), 1000)
+    assert rc == 124
+
+
+def test_a_result_is_built_in_a_private_folder_and_the_shared_folder_is_only_touched_by_one_rename(cfg, monkeypatch):
+    submit(cfg)
+    touched = []
+    real_rename, real_write = os.rename, Path.write_text
+
+    def spy_rename(src, dst):
+        if str(dst).startswith(str(cfg.spool / "done")):
+            touched.append(("rename", str(src)))
+        return real_rename(src, dst)
+
+    def spy_write(self, *a, **k):
+        if str(self).startswith(str(cfg.spool / "done")):
+            touched.append(("write", str(self)))
+        return real_write(self, *a, **k)
+
+    monkeypatch.setattr(os, "rename", spy_rename)
+    monkeypatch.setattr(Path, "write_text", spy_write)
+    wr.run_job(cfg, JOB, ok_executor)
+    assert [t[0] for t in touched] == ["rename"]                   # nothing was written inside done/ by path; the finished folder arrived whole
+    assert oct((cfg.spool / "run").stat().st_mode & 0o777) == "0o700"
+    assert result(cfg)["ok"] is True
+
+
+def test_a_link_planted_where_the_result_goes_is_never_followed(cfg, tmp_path):
+    victim = tmp_path / "runner_private.txt"
+    victim.write_text("keep me")
+    victim.chmod(0o600)
+    submit(cfg)
+    (cfg.spool / "done" / f".{JOB}.tmp").mkdir()                    # the old staging place, now unused
+    (cfg.spool / "done" / f".{JOB}.tmp" / wr.RESULT_NAME).symlink_to(victim)
+    wr.run_job(cfg, JOB, ok_executor)
+    assert victim.read_text() == "keep me" and oct(victim.stat().st_mode & 0o777) == "0o600"
+    assert result(cfg)["ok"] is True
