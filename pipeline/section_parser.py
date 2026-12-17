@@ -385,10 +385,18 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
 
     Raises RuntimeError on failure.
     """
+    from core import text_scrub
     from pipeline import sealed_read
     if sealed_read.enabled():
-        return sealed_read.read_document(pdf_path, max_pages)
-    return _run_docling_in_process(pdf_path, max_pages)
+        doc, seconds = sealed_read.read_document(pdf_path, max_pages)
+    else:
+        doc, seconds = _run_docling_in_process(pdf_path, max_pages)
+    # Invisible characters (tag characters, bidirectional overrides, zero-width characters) are removed before anything reads the text, so a quote can never hide or
+    # reorder anything. Visible wording is never changed (core/text_scrub.py).
+    report = text_scrub.scrub_document(doc)
+    if report.characters_removed:
+        log.warning("Removed %d invisible character(s) from %d text item(s) (%s)", report.characters_removed, report.items_changed, "; ".join(report.examples))
+    return doc, seconds
 
 
 def _run_docling_in_process(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
