@@ -182,23 +182,16 @@ def test_the_timeout_is_capped_and_the_container_is_the_thing_that_gets_killed(c
     assert seen["timeout"] == cfg.max_timeout + 30 and result(cfg)["returncode"] == 124
 
 
-def test_the_default_executor_kills_the_container_on_timeout(monkeypatch):
+def test_the_default_executor_kills_the_container_on_timeout():
     killed = []
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, lambda: killed.append("container"))
+    assert rc == 124 and killed == ["container"] and "stopped" in msg
 
-    class FakeProc:
-        returncode = None
 
-        def communicate(self, timeout=None):
-            if timeout:
-                raise wr.subprocess.TimeoutExpired("docker", timeout)
-            return "", ""
-
-        def kill(self):
-            killed.append("client")
-
-    monkeypatch.setattr(wr.subprocess, "Popen", lambda *a, **k: FakeProc())
-    rc, msg = wr.default_executor(["docker", "run"], 1, lambda: killed.append("container"))
-    assert rc == 124 and killed == ["container", "client"] and "stopped" in msg
+def test_a_reader_that_floods_its_error_output_cannot_fill_the_runners_memory():
+    flood = "import sys\nfor _ in range(20):\n    sys.stderr.write('x' * 1000000)\nsys.stderr.write('THE END')\n"
+    rc, err = wr.default_executor([sys.executable, "-c", flood], 60, lambda: None)
+    assert rc == 0 and len(err) <= wr.STDERR_KEEP_BYTES and err.endswith("THE END")      # 20 MB written, a few KB kept, the last words survive
 
 
 def test_a_second_runner_cannot_take_a_job_that_is_already_claimed(cfg):
@@ -222,3 +215,73 @@ def test_old_folders_are_cleaned_up_and_recent_ones_are_kept(cfg):
     os.utime(old, (long_ago, long_ago))
     assert wr.collect_garbage(cfg) == 1
     assert not old.exists() and new.exists()
+
+
+# --------------------------------------------------------------------------- a compromised submitter
+
+def test_a_pdf_swapped_for_a_symlink_after_the_check_is_never_followed(cfg, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("private")
+    victim.chmod(0o600)
+    submit(cfg)
+    real_copy = wr.copy_regular
+
+    def swap_then_copy(src, dst, cap):
+        src.unlink()
+        src.symlink_to(victim)                          # what a compromised app holding an open handle could do between the check and the copy
+        return real_copy(src, dst, cap)
+
+    called = []
+    original = wr.copy_regular
+    wr.copy_regular = swap_then_copy
+    try:
+        wr.run_job(cfg, JOB, lambda *a: called.append(1) or (0, ""))
+    finally:
+        wr.copy_regular = original
+    assert result(cfg)["ok"] is False and "refused" in result(cfg)["stderr_tail"] and called == []
+    assert oct(victim.stat().st_mode & 0o777) == "0o600" and victim.read_text() == "private"
+
+
+def test_a_named_pipe_in_place_of_the_pdf_is_refused_not_waited_on(cfg):
+    d = submit(cfg)
+    (d / wr.INPUT_NAME).unlink()
+    os.mkfifo(d / wr.INPUT_NAME)
+    wr.run_job(cfg, JOB, lambda *a: (0, ""))
+    assert result(cfg)["ok"] is False
+
+
+def test_the_container_only_ever_sees_a_runner_made_copy_and_it_is_cleaned_up(cfg):
+    seen = {}
+
+    def spy(cmd, timeout, kill):
+        mounts = [cmd[i + 1].split(":")[0] for i, a in enumerate(cmd) if a == "-v"]
+        seen["in"], seen["spool_run"] = mounts[1], str(cfg.spool / "run")
+        seen["work_exists"] = (cfg.spool / "work" / JOB).exists()
+        return 1, "x"
+
+    submit(cfg)
+    wr.run_job(cfg, JOB, spy)
+    assert seen["in"].startswith(seen["spool_run"]) and seen["work_exists"] is False     # the submitter's folder was already gone
+    assert not (cfg.spool / "run" / JOB).exists()
+
+
+def test_a_copy_cannot_exceed_its_cap_even_if_the_file_grows(tmp_path):
+    src = tmp_path / "a.bin"
+    src.write_bytes(b"x" * 100)
+    with pytest.raises(ValueError):
+        wr.copy_regular(src, tmp_path / "b.bin", 50)
+    assert wr.copy_regular(src, tmp_path / "c.bin", 100) == 100
+
+
+def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
+    cfg.max_output_bytes = 10
+    submit(cfg)
+
+    def big(cmd, timeout, kill):
+        out = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][2].split(":")[0])
+        (out / "document.json").write_text("x" * 50)
+        return 0, ""
+
+    wr.run_job(cfg, JOB, big)
+    r = result(cfg)
+    assert r["ok"] is False and "limit" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
