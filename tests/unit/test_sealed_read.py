@@ -1,7 +1,11 @@
 """pipeline/sealed_read.py: the JSON hand-off between reading a PDF and everything after it (docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
 
 The Docling-dependent checks are skipped where docling-core is not installed; the contract checks (environment, limits, size cap, failures) run everywhere."""
+import os
+import signal
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -101,3 +105,49 @@ def test_the_section_parser_uses_the_sealed_reader_only_when_the_switch_is_on(tm
     monkeypatch.setenv(sealed_read.ENV_SWITCH, "1")
     assert section_parser._run_docling(tmp_path / "a.pdf", 5)[0] == "S"
     assert calls == ["inprocess", "sealed"]
+
+
+def test_the_reader_is_not_moved_out_of_the_jobs_process_group(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs)
+        return _done(0)
+
+    monkeypatch.setattr(sealed_read.subprocess, "run", fake_run)
+    sealed_read._spawn(tmp_path / "a.pdf", tmp_path / "o.json", None, 5)
+    assert not seen.get("start_new_session")      # cancelling the job signals its group; the reader must be in it
+    assert seen["cwd"] != str(tmp_path) and "QDRANT_API_KEY" not in seen["env"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="parent-death signal is Linux only")
+def test_the_reader_dies_when_its_parent_is_killed(tmp_path):
+    reader = tmp_path / "reader.py"
+    reader.write_text(sealed_read._limits_prelude() + "print('ready', flush=True)\nimport time\ntime.sleep(60)\n")
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(
+        "import subprocess, sys, time\n"
+        f"p = subprocess.Popen([sys.executable, {str(reader)!r}])\n"
+        "print(p.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    parent = subprocess.Popen([sys.executable, str(launcher)], stdout=subprocess.PIPE, text=True)
+    try:
+        child_pid = int(parent.stdout.readline())
+        assert parent.stdout.readline().strip() == "ready"   # the reader has applied its limits, including the parent-death signal
+        os.kill(child_pid, 0)                                # alive
+        parent.kill()
+        parent.wait()
+        for _ in range(50):
+            try:
+                os.kill(child_pid, 0)
+                with open(f"/proc/{child_pid}/stat") as f:
+                    if f.read().rsplit(")", 1)[1].split()[0] == "Z":   # dead, waiting to be reaped (nothing reaps it in some containers)
+                        return
+            except (ProcessLookupError, FileNotFoundError):
+                return
+            time.sleep(0.1)
+        os.kill(child_pid, signal.SIGKILL)
+        pytest.fail("the reader outlived its parent")
+    finally:
+        parent.kill()

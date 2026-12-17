@@ -54,7 +54,10 @@ def child_env() -> dict[str, str]:
 
 
 def _limits_prelude() -> str:
+    # The reader stays in the caller's process group, so cancelling or stopping the ingest job (which signals that group) stops it too. As a backstop, the
+    # kernel kills it if its parent dies for any other reason (Linux only; skipped elsewhere).
     lines = ["import resource",
+             "try:\n    import ctypes\n    ctypes.CDLL(None).prctl(1, 9)   # PR_SET_PDEATHSIG, SIGKILL\nexcept Exception:\n    pass",
              "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))",
              "resource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024))"]
     mem = _env_int(ENV_MEMORY_MB, 0)
@@ -71,7 +74,7 @@ def _spawn(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) 
     env = child_env()
     env["PYTHONPATH"] = repo_root   # so the child finds this package; the empty working folder holds nothing to import
     with tempfile.TemporaryDirectory(prefix="reqbot-sealed-cwd-") as cwd:
-        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd, start_new_session=True)
+        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
 
 
 def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tuple[Any, float]:
