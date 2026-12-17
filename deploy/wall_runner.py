@@ -10,8 +10,8 @@ It is the only thing that talks to Docker. The ReqBot app never gets the Docker 
 
 Everything in a job came from the side that might be compromised, so the runner trusts none of it: ids are checked against a fixed pattern, the PDF must be a plain file
 of a bounded size, the request is read as a few bounded integers, and the Docker command is a fixed template with nothing from the request in it except numbers. The
-container has no network, a read-only filesystem, no capabilities, no secrets, a memory/CPU/process cap, and runs as an unprivileged user. Only two named output files
-come back, size-capped.
+container has no network, a read-only filesystem, no capabilities, no secrets, a memory/CPU/process cap, runs as an unprivileged user, and has **no writable host
+folder at all**: the reader streams its two named outputs over a pipe, which the runner reads with a hard byte cap, so nothing the reader does can fill the host's disk.
 
     python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest
 """
@@ -41,6 +41,8 @@ OUTPUT_NAMES = ("document.json", "hidden_text.json")
 MAX_REQUEST_BYTES = 4096
 MAX_STDERR_CHARS = 2000
 STDERR_KEEP_BYTES = 8192
+FRAME_MAGIC = b"REQBOT-WALL-1\n"
+MAX_FRAME_HEADER = 1024
 COPY_CHUNK = 1 << 20
 
 
@@ -67,8 +69,8 @@ def container_name(job_id: str) -> str:
     return f"reqbot-wall-{job_id}"
 
 
-def build_command(cfg: Config, job_id: str, in_dir: Path, out_dir: Path, max_pages: Optional[int]) -> list[str]:
-    """The one Docker command, a fixed template. Only the job id (pattern-checked), two folders the runner made, and integers vary."""
+def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[int]) -> list[str]:
+    """The one Docker command, a fixed template. Only the job id (pattern-checked), one folder the runner made, and integers vary."""
     if not ID_PATTERN.match(job_id):
         raise ValueError("bad job id")
     cmd = [
@@ -83,9 +85,8 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, out_dir: Path, max_pag
         "-e", "HF_HUB_DISABLE_TELEMETRY=1", "-e", "DO_NOT_TRACK=1", "-e", "DOCLING_ARTIFACTS_PATH=/models",
         "-v", f"{cfg.models}:/models:ro",
         "-v", f"{in_dir}:/in:ro",
-        "-v", f"{out_dir}:/out:rw",
         "--entrypoint", "python", cfg.image,
-        "-m", "pipeline.sealed_read", f"/in/{INPUT_NAME}", "/out/document.json",
+        "-m", "pipeline.sealed_read", f"/in/{INPUT_NAME}", "-",
     ]
     if max_pages:
         cmd += ["--max-pages", str(int(max_pages))]
@@ -189,16 +190,17 @@ def _tidy(text: str, limit: int = MAX_STDERR_CHARS) -> str:
     return "".join(c if (c.isprintable() or c == "\n") else "?" for c in text)[-limit:]
 
 
-def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None]) -> tuple[int, str]:
+def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None], stdout_file: Path, stdout_cap: int) -> tuple[int, str]:
     """Run the container; on timeout kill the container itself (killing the docker client alone would leave it running).
 
-    The container's error output is hostile and unbounded, so it is drained as it arrives and only the last few kilobytes are kept: the runner's memory never depends
-    on what the reader prints."""
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    Everything the reader says is hostile and unbounded. Its standard output is written to `stdout_file` up to `stdout_cap` bytes (past that the container is killed),
+    and its error output is drained into a bounded tail, so neither the runner's memory nor the host's disk depends on what the reader does."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     tail: deque = deque()
     kept = [0]
+    over = threading.Event()
 
-    def drain() -> None:
+    def drain_err() -> None:
         while True:
             chunk = proc.stderr.read(65536)
             if not chunk:
@@ -208,33 +210,103 @@ def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None]) -
             while kept[0] - len(tail[0]) >= STDERR_KEEP_BYTES:
                 kept[0] -= len(tail.popleft())
 
-    reader = threading.Thread(target=drain, daemon=True)
-    reader.start()
+    def drain_out() -> None:
+        written = 0
+        with open(stdout_file, "wb") as f:
+            while True:
+                chunk = proc.stdout.read(1 << 20)
+                if not chunk:
+                    return
+                written += len(chunk)
+                if written > stdout_cap:
+                    over.set()
+                    _stop()
+                    return
+                f.write(chunk)
+
+    def _stop() -> None:
+        try:
+            kill()
+        except Exception:
+            pass
+        proc.kill()
+
+    threads = [threading.Thread(target=drain_err, daemon=True), threading.Thread(target=drain_out, daemon=True)]
+    for t in threads:
+        t.start()
     try:
         proc.wait(timeout=timeout)
-        reader.join(timeout=10)
-        return proc.returncode, b"".join(tail).decode("utf-8", errors="replace")[-STDERR_KEEP_BYTES:]
     except subprocess.TimeoutExpired:
-        kill()
-        proc.kill()
+        _stop()                                          # a failing kill must never leave the client process unreaped
         proc.wait()
-        reader.join(timeout=10)
+        for t in threads:
+            t.join(timeout=10)
         return 124, "The sealed reader ran too long and was stopped."
+    for t in threads:
+        t.join(timeout=10)
+    if over.is_set():
+        return 125, "The sealed reader produced more output than the limit and was stopped."
+    return proc.returncode, b"".join(tail).decode("utf-8", errors="replace")[-STDERR_KEEP_BYTES:]
 
 
-def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, out_dir: Optional[Path]) -> None:
-    """Publish the result: done/<id>/result.json, plus only the two named output files, size-capped, regular files only."""
+def extract_frame(frame_file: Path, dest_dir: Path, cap_each: int) -> list[str]:
+    """Split the reader's output stream into its named files under `dest_dir` and return their names. Raises ValueError if the stream is not exactly what the
+    protocol allows: the magic line, a small JSON header naming only the allowed files with sizes, then exactly those bytes and nothing more."""
+    total = os.path.getsize(frame_file)
+    with open(frame_file, "rb") as f:
+        if f.read(len(FRAME_MAGIC)) != FRAME_MAGIC:
+            raise ValueError("bad stream")
+        header_line = f.readline(MAX_FRAME_HEADER + 1)
+        if not header_line.endswith(b"\n") or len(header_line) > MAX_FRAME_HEADER:
+            raise ValueError("bad header")
+        try:
+            files = json.loads(header_line.decode("utf-8"))["files"]
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            raise ValueError("bad header") from None
+        if not isinstance(files, list) or not 1 <= len(files) <= len(OUTPUT_NAMES):
+            raise ValueError("bad header")
+        names = []
+        for entry in files:
+            name, size = entry.get("name") if isinstance(entry, dict) else None, entry.get("size") if isinstance(entry, dict) else None
+            if name not in OUTPUT_NAMES or name in names or not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= cap_each:
+                raise ValueError("bad header")
+            names.append(name)
+        if f.tell() + sum(e["size"] for e in files) != total:
+            raise ValueError("size mismatch")
+        for entry in files:
+            remaining = entry["size"]
+            with open(dest_dir / entry["name"], "wb") as out:
+                while remaining:
+                    chunk = f.read(min(COPY_CHUNK, remaining))
+                    if not chunk:
+                        raise ValueError("short stream")
+                    out.write(chunk)
+                    remaining -= len(chunk)
+    return names
+
+
+def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, frame_file: Optional[Path]) -> None:
+    """Publish the result: done/<id>/result.json, plus only the named output files taken from the reader's stream, each size-capped."""
     done = cfg.spool / "done" / job_id
     tmp = cfg.spool / "done" / f".{job_id}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     (tmp / "out").mkdir(parents=True)
-    if out_dir is not None:
-        for name in OUTPUT_NAMES:
-            try:
-                copy_regular(out_dir / name, tmp / "out" / name, cfg.max_output_bytes)
-            except (ValueError, OSError):
-                continue                                 # missing, not a plain file, or too big: not returned
+    if ok and frame_file is not None:
+        try:
+            names = extract_frame(frame_file, tmp / "out", cfg.max_output_bytes)
+            if "document.json" not in names:
+                raise ValueError("no document")
+        except (ValueError, OSError) as e:
+            ok, returncode, message = False, 3, f"The sealed reader's output was refused ({e})."
+            shutil.rmtree(tmp / "out", ignore_errors=True)
+            (tmp / "out").mkdir()
+    elif ok:
+        ok, returncode, message = False, 3, "The sealed reader produced no output."
+    os.chmod(tmp, 0o775)                                 # group-writable so the app (another user in the same group) can collect and delete it
+    os.chmod(tmp / "out", 0o775)
     (tmp / RESULT_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "ok": ok, "returncode": returncode, "stderr_tail": _tidy(message)}), encoding="utf-8")
+    for f in [tmp / RESULT_NAME, *(tmp / "out").iterdir()]:
+        os.chmod(f, 0o664)
     shutil.rmtree(done, ignore_errors=True)
     os.rename(tmp, done)
 
@@ -259,9 +331,8 @@ def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> 
         # descriptor, then the submitter's folder is deleted.
         (cfg.spool / "run").mkdir(mode=0o700, exist_ok=True)
         run.mkdir(mode=0o700)
-        in_dir, out_dir = run / "in", run / "out"
+        in_dir = run / "in"
         in_dir.mkdir()
-        out_dir.mkdir()
         try:
             copy_regular(work / INPUT_NAME, in_dir / INPUT_NAME, cfg.max_pdf_bytes)
         except ValueError as e:
@@ -270,17 +341,12 @@ def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> 
         shutil.rmtree(work, ignore_errors=True)
         os.chmod(in_dir, 0o755)
         os.chmod(in_dir / INPUT_NAME, 0o644)
-        os.chmod(out_dir, 0o777)                         # the container's unprivileged user writes here, and only here
         timeout = min(request["timeout"] or cfg.default_timeout, cfg.max_timeout)
-        cmd = build_command(cfg, job_id, in_dir, out_dir, request["max_pages"])
+        cmd = build_command(cfg, job_id, in_dir, request["max_pages"])
         kill = lambda: subprocess.run([cfg.docker, "kill", container_name(job_id)], capture_output=True, timeout=30)   # noqa: E731
-        rc, err = executor(cmd, timeout + 30, kill)
-        doc_size = _plain_file_size(out_dir / "document.json")
-        if rc == 0 and doc_size is not None and doc_size > cfg.max_output_bytes:
-            _finish(cfg, job_id, False, 3, f"The sealed reader's document is {doc_size // (1024 * 1024)} MB, over the {cfg.max_output_bytes // (1024 * 1024)} MB limit.", None)
-            return
-        ok = rc == 0 and doc_size is not None
-        _finish(cfg, job_id, ok, rc, err if not ok else "", out_dir if ok else None)
+        stream = run / "stream.bin"                      # the reader's standard output, written by the runner, read back only through extract_frame
+        rc, err = executor(cmd, timeout + 30, kill, stream, 2 * cfg.max_output_bytes + MAX_FRAME_HEADER + 64)
+        _finish(cfg, job_id, rc == 0, rc, err if rc != 0 else "", stream if rc == 0 and stream.is_file() else None)
     except Exception as e:                               # a runner that dies on one bad job would starve every later one
         try:
             _finish(cfg, job_id, False, 1, f"The runner could not run this job ({type(e).__name__}).", None)

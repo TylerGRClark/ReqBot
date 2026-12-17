@@ -38,33 +38,35 @@ def result(cfg, job_id=JOB):
     return json.loads((cfg.spool / "done" / job_id / wr.RESULT_NAME).read_text())
 
 
-def ok_executor(cmd, timeout, kill):
-    out = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][2].split(":")[0])     # the /out mount's host folder
-    (out / "document.json").write_text("{}")
-    (out / "hidden_text.json").write_text('{"pages_checked": 1, "findings": []}')
-    (out / "extra_file.bin").write_bytes(b"not on the list")
-    (out / "link.json").symlink_to("/etc/passwd")
+def frame(files):
+    """The reader's output stream for the given {name: bytes}."""
+    header = json.dumps({"files": [{"name": n, "size": len(b)} for n, b in files.items()]}).encode() + b"\n"
+    return wr.FRAME_MAGIC + header + b"".join(files.values())
+
+
+def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
+    stdout_file.write_bytes(frame({"document.json": b"{}", "hidden_text.json": b'{"pages_checked": 1, "findings": []}'}))
     return 0, ""
 
 
 # --------------------------------------------------------------------------- the container command
 
 def test_the_container_command_is_a_fixed_sealed_template(cfg, tmp_path):
-    cmd = wr.build_command(cfg, JOB, tmp_path / "in", tmp_path / "out", 7)
+    cmd = wr.build_command(cfg, JOB, tmp_path / "in", 7)
     joined = " ".join(cmd)
     for flag in ("--network none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--user 65534:65534", "--memory-swap 8g", "--pids-limit 512"):
         assert flag in joined
     assert "docker.sock" not in joined and "--privileged" not in joined and "--volumes-from" not in joined and "--device" not in joined
     mounts = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"]
-    assert len(mounts) == 3 and mounts[0].endswith(":/models:ro") and mounts[1].endswith(":/in:ro") and mounts[2].endswith(":/out:rw")
-    assert cmd[-6:] == ["-m", "pipeline.sealed_read", "/in/document.pdf", "/out/document.json", "--max-pages", "7"]
+    assert len(mounts) == 2 and mounts[0].endswith(":/models:ro") and mounts[1].endswith(":/in:ro")      # no writable host folder at all
+    assert cmd[-6:] == ["-m", "pipeline.sealed_read", "/in/document.pdf", "-", "--max-pages", "7"]
     assert "HF_HUB_OFFLINE=1" in cmd and "DOCLING_ARTIFACTS_PATH=/models" in cmd
 
 
 def test_nothing_from_a_request_can_reach_the_command_except_a_bounded_number(cfg, tmp_path):
     with pytest.raises(ValueError):
-        wr.build_command(cfg, "../../etc; rm -rf /", tmp_path / "in", tmp_path / "out", None)
-    cmd = wr.build_command(cfg, JOB, tmp_path / "in", tmp_path / "out", None)
+        wr.build_command(cfg, "../../etc; rm -rf /", tmp_path / "in", None)
+    cmd = wr.build_command(cfg, JOB, tmp_path / "in", None)
     assert "--max-pages" not in cmd
 
 
@@ -114,19 +116,19 @@ def test_only_well_named_real_folders_are_picked_up(cfg, tmp_path):
 
 # --------------------------------------------------------------------------- running jobs
 
-def test_a_job_runs_and_only_the_two_named_outputs_come_back(cfg):
+def test_a_job_runs_and_the_two_named_outputs_come_back(cfg):
     submit(cfg)
     wr.run_job(cfg, JOB, ok_executor)
     assert result(cfg)["ok"] is True
     out = sorted(p.name for p in (cfg.spool / "done" / JOB / "out").iterdir())
-    assert out == ["document.json", "hidden_text.json"]              # the extra file and the symlink were dropped
+    assert out == ["document.json", "hidden_text.json"]
     assert not (cfg.spool / "work" / JOB).exists() and not (cfg.spool / "incoming" / JOB).exists()
 
 
 def test_the_pdf_is_mounted_read_only_and_alone(cfg):
     seen = {}
 
-    def spy(cmd, timeout, kill):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
         in_dir = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][1].split(":")[0])
         seen["files"] = sorted(p.name for p in in_dir.iterdir())
         seen["mode"] = oct(os.stat(in_dir / wr.INPUT_NAME).st_mode & 0o777)
@@ -139,7 +141,7 @@ def test_the_pdf_is_mounted_read_only_and_alone(cfg):
 
 def test_a_failed_container_is_reported_with_its_message_and_no_outputs(cfg):
     submit(cfg)
-    wr.run_job(cfg, JOB, lambda cmd, timeout, kill: (1, "Traceback...\nRuntimeError: boom\x1b[31m"))
+    wr.run_job(cfg, JOB, lambda *a: (1, "Traceback...\nRuntimeError: boom\x1b[31m"))
     r = result(cfg)
     assert r["ok"] is False and r["returncode"] == 1 and "boom" in r["stderr_tail"] and "\x1b" not in r["stderr_tail"]
     assert list((cfg.spool / "done" / JOB / "out").iterdir()) == []
@@ -147,7 +149,7 @@ def test_a_failed_container_is_reported_with_its_message_and_no_outputs(cfg):
 
 def test_a_container_that_exits_zero_without_a_document_is_a_failure(cfg):
     submit(cfg)
-    wr.run_job(cfg, JOB, lambda cmd, timeout, kill: (0, ""))
+    wr.run_job(cfg, JOB, lambda *a: (0, ""))
     assert result(cfg)["ok"] is False
 
 
@@ -162,7 +164,7 @@ def test_a_rejected_job_gets_a_result_so_the_app_does_not_wait_forever(cfg):
 def test_a_crash_inside_the_runner_still_publishes_a_result(cfg):
     submit(cfg)
 
-    def boom(cmd, timeout, kill):
+    def boom(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
         raise RuntimeError("docker went away")
 
     wr.run_job(cfg, JOB, boom)
@@ -174,7 +176,7 @@ def test_the_timeout_is_capped_and_the_container_is_the_thing_that_gets_killed(c
     submit(cfg, request={"version": 1, "max_pages": None, "timeout_seconds": 10 ** 6})
     seen = {}
 
-    def spy(cmd, timeout, kill):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
         seen["timeout"] = timeout
         return 124, "ran too long"
 
@@ -184,13 +186,13 @@ def test_the_timeout_is_capped_and_the_container_is_the_thing_that_gets_killed(c
 
 def test_the_default_executor_kills_the_container_on_timeout():
     killed = []
-    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, lambda: killed.append("container"))
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, lambda: killed.append("container"), Path(os.devnull), 1000)
     assert rc == 124 and killed == ["container"] and "stopped" in msg
 
 
 def test_a_reader_that_floods_its_error_output_cannot_fill_the_runners_memory():
     flood = "import sys\nfor _ in range(20):\n    sys.stderr.write('x' * 1000000)\nsys.stderr.write('THE END')\n"
-    rc, err = wr.default_executor([sys.executable, "-c", flood], 60, lambda: None)
+    rc, err = wr.default_executor([sys.executable, "-c", flood], 60, lambda: None, Path(os.devnull), 1000)
     assert rc == 0 and len(err) <= wr.STDERR_KEEP_BYTES and err.endswith("THE END")      # 20 MB written, a few KB kept, the last words survive
 
 
@@ -253,7 +255,7 @@ def test_a_named_pipe_in_place_of_the_pdf_is_refused_not_waited_on(cfg):
 def test_the_container_only_ever_sees_a_runner_made_copy_and_it_is_cleaned_up(cfg):
     seen = {}
 
-    def spy(cmd, timeout, kill):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
         mounts = [cmd[i + 1].split(":")[0] for i, a in enumerate(cmd) if a == "-v"]
         seen["in"], seen["spool_run"] = mounts[1], str(cfg.spool / "run")
         seen["work_exists"] = (cfg.spool / "work" / JOB).exists()
@@ -276,27 +278,51 @@ def test_a_copy_cannot_exceed_its_cap_even_if_the_file_grows(tmp_path):
 def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
     cfg.max_output_bytes = 10
     submit(cfg)
-
-    def big(cmd, timeout, kill):
-        out = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][2].split(":")[0])
-        (out / "document.json").write_text("x" * 50)
-        return 0, ""
-
-    wr.run_job(cfg, JOB, big)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"x" * 50})), (0, ""))[1])
     r = result(cfg)
-    assert r["ok"] is False and "limit" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+    assert r["ok"] is False and "refused" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
 
 
-def test_a_failed_copy_leaks_no_file_handles(tmp_path):
-    src = tmp_path / "a.bin"
-    src.write_bytes(b"x" * 10)
-    dst = tmp_path / "b.bin"
-    dst.write_bytes(b"already here")
-    before = len(os.listdir("/proc/self/fd"))
-    for _ in range(20):
-        with pytest.raises(FileExistsError):
-            wr.copy_regular(src, dst, 100)
-        with pytest.raises(ValueError):
-            wr.copy_regular(src, tmp_path / "c.bin", 5)
-        (tmp_path / "c.bin").unlink(missing_ok=True)
-    assert len(os.listdir("/proc/self/fd")) <= before
+@pytest.mark.parametrize("stream", [
+    b"",
+    b"not the magic line\n{}\n",
+    wr.FRAME_MAGIC + b"not json\n",
+    wr.FRAME_MAGIC + b'{"files": []}\n',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "../../etc/passwd", "size": 1}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "extra.bin", "size": 1}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 1}, {"name": "document.json", "size": 1}]}\nxx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": -1}]}\n',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": true}]}\nx',
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 5}]}\nabc',                  # shorter than it says
+    wr.FRAME_MAGIC + b'{"files": [{"name": "document.json", "size": 2}]}\nabcdef',               # longer than it says
+    wr.FRAME_MAGIC + b'{"files": [{"name": "hidden_text.json", "size": 2}]}\n{}',                # no document
+    wr.FRAME_MAGIC + b"x" * (wr.MAX_FRAME_HEADER + 10),                                        # header with no end
+])
+def test_a_malformed_output_stream_is_refused_and_nothing_is_published(cfg, stream):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(stream), (0, ""))[1])
+    r = result(cfg)
+    assert r["ok"] is False and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+
+
+def test_a_good_stream_with_only_the_document_is_accepted(cfg):
+    submit(cfg)
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"{}"})), (0, ""))[1])
+    assert result(cfg)["ok"] is True and [p.name for p in (cfg.spool / "done" / JOB / "out").iterdir()] == ["document.json"]
+
+
+def test_a_reader_that_floods_standard_output_is_stopped_at_the_cap_and_cannot_fill_the_disk(tmp_path):
+    flood = "import sys\nfor _ in range(200):\n    sys.stdout.buffer.write(b'x' * 1000000)\n    sys.stdout.buffer.flush()\n"
+    killed = []
+    out = tmp_path / "stream.bin"
+    rc, msg = wr.default_executor([sys.executable, "-c", flood], 60, lambda: killed.append(1), out, 2_000_000)
+    assert rc == 125 and "more output than the limit" in msg and killed == [1]
+    assert out.stat().st_size <= 2_000_000               # 200 MB were offered; at most the cap reached the disk
+
+
+def test_a_kill_that_raises_still_reaps_the_client_process():
+    def broken_kill():
+        raise OSError("docker is gone")
+
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, broken_kill, Path(os.devnull), 1000)
+    assert rc == 124

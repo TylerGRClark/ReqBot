@@ -144,26 +144,53 @@ def load_hidden_text_report(path: Path):
         return None
 
 
+FRAME_MAGIC = b"REQBOT-WALL-1\n"        # must match deploy/wall_runner.py (a test checks)
+
+
+def _write_frame(out, files: list[tuple[str, Path]]) -> None:
+    """The container wall's output stream: the magic line, a one-line JSON header naming each file and its size, then those bytes in order. Nothing is written to disk
+    outside the container: the runner reads this from the pipe with a hard byte cap."""
+    header = json.dumps({"files": [{"name": name, "size": path.stat().st_size} for name, path in files]}).encode("utf-8") + b"\n"
+    out.write(FRAME_MAGIC + header)
+    for _name, path in files:
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+    out.flush()
+
+
 def _child_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Convert one PDF to a Docling document JSON (sealed child).")
     parser.add_argument("pdf", type=Path)
-    parser.add_argument("out_json", type=Path)
+    parser.add_argument("out_json", help="where to write the document, or - to stream it (and the hidden-text report) on standard output for the container wall")
     parser.add_argument("--max-pages", type=int, default=None)
     args = parser.parse_args(argv)
+    stream = None
+    if args.out_json == "-":
+        stream = os.fdopen(os.dup(1), "wb")
+        os.dup2(2, 1)                                    # anything a library prints to standard output goes to the error stream, so the real stream stays clean
     from pipeline.section_parser import _run_docling_in_process
-    doc, _seconds = _run_docling_in_process(args.pdf, args.max_pages)
-    doc.save_as_json(args.out_json)
-    # Report-only audit for text a reader cannot see, in the same sealed process. Nothing in it, including writing the result, may fail the read.
-    try:
-        from pipeline import hidden_text
-        rep = hidden_text.audit_pdf(args.pdf, args.max_pages).aggregated()
-        payload = {"pages_checked": rep.pages_checked, "findings": [{"page": f.page, "reason": f.reason, "characters": f.characters} for f in rep.findings]}
-    except Exception as e:
-        payload = {"error": type(e).__name__}
-    try:
-        args.out_json.with_name(HIDDEN_TEXT_FILE).write_text(json.dumps(payload), encoding="utf-8")
-    except Exception as e:
-        print(f"hidden-text report not written ({type(e).__name__})", file=sys.stderr)
+    with tempfile.TemporaryDirectory(prefix="reqbot-sealed-") as scratch:
+        out_json = Path(scratch) / "document.json" if stream else Path(args.out_json)
+        doc, _seconds = _run_docling_in_process(args.pdf, args.max_pages)
+        doc.save_as_json(out_json)
+        # Report-only audit for text a reader cannot see, in the same sealed process. Nothing in it, including writing the result, may fail the read.
+        hidden_path = out_json.with_name(HIDDEN_TEXT_FILE)
+        try:
+            from pipeline import hidden_text
+            rep = hidden_text.audit_pdf(args.pdf, args.max_pages).aggregated()
+            payload = {"pages_checked": rep.pages_checked, "findings": [{"page": f.page, "reason": f.reason, "characters": f.characters} for f in rep.findings]}
+        except Exception as e:
+            payload = {"error": type(e).__name__}
+        try:
+            hidden_path.write_text(json.dumps(payload), encoding="utf-8")
+        except Exception as e:
+            print(f"hidden-text report not written ({type(e).__name__})", file=sys.stderr)
+        if stream:
+            _write_frame(stream, [("document.json", out_json)] + ([("hidden_text.json", hidden_path)] if hidden_path.exists() else []))
     return 0
 
 
