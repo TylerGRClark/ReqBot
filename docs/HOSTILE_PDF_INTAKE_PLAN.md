@@ -39,7 +39,7 @@ Runs inside the sealed worker on the PDF's own page content, before the PDF is d
 - placed outside the visible page area;
 - hidden behind another object (later, if cheap).
 
-Result is a reason code plus a plain sentence, for example: "Page 14 contains text that is invisible to a reader (white on white), 212 characters." Stored on the job; shown in the admin screen and, for customer uploads, a short customer-safe version. **Risk to test first:** legitimate documents may trip it (OCR layers, watermarks, form fields). Run it over all 120 library documents before turning drop-on-detect on; a document that trips needs a human decision, not a silent drop. Start in "report only" mode, then switch to "drop".
+**Built (report-only):** `pipeline/hidden_text.py`, with `python -m pipeline.hidden_text file.pdf ...` to run it on any PDF; nothing in ingest calls it yet. The original library PDFs are not on the development host, so tuning against all 120 documents needs the owner to run the tool where the PDFs are (or copy a sample over); until then it is verified on hand-built PDFs, one per trick. Result is a reason code plus a plain sentence, for example: "Page 14 contains text that is invisible to a reader (white on white), 212 characters." Stored on the job; shown in the admin screen and, for customer uploads, a short customer-safe version. **Risk to test first:** legitimate documents may trip it (OCR layers, watermarks, form fields). Run it over all 120 library documents before turning drop-on-detect on; a document that trips needs a human decision, not a silent drop. Start in "report only" mode, then switch to "drop".
 
 ## 4. Text scrub (trusted side, always on, no judgment)
 
