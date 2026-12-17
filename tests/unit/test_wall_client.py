@@ -1,5 +1,6 @@
 """pipeline/wall_client.py with the real runner logic (deploy/wall_runner.py) on the other side of the spool folder; only Docker is faked."""
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -49,10 +50,13 @@ def start_runner(spool, tmp_path, executor):
     return stop
 
 
-def ok_executor(cmd, timeout, kill):
-    out = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][2].split(":")[0])
-    (out / "document.json").write_text('{"doc": 1}')
-    (out / "hidden_text.json").write_text('{"pages_checked": 1, "findings": []}')
+def frame(files):
+    header = json.dumps({"files": [{"name": n, "size": len(b)} for n, b in files.items()]}).encode() + b"\n"
+    return wr.FRAME_MAGIC + header + b"".join(files.values())
+
+
+def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
+    stdout_file.write_bytes(frame({"document.json": b'{"doc": 1}', "hidden_text.json": b'{"pages_checked": 1, "findings": []}'}))
     return 0, ""
 
 
@@ -87,9 +91,9 @@ def test_a_pdf_goes_through_the_wall_and_the_outputs_land_where_the_reader_expec
 def test_the_request_the_runner_sees_carries_the_page_limit(spool, pdf, tmp_path):
     seen = {}
 
-    def spy(cmd, timeout, kill):
+    def spy(cmd, timeout, kill, stdout_file, stdout_cap):
         seen["cmd"] = cmd
-        return ok_executor(cmd, timeout, kill)
+        return ok_executor(cmd, timeout, kill, stdout_file, stdout_cap)
 
     stop = start_runner(spool, tmp_path, spy)
     try:
@@ -100,7 +104,7 @@ def test_the_request_the_runner_sees_carries_the_page_limit(spool, pdf, tmp_path
 
 
 def test_a_failure_in_the_wall_comes_back_as_a_nonzero_result_with_its_message(spool, pdf, tmp_path):
-    stop = start_runner(spool, tmp_path, lambda cmd, timeout, kill: (1, "RuntimeError: outgoing traffic has been disabled"))
+    stop = start_runner(spool, tmp_path, lambda *a: (1, "RuntimeError: outgoing traffic has been disabled"))
     try:
         r = wall_client.run(pdf, tmp_path / "document.json", None, 30)
     finally:
