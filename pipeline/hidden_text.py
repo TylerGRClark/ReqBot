@@ -145,7 +145,7 @@ def _paints_area(raw, obj) -> bool:
     if not raw.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fill), ctypes.byref(stroke)) or not fill.value:
         return False
     r, g, b, a = (ctypes.c_uint() for _ in range(4))
-    return not raw.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a) or a.value > 0
+    return not raw.FPDFPageObj_GetFillColor(obj.raw, *map(ctypes.byref, (r, g, b, a))) or a.value > 0
 
 
 def _area(b: tuple) -> float:
@@ -190,7 +190,7 @@ _STROKE_MODES = {1, 2, 5, 6}      # ... and its outline. Modes 3 (nothing) and 7
 def _paint_state(raw, getter, obj, backdrop: bool) -> str:
     """'ok' (a person can see it), 'transparent' or 'white' for one paint operation."""
     r, g, b, a = (ctypes.c_uint() for _ in range(4))
-    if not getter(obj.raw, r, g, b, a):
+    if not getter(obj.raw, *map(ctypes.byref, (r, g, b, a))):
         return "ok"
     if a.value == 0:
         return "transparent"
