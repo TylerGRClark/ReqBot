@@ -14,6 +14,7 @@
 
 - Only admins upload; there is no end-user upload (`services/intake_service.py`, `api/routes/intake.py`, all admin-only). Internet customers uploading is the new thing.
 - Already in place: plain file name, `%PDF-` at the start, size cap (100 MB), page cap (1,500), page count read in a memory/CPU-limited child process.
+- **A second exposed parser, found in review (Codex, P1):** the page count is read with PDFium in `services/intake_service.py` (`page_count()`, called from `UploadWriter.finish()` on upload and `check_pdf_file()` on inbox import) *before* any job is queued. That child process has only memory/CPU limits and inherits the app's environment, files and network. Sealing Docling alone would leave this door open.
 - Docling and the rest of the pipeline run as the web job worker's child process **with the app's full environment** (config, Ollama/Qdrant addresses, any keys). That is the gap: a parser exploit today lands next to everything.
 - Qdrant is local (127.0.0.1:6333). Whether it has an API key is unverified; check in step 1.
 
@@ -22,6 +23,7 @@
 Split reading from everything else.
 
 - **Sealed side (untrusted PDF touches only this):** a container (or small VM if the host allows) running Docling, with no network, read-only filesystem, small temp space with no execute, all capabilities dropped, non-root, memory/CPU/process caps, a hard kill timer, and no keys or config. The PDF goes in; only the structured result comes out.
+- **Every PDF parser is inside the seal, with no exceptions:** the page-count/open check moves into the sealed worker too. Only byte-level checks stay outside (name, `%PDF-` at byte 0, size cap while streaming), because they never interpret PDF structure. The upload/inbox step stores the file untouched; the sealed worker's first act is to open it, count pages, and report back (page cap and "does it open" enforced from that report, as a job failure with a plain message). The screen that shows page count after upload waits for that report.
 - **Trusted side (everything after):** chunking, clause labeling, embedding, Qdrant, model calls. Never sees the PDF bytes.
 - **What crosses the boundary:** Docling's structured document (JSON: text, headings, tables, page numbers) with a size cap, parsed by plain JSON code and schema-checked. Not a pickle, not a binary. If the JSON is malformed or over the cap, the job fails.
 - **Reuse, don't reinvent:** the job queue already launches the pipeline as a child process (`services/job_service.py`). The sealed step becomes the first stage of that job; later stages are unchanged.
@@ -52,8 +54,8 @@ Before chunking: normalize Unicode (NFKC), remove zero-width, bidirectional-over
 
 ## 6. Build steps (each its own small PR, tests first)
 
-1. **Read-only survey (no code change):** map exactly what Docling needs and returns, what later steps re-read from the PDF, the Qdrant auth state, and host kernel/container versions. Settle the open question in section 2. Report to the owner.
-2. **Sealed worker, behind a switch, off by default:** run Docling in the container, return the JSON, compare output byte-for-byte against today's on the library's PDFs (must be identical or explained). Speed measured and reported.
+1. **Read-only survey (no code change):** a complete inventory of every place a PDF is opened or rendered anywhere (CLI, API, jobs, source-page viewer, MCP, scripts), not only Docling; the page-count check is already one known case; map exactly what Docling needs and returns, what later steps re-read from the PDF, the Qdrant auth state, and host kernel/container versions. Settle the open question in section 2. Report to the owner.
+2. **Sealed worker, behind a switch, off by default:** includes moving the page-count/open check out of `intake_service.py` into the sealed worker, and a test proving no PDF parser (PDFium, Docling, any other) is imported or run in the web/API process or the job parent; run Docling in the container, return the JSON, compare output byte-for-byte against today's on the library's PDFs (must be identical or explained). Speed measured and reported.
 3. **Hidden-text check, report-only:** run over the whole library, review every hit with the owner, tune, then enable drop-with-message.
 4. **Text scrub** with a before/after diff on the library (expect near-zero changes).
 5. **Collection separation and tenant tagging, Qdrant hardening.**
