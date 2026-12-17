@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -32,13 +33,22 @@ INBOX_LIST_LIMIT = 200
 UPLOAD_ID = re.compile(r"^UP-\d{8}-\d{6}-[0-9a-f]{6}$")
 _NAME_CHARS = re.compile(r"[^A-Za-z0-9 ._()\-]")
 _PAGE_COUNT_CODE = (
-    "import resource, sys\n"
-    "resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))\n"
-    "resource.setrlimit(resource.RLIMIT_CPU, (45, 45))\n"
-    "import pypdfium2\n"
+    "import pypdfium2, sys\n"
     "d = pypdfium2.PdfDocument(sys.argv[1])\n"
     "print(len(d))\n"
 )
+# The child that opens an untrusted PDF gets none of the app's environment (no keys, no config, no home folder), an empty working folder, no
+# ability to write files, and tight memory/CPU/open-file limits. These limits are set inside the child before any PDF code is imported.
+_PROBE_PRELUDE = (
+    "import resource\n"
+    "resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))\n"
+    "resource.setrlimit(resource.RLIMIT_CPU, (45, 45))\n"
+    "resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))\n"
+    "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+    "resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))\n"
+)
+# Only what the interpreter needs to start and find its libraries. Anything else (API keys, Qdrant/Ollama addresses, tokens) stays out.
+_PROBE_ENV_KEEP = ("PATH", "LANG", "LC_ALL", "LD_LIBRARY_PATH")
 
 
 class IntakeError(Exception):
@@ -97,10 +107,24 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def probe_env() -> dict[str, str]:
+    """The environment for a child that opens an untrusted PDF: a short allow-list, never the app's own environment."""
+    return {k: os.environ[k] for k in _PROBE_ENV_KEEP if k in os.environ}
+
+
+def run_probe(code: str, *args: str, timeout: float = PAGE_COUNT_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:
+    """Run `code` in an isolated, resource-limited child (scrubbed environment, empty working folder, own session) and return its result.
+
+    Every place the web/API process looks inside an untrusted PDF goes through here, so the limits live in one spot. Raises subprocess.TimeoutExpired."""
+    with tempfile.TemporaryDirectory(prefix="reqbot-probe-") as workdir:
+        return subprocess.run([sys.executable, "-c", _PROBE_PRELUDE + code, *args], capture_output=True, text=True, timeout=timeout,
+                              env=probe_env(), cwd=workdir, start_new_session=True)
+
+
 def page_count(path: Path) -> int:
-    """The number of pages, read by a child process under memory and CPU limits. A file that does not open as a PDF, or that takes too long, is refused."""
+    """The number of pages, read by an isolated child process (see run_probe). A file that does not open as a PDF, or that takes too long, is refused."""
     try:
-        r = subprocess.run([sys.executable, "-c", _PAGE_COUNT_CODE, str(path)], capture_output=True, text=True, timeout=PAGE_COUNT_TIMEOUT_SECONDS)
+        r = run_probe(_PAGE_COUNT_CODE, str(path))
     except subprocess.TimeoutExpired:
         raise IntakeError("unreadable", "The file took too long to read as a PDF.", 422) from None
     if r.returncode != 0 or not r.stdout.strip().isdigit():
