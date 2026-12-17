@@ -76,6 +76,7 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[in
     cmd = [
         cfg.docker, "run", "--rm", "--name", container_name(job_id),
         "--network", "none",
+        "--log-driver", "none",                          # Docker's own log store has no size limit; the reader's output is read from the pipe instead
         "--read-only", "--tmpfs", f"/tmp:rw,noexec,nosuid,size={int(cfg.tmp_mb)}m",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--pids-limit", str(int(cfg.pids)),
@@ -286,29 +287,33 @@ def extract_frame(frame_file: Path, dest_dir: Path, cap_each: int) -> list[str]:
 
 
 def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, frame_file: Optional[Path]) -> None:
-    """Publish the result: done/<id>/result.json, plus only the named output files taken from the reader's stream, each size-capped."""
+    """Publish the result: done/<id>/result.json, plus only the named output files taken from the reader's stream, each size-capped.
+
+    Everything is built and given its final modes inside a folder only the runner can reach (spool/run is private), and only then moved into done/ with one atomic
+    rename. The folder the app can write to is never touched until the result is complete, so a compromised app cannot plant a link where the runner is about to write."""
     done = cfg.spool / "done" / job_id
-    tmp = cfg.spool / "done" / f".{job_id}.tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
-    (tmp / "out").mkdir(parents=True)
+    (cfg.spool / "run").mkdir(mode=0o700, exist_ok=True)
+    stage = cfg.spool / "run" / f".{job_id}.publish"
+    shutil.rmtree(stage, ignore_errors=True)
+    (stage / "out").mkdir(parents=True, mode=0o700)
     if ok and frame_file is not None:
         try:
-            names = extract_frame(frame_file, tmp / "out", cfg.max_output_bytes)
+            names = extract_frame(frame_file, stage / "out", cfg.max_output_bytes)
             if "document.json" not in names:
                 raise ValueError("no document")
         except (ValueError, OSError) as e:
             ok, returncode, message = False, 3, f"The sealed reader's output was refused ({e})."
-            shutil.rmtree(tmp / "out", ignore_errors=True)
-            (tmp / "out").mkdir()
+            shutil.rmtree(stage / "out", ignore_errors=True)
+            (stage / "out").mkdir(mode=0o700)
     elif ok:
         ok, returncode, message = False, 3, "The sealed reader produced no output."
-    os.chmod(tmp, 0o775)                                 # group-writable so the app (another user in the same group) can collect and delete it
-    os.chmod(tmp / "out", 0o775)
-    (tmp / RESULT_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "ok": ok, "returncode": returncode, "stderr_tail": _tidy(message)}), encoding="utf-8")
-    for f in [tmp / RESULT_NAME, *(tmp / "out").iterdir()]:
-        os.chmod(f, 0o664)
+    (stage / RESULT_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "ok": ok, "returncode": returncode, "stderr_tail": _tidy(message)}), encoding="utf-8")
+    for f in [stage / RESULT_NAME, *(stage / "out").iterdir()]:
+        os.chmod(f, 0o664)                               # group-readable and -deletable once published, so the app (another user in the same group) can collect it
+    os.chmod(stage / "out", 0o775)
+    os.chmod(stage, 0o775)
     shutil.rmtree(done, ignore_errors=True)
-    os.rename(tmp, done)
+    os.rename(stage, done)
 
 
 def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> None:

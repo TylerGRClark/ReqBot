@@ -54,7 +54,7 @@ def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
 def test_the_container_command_is_a_fixed_sealed_template(cfg, tmp_path):
     cmd = wr.build_command(cfg, JOB, tmp_path / "in", 7)
     joined = " ".join(cmd)
-    for flag in ("--network none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--user 65534:65534", "--memory-swap 8g", "--pids-limit 512"):
+    for flag in ("--network none", "--log-driver none", "--read-only", "--cap-drop ALL", "--security-opt no-new-privileges", "--user 65534:65534", "--memory-swap 8g", "--pids-limit 512"):
         assert flag in joined
     assert "docker.sock" not in joined and "--privileged" not in joined and "--volumes-from" not in joined and "--device" not in joined
     mounts = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"]
@@ -326,3 +326,38 @@ def test_a_kill_that_raises_still_reaps_the_client_process():
 
     rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, broken_kill, Path(os.devnull), 1000)
     assert rc == 124
+
+
+def test_a_result_is_built_in_a_private_folder_and_the_shared_folder_is_only_touched_by_one_rename(cfg, monkeypatch):
+    submit(cfg)
+    touched = []
+    real_rename, real_write = os.rename, Path.write_text
+
+    def spy_rename(src, dst):
+        if str(dst).startswith(str(cfg.spool / "done")):
+            touched.append(("rename", str(src)))
+        return real_rename(src, dst)
+
+    def spy_write(self, *a, **k):
+        if str(self).startswith(str(cfg.spool / "done")):
+            touched.append(("write", str(self)))
+        return real_write(self, *a, **k)
+
+    monkeypatch.setattr(os, "rename", spy_rename)
+    monkeypatch.setattr(Path, "write_text", spy_write)
+    wr.run_job(cfg, JOB, ok_executor)
+    assert [t[0] for t in touched] == ["rename"]                   # nothing was written inside done/ by path; the finished folder arrived whole
+    assert oct((cfg.spool / "run").stat().st_mode & 0o777) == "0o700"
+    assert result(cfg)["ok"] is True
+
+
+def test_a_link_planted_where_the_result_goes_is_never_followed(cfg, tmp_path):
+    victim = tmp_path / "runner_private.txt"
+    victim.write_text("keep me")
+    victim.chmod(0o600)
+    submit(cfg)
+    (cfg.spool / "done" / f".{JOB}.tmp").mkdir()                    # the old staging place, now unused
+    (cfg.spool / "done" / f".{JOB}.tmp" / wr.RESULT_NAME).symlink_to(victim)
+    wr.run_job(cfg, JOB, ok_executor)
+    assert victim.read_text() == "keep me" and oct(victim.stat().st_mode & 0o777) == "0o600"
+    assert result(cfg)["ok"] is True
