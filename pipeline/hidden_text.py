@@ -6,6 +6,9 @@ is how instructions for a model are hidden in a document. This audit lists such 
 REPORT-ONLY: nothing here drops a document. Wiring it into ingest, and the rule for when to refuse, wait for a review of what it finds on real documents.
 Text over a picture or a filled shape is not flagged as "same color as the page", and invisible text on a page that is one full-page picture is a scan's OCR layer, not a hiding place.
 
+Known limit: a page that is one full-page picture is trusted to carry an OCR text layer, so invisible text under a forged "scan" is not reported. Catching that needs the
+picture read back by OCR and compared with the text layer, which this tool does not do; the model-facing defense (document text is data, never instructions) covers it.
+
 Run on one or more files: `python -m pipeline.hidden_text a.pdf b.pdf`. Run it in the sealed reader, never in the web process.
 """
 from __future__ import annotations
@@ -73,6 +76,7 @@ def _overlaps(a: tuple, b: tuple) -> bool:
 
 
 def _text_of(raw, text_obj, textpage) -> str:
+    # pdfium counts this buffer in BYTES (UTF-16LE with a two-byte terminator), for both the size it returns and the length it is given.
     needed = raw.FPDFTextObj_GetText(text_obj, textpage, None, 0)
     if needed <= 2:
         return ""
@@ -103,8 +107,8 @@ def audit_pdf(path: Path | str, max_pages: Optional[int] = None) -> HiddenTextRe
                 texts, others = [], []
                 for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_TEXT, raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING, raw.FPDF_PAGEOBJ_FORM), max_depth=3):
                     (texts if obj.type == raw.FPDF_PAGEOBJ_TEXT else others).append(obj)
-                scan = any(o.type == raw.FPDF_PAGEOBJ_IMAGE and _area(o.get_bounds()) >= FULL_PAGE_IMAGE_SHARE * page_area for o in others)
-                backdrops = [o.get_bounds() for o in others]
+                scan = any(o.type == raw.FPDF_PAGEOBJ_IMAGE and _area(_clip(o.get_bounds(), box)) >= FULL_PAGE_IMAGE_SHARE * page_area for o in others)
+                backdrops = [o.get_bounds() for o in others if _paints_area(raw, o)]
                 for obj in texts:
                     text = _text_of(raw, obj.raw, textpage.raw)
                     count = sum(1 for c in text if not c.isspace())
@@ -121,6 +125,25 @@ def audit_pdf(path: Path | str, max_pages: Optional[int] = None) -> HiddenTextRe
     finally:
         pdf.close()
     return report
+
+
+def _clip(b: tuple, box: tuple) -> tuple:
+    """The part of bounds `b` inside the page box (empty if none)."""
+    return (max(b[0], box[0]), max(b[1], box[1]), min(b[2], box[2]), min(b[3], box[3]))
+
+
+def _paints_area(raw, obj) -> bool:
+    """Whether a non-text object puts something a person can see behind text: a picture, a shading, or a filled, non-transparent shape. An outline or an empty or
+    transparent shape leaves the page's own color showing, so white text inside it is still white on white."""
+    if obj.type in (raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_SHADING):
+        return True
+    if obj.type != raw.FPDF_PAGEOBJ_PATH:
+        return False
+    fill, stroke = ctypes.c_int(), ctypes.c_int()
+    if not raw.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fill), ctypes.byref(stroke)) or not fill.value:
+        return False
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    return not raw.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a) or a.value > 0
 
 
 def _area(b: tuple) -> float:

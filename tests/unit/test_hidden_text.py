@@ -131,3 +131,20 @@ def test_fill_and_stroke_text_is_visible_if_either_paint_is(tmp_path):
 def test_clip_only_text_paints_nothing_and_is_found(tmp_path):
     r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 7 Tr 72 600 Td (clip only words) Tj ET\n")
     assert [f.reason for f in r.findings] == [ht.REASON_INVISIBLE]
+
+
+def test_white_text_inside_an_unfilled_outline_is_still_white_on_white(tmp_path):
+    r = audit(tmp_path, VISIBLE + "q 60 590 300 40 re S Q\nq BT /F1 12 Tf 1 1 1 rg 72 600 Td (inside an outline) Tj ET Q\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_SAME_COLOR]
+
+
+def test_a_picture_outside_the_page_does_not_make_a_scan(tmp_path):
+    far_picture = "q 612 0 0 792 2000 2000 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q\n"
+    r = audit(tmp_path, VISIBLE + far_picture + "BT /F1 12 Tf 3 Tr 72 600 Td (not an OCR layer) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_INVISIBLE]
+
+
+def test_a_long_text_object_is_read_in_full(tmp_path):
+    words = " ".join(f"word{i:03d}" for i in range(40))      # 319 characters
+    r = audit(tmp_path, f"BT /F1 12 Tf 3 Tr 72 600 Td ({words}) Tj ET\n")
+    assert r.findings[0].characters == len(words.replace(" ", ""))
