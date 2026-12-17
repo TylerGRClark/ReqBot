@@ -175,7 +175,6 @@ def test_a_well_formed_hidden_text_report_is_loaded_without_any_document_text(tm
     {"pages_checked": 3, "findings": [{"page": 1, "reason": "made_up", "characters": 1}]},
     {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode", "characters": -5}]},
     {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode"}]},
-    {"pages_checked": 3, "findings": [{"page": 1, "reason": "invisible_render_mode", "characters": 1}] * 6000},
     ["not", "a", "dict"],
 ])
 def test_a_malformed_or_failed_hidden_text_report_is_ignored(tmp_path, payload):
@@ -218,3 +217,44 @@ def test_missing_models_in_the_sealed_reader_give_the_admin_the_exact_fix(tmp_pa
     with pytest.raises(RuntimeError) as e:
         sealed_read.read_document(tmp_path / "a.pdf")
     assert "docling-tools models download -o" in str(e.value) and "DOCLING_ARTIFACTS_PATH" in str(e.value)
+
+
+def test_more_findings_than_the_cap_still_warn_and_say_there_were_more(tmp_path):
+    pytest.importorskip("pypdfium2")
+    many = [{"page": 1 + i % 50, "reason": "invisible_render_mode", "characters": 1} for i in range(sealed_read.MAX_HIDDEN_TEXT_FINDINGS + 10)]
+    rep = sealed_read.load_hidden_text_report(_write_report(tmp_path / "h.json", {"pages_checked": 50, "findings": many}))
+    assert rep is not None and rep.truncated and len(rep.findings) == sealed_read.MAX_HIDDEN_TEXT_FINDINGS
+    assert "and more not listed" in rep.summary()
+
+
+def test_a_flood_of_hidden_text_objects_collapses_to_one_finding_per_page_and_reason():
+    ht = pytest.importorskip("pipeline.hidden_text")
+    rep = ht.HiddenTextReport(pages_checked=2, findings=[ht.Finding(1, "invisible_render_mode", 3, "x")] * 60000 + [ht.Finding(2, "too_small_to_read", 5, "y")])
+    out = rep.aggregated()
+    assert [(f.page, f.reason, f.characters) for f in out.findings] == [(1, "invisible_render_mode", 180000), (2, "too_small_to_read", 5)]
+    assert rep.findings[0].characters == 3          # the original report is not modified
+
+
+class _FakeDoc:
+    def save_as_json(self, path):
+        path.write_text("{}")
+
+
+def test_the_child_succeeds_even_when_the_audit_report_cannot_be_written(tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+
+    from pipeline import section_parser
+
+    monkeypatch.setattr(section_parser, "_run_docling_in_process", lambda pdf, max_pages: (_FakeDoc(), 0.1))
+    real_write = Path.write_text
+
+    def flaky(self, *a, **k):
+        if self.name == sealed_read.HIDDEN_TEXT_FILE:
+            raise OSError("No space left on device")
+        return real_write(self, *a, **k)
+
+    monkeypatch.setattr(Path, "write_text", flaky)
+    out = tmp_path / "document.json"
+    assert sealed_read._child_main([str(tmp_path / "a.pdf"), str(out)]) == 0
+    assert out.exists()
+    assert "hidden-text report not written" in capsys.readouterr().err

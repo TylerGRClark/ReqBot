@@ -55,6 +55,18 @@ class Finding:
 class HiddenTextReport:
     pages_checked: int = 0
     findings: list[Finding] = field(default_factory=list)
+    truncated: bool = False         # more findings existed than were kept
+
+    def aggregated(self) -> "HiddenTextReport":
+        """One finding per page and reason (characters added up), so the size of a report is bounded by pages x reasons however much text a file hides."""
+        merged: dict[tuple[int, str], Finding] = {}
+        for f in self.findings:
+            key = (f.page, f.reason)
+            if key in merged:
+                merged[key].characters += f.characters
+            else:
+                merged[key] = Finding(f.page, f.reason, f.characters, f.sample)
+        return HiddenTextReport(self.pages_checked, list(merged.values()), self.truncated)
 
     @property
     def hidden_characters(self) -> int:
@@ -71,7 +83,7 @@ class HiddenTextReport:
                 pages = sorted({f.page for f in hits})
                 where = ", ".join(str(p) for p in pages[:5]) + (" and more" if len(pages) > 5 else "")
                 parts.append(f"{_SENTENCES[reason]} ({sum(f.characters for f in hits)} characters; page {where})")
-        return "This PDF contains text a reader cannot see: " + "; ".join(parts) + "."
+        return "This PDF contains text a reader cannot see: " + "; ".join(parts) + (" (and more not listed)" if self.truncated else "") + "."
 
 
 def _overlaps(a: tuple, b: tuple) -> bool:

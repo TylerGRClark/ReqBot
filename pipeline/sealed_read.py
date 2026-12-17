@@ -130,10 +130,11 @@ def load_hidden_text_report(path: Path):
                 log.info("Hidden-text audit could not run (%s)", str(data.get("error"))[:60])
             return None
         pages, raw_findings = data["pages_checked"], data["findings"]
-        if not isinstance(pages, int) or not isinstance(raw_findings, list) or len(raw_findings) > MAX_HIDDEN_TEXT_FINDINGS:
+        if not isinstance(pages, int) or not isinstance(raw_findings, list):
             return None
-        report = hidden_text.HiddenTextReport(pages_checked=pages)
-        for f in raw_findings:
+        # More findings than the cap is never a reason to say nothing: keep the first ones and say there were more.
+        report = hidden_text.HiddenTextReport(pages_checked=pages, truncated=bool(data.get("truncated")) or len(raw_findings) > MAX_HIDDEN_TEXT_FINDINGS)
+        for f in raw_findings[:MAX_HIDDEN_TEXT_FINDINGS]:
             page, reason, chars = f["page"], f["reason"], f["characters"]
             if not (isinstance(page, int) and isinstance(chars, int) and reason in hidden_text.REASONS and page >= 1 and chars >= 0):
                 return None
@@ -152,14 +153,17 @@ def _child_main(argv: list[str]) -> int:
     from pipeline.section_parser import _run_docling_in_process
     doc, _seconds = _run_docling_in_process(args.pdf, args.max_pages)
     doc.save_as_json(args.out_json)
-    # Report-only audit for text a reader cannot see, in the same sealed process. Never lets a failure here fail the read.
+    # Report-only audit for text a reader cannot see, in the same sealed process. Nothing in it, including writing the result, may fail the read.
     try:
         from pipeline import hidden_text
-        rep = hidden_text.audit_pdf(args.pdf, args.max_pages)
+        rep = hidden_text.audit_pdf(args.pdf, args.max_pages).aggregated()
         payload = {"pages_checked": rep.pages_checked, "findings": [{"page": f.page, "reason": f.reason, "characters": f.characters} for f in rep.findings]}
     except Exception as e:
         payload = {"error": type(e).__name__}
-    args.out_json.with_name(HIDDEN_TEXT_FILE).write_text(json.dumps(payload), encoding="utf-8")
+    try:
+        args.out_json.with_name(HIDDEN_TEXT_FILE).write_text(json.dumps(payload), encoding="utf-8")
+    except Exception as e:
+        print(f"hidden-text report not written ({type(e).__name__})", file=sys.stderr)
     return 0
 
 
