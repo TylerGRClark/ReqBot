@@ -43,7 +43,7 @@ Result is a reason code plus a plain sentence, for example: "Page 14 contains te
 
 ## 4. Text scrub (trusted side, always on, no judgment)
 
-Before chunking: normalize Unicode (NFKC), remove zero-width, bidirectional-override and Unicode "tag" characters. Careful: confirm NFKC does not alter legitimate text that affects exact quotes (ligatures are already handled by `repair_ligatures.py`; test the order). Root text rule still holds: `source_quote` is what was extracted; scrub happens before extraction, not after.
+Before chunking, remove characters a reader cannot see: Unicode "tag" characters (invisible ASCII), bidirectional overrides and isolates, direction marks, zero-width space, word joiner, byte-order mark inside text, and control characters other than tab, newline and carriage return. **Decision (replaces the research's NFKC step):** no Unicode compatibility normalization, because it rewrites visible text (a trademark sign becomes "TM", a superscript two becomes "2") and a quote would stop matching the source page. Soft hyphens and zero-width joiners/non-joiners are kept. Built as `core/text_scrub.py` (step 4); the scrub happens before extraction, so the root-text rule still holds.
 
 ## 5. Treat document text as data
 
