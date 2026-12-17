@@ -124,7 +124,7 @@ def run_probe(code: str, *args: str, timeout: float = PAGE_COUNT_TIMEOUT_SECONDS
 def page_count(path: Path) -> int:
     """The number of pages, read by an isolated child process (see run_probe). A file that does not open as a PDF, or that takes too long, is refused."""
     try:
-        r = run_probe(_PAGE_COUNT_CODE, str(path))
+        r = run_probe(_PAGE_COUNT_CODE, str(Path(path).resolve()))   # absolute: the child starts in an empty working folder
     except subprocess.TimeoutExpired:
         raise IntakeError("unreadable", "The file took too long to read as a PDF.", 422) from None
     if r.returncode != 0 or not r.stdout.strip().isdigit():

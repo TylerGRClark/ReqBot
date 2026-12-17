@@ -1,6 +1,7 @@
 """The child process that opens an untrusted PDF for the web/API process (services/intake_service.run_probe) runs with none of the app's environment,
 an empty working folder, no ability to write files and tight limits. Plan: docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2."""
 import os
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -54,3 +55,19 @@ def test_page_count_goes_through_the_probe_and_reports_a_timeout_as_a_refusal(tm
     with pytest.raises(svc.IntakeError) as e:
         svc.page_count(f)
     assert e.value.code == "unreadable"
+
+
+def test_page_count_passes_an_absolute_path_so_a_relative_inbox_still_works(tmp_path, monkeypatch):
+    f = tmp_path / "inbox" / "a.pdf"
+    f.parent.mkdir()
+    f.write_bytes(b"%PDF-1.4\n")
+    seen = []
+
+    def fake(code, *args, timeout=0):
+        seen.append(args[0])
+        return subprocess.CompletedProcess([], 0, stdout="3\n", stderr="")
+
+    monkeypatch.setattr(svc, "run_probe", fake)
+    monkeypatch.chdir(tmp_path)
+    assert svc.page_count(Path("inbox/a.pdf")) == 3
+    assert os.path.isabs(seen[0]) and seen[0].endswith("inbox/a.pdf")
