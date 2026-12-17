@@ -285,3 +285,18 @@ def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
     wr.run_job(cfg, JOB, big)
     r = result(cfg)
     assert r["ok"] is False and "limit" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
+
+
+def test_a_failed_copy_leaks_no_file_handles(tmp_path):
+    src = tmp_path / "a.bin"
+    src.write_bytes(b"x" * 10)
+    dst = tmp_path / "b.bin"
+    dst.write_bytes(b"already here")
+    before = len(os.listdir("/proc/self/fd"))
+    for _ in range(20):
+        with pytest.raises(FileExistsError):
+            wr.copy_regular(src, dst, 100)
+        with pytest.raises(ValueError):
+            wr.copy_regular(src, tmp_path / "c.bin", 5)
+        (tmp_path / "c.bin").unlink(missing_ok=True)
+    assert len(os.listdir("/proc/self/fd")) <= before

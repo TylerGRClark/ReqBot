@@ -135,15 +135,17 @@ def copy_regular(src: Path, dst: Path, cap: int) -> int:
     except OSError as e:
         raise ValueError("not a plain file") from e
     total = 0
-    with os.fdopen(fd, "rb") as fin, open(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0), 0o644), "wb") as fout:
-        while True:
-            chunk = fin.read(COPY_CHUNK)
-            if not chunk:
-                return total
-            total += len(chunk)
-            if total > cap:
-                raise ValueError("too large")
-            fout.write(chunk)
+    with os.fdopen(fd, "rb") as fin:
+        out_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0), 0o644)   # if this raises, the with block closes `fin`
+        with os.fdopen(out_fd, "wb") as fout:
+            while True:
+                chunk = fin.read(COPY_CHUNK)
+                if not chunk:
+                    return total
+                total += len(chunk)
+                if total > cap:
+                    raise ValueError("too large")
+                fout.write(chunk)
 
 
 def read_request(job_dir: Path) -> Optional[dict]:
