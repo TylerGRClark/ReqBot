@@ -34,6 +34,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+# Ensure repo root is on sys.path when run as a standalone script from pipeline/.
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -375,7 +380,19 @@ def _parse_ancestry(doc: Any) -> tuple[list[dict], dict[str, dict], dict[str, st
 # ---------------------------------------------------------------------------
 
 def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
-    """Run DocumentConverter and return (DoclingDocument, elapsed_seconds).
+    """Read the PDF and return (DoclingDocument, elapsed_seconds). With REQBOT_SEALED_READ on, Docling runs in a sealed child process and only its JSON
+    comes back (pipeline/sealed_read.py); otherwise it runs in this process, as before.
+
+    Raises RuntimeError on failure.
+    """
+    from pipeline import sealed_read
+    if sealed_read.enabled():
+        return sealed_read.read_document(pdf_path, max_pages)
+    return _run_docling_in_process(pdf_path, max_pages)
+
+
+def _run_docling_in_process(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
+    """Run DocumentConverter in this process and return (DoclingDocument, elapsed_seconds).
 
     Raises RuntimeError on failure.
     """

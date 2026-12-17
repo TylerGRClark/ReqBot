@@ -65,6 +65,18 @@ browser-editable settings screen cannot raise them: `REQBOT_MAX_UPLOAD_MB` (defa
 `pypdfium2`, which `pyproject.toml` pins by name (`==5.5.0`, the version in the
 known-good set; it also arrives through Docling's standard install).
 
+Reading a PDF is the riskiest step for files from outside. With `REQBOT_SEALED_READ=1`
+(off by default) Docling runs in a separate child process instead of inside the
+ingest process. The child gets none of the app's environment (no keys, no service
+addresses), an empty working folder, no model-hub access (`HF_HUB_OFFLINE=1`, so the
+models must already be on disk, as they are in the Docker image), and only its
+document comes back, as JSON, checked against the document model and a size cap.
+Output is identical to the in-process read. Tuning, all environment-only:
+`REQBOT_SEALED_READ_TIMEOUT_SECONDS` (default 3600), `REQBOT_SEALED_READ_MAX_JSON_MB`
+(default 300) and `REQBOT_SEALED_READ_MEMORY_MB` (default none; Docling used about
+5 GB on a 3-page test, so do not set a small cap). This is the first piece of
+[the hostile-PDF intake plan](HOSTILE_PDF_INTAKE_PLAN.md); the container wall comes later.
+
 The admin access code (job routes) is deliberately not a config setting: it is
 kept in `~/.config/reqbot/access.json` (created by `reqbot token`) or taken from
 the environment variable `REQBOT_ADMIN_TOKEN`, so `GET /api/config` and Settings
