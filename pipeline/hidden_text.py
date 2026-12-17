@@ -105,17 +105,19 @@ def audit_pdf(path: Path | str, max_pages: Optional[int] = None) -> HiddenTextRe
                 box = page.get_cropbox() or page.get_mediabox()
                 page_area = max((box[2] - box[0]) * (box[3] - box[1]), 1.0)
                 texts, others = [], []
-                for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_TEXT, raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING, raw.FPDF_PAGEOBJ_FORM), max_depth=3):
-                    (texts if obj.type == raw.FPDF_PAGEOBJ_TEXT else others).append(obj)
-                scan = any(o.type == raw.FPDF_PAGEOBJ_IMAGE and _area(_clip(o.get_bounds(), box)) >= FULL_PAGE_IMAGE_SHARE * page_area for o in others)
-                backdrops = [o.get_bounds() for o in others if _paints_area(raw, o)]
-                for obj in texts:
+                for obj, anc in _walk(page, raw):
+                    if obj.type == raw.FPDF_PAGEOBJ_TEXT:
+                        texts.append((obj, anc))
+                    elif obj.type in (raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING):
+                        others.append((obj, anc))
+                scan = any(o.type == raw.FPDF_PAGEOBJ_IMAGE and _area(_clip(_page_bounds(o, a), box)) >= FULL_PAGE_IMAGE_SHARE * page_area for o, a in others)
+                backdrops = [_page_bounds(o, a) for o, a in others if _paints_area(raw, o)]
+                for obj, anc in texts:
                     text = _text_of(raw, obj.raw, textpage.raw)
                     count = sum(1 for c in text if not c.isspace())
                     if not count:
                         continue
-                    bounds = obj.get_bounds()
-                    reason = _classify(raw, obj, bounds, box, backdrops, scan)
+                    reason = _classify(raw, obj, _page_bounds(obj, anc), _drawn_size(raw, obj, anc), box, backdrops, scan)
                     if reason:
                         report.findings.append(Finding(index + 1, reason, count, _printable(text)))
             finally:
@@ -150,14 +152,35 @@ def _area(b: tuple) -> float:
     return max(b[2] - b[0], 0.0) * max(b[3] - b[1], 0.0)
 
 
-def _drawn_size(raw, obj) -> float:
-    """The size the text is actually drawn at: the font size times the vertical scale of the object's matrix (rotation and shear included) (a 1-point font scaled up 12 times is a 12-point font).
-    Not the bounding box: a hyphen or a period has a tiny box at any size."""
+MAX_FORM_DEPTH = 6
+
+
+def _walk(page, raw, ancestor=None, form=None, level=0):
+    """Yield (object, matrix of the Form XObjects it sits inside) for everything on the page, descending into forms ourselves.
+
+    pdfium reports an object inside a form in the form's own coordinates, and the form's matrix is on the form object one level up, so a form drawn at 0.01 scale would
+    otherwise hide that its text is tiny, and a form shifted off the page would hide that its text is off it."""
+    import pypdfium2 as pdfium
+    ancestor = ancestor if ancestor is not None else pdfium.PdfMatrix()
+    for obj in page.get_objects(max_depth=0, form=form, level=level):     # max_depth=0: this level only; recursion is ours
+        yield obj, ancestor
+        if obj.type == raw.FPDF_PAGEOBJ_FORM and level < MAX_FORM_DEPTH:
+            yield from _walk(page, raw, obj.get_matrix().multiply(ancestor), obj.raw, level + 1)
+
+
+def _page_bounds(obj, ancestor) -> tuple:
+    """(left, bottom, right, top) of an object in page coordinates."""
+    return ancestor.on_rect(*obj.get_bounds())
+
+
+def _drawn_size(raw, obj, ancestor) -> float:
+    """The size the text is actually drawn at on the page: the font size times the vertical scale of its matrix combined with its forms' matrices (rotation and shear
+    included; the vertical basis vector of a matrix is (c, d)). A 1-point font scaled up 12 times is a 12-point font. Not the bounding box: a hyphen has a tiny box at any size."""
     size = ctypes.c_float()
     if not raw.FPDFTextObj_GetFontSize(obj.raw, ctypes.byref(size)):
         return MIN_VISIBLE_POINTS
-    m = obj.get_matrix()
-    return abs(size.value) * (m.c ** 2 + m.d ** 2) ** 0.5   # the vertical basis vector of the matrix is (c, d)
+    m = obj.get_matrix().multiply(ancestor)
+    return abs(size.value) * (m.c ** 2 + m.d ** 2) ** 0.5
 
 
 _FILL_MODES = {0, 2, 4, 6}        # PDF text render modes that paint the glyph's fill
@@ -176,13 +199,13 @@ def _paint_state(raw, getter, obj, backdrop: bool) -> str:
     return "ok"
 
 
-def _classify(raw, obj, bounds: tuple, box: tuple, backdrops: list, scan: bool) -> Optional[str]:
+def _classify(raw, obj, bounds: tuple, size: float, box: tuple, backdrops: list, scan: bool) -> Optional[str]:
     mode = raw.FPDFTextObj_GetTextRenderMode(obj.raw)
     if mode not in _FILL_MODES and mode not in _STROKE_MODES:
         return None if scan else REASON_INVISIBLE      # painted with nothing (3) or only added to the clip (7); on a scan this is its OCR layer
     if not _overlaps(bounds, box):
         return REASON_OFF_PAGE
-    if _drawn_size(raw, obj) < MIN_VISIBLE_POINTS:
+    if size < MIN_VISIBLE_POINTS:
         return REASON_TOO_SMALL
     backdrop = any(_overlaps(bounds, d) for d in backdrops)
     states = []

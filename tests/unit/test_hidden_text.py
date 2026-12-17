@@ -148,3 +148,44 @@ def test_a_long_text_object_is_read_in_full(tmp_path):
     words = " ".join(f"word{i:03d}" for i in range(40))      # 319 characters
     r = audit(tmp_path, f"BT /F1 12 Tf 3 Tr 72 600 Td ({words}) Tj ET\n")
     assert r.findings[0].characters == len(words.replace(" ", ""))
+
+
+def make_form_pdf(page_content: str, form_content: str, path):
+    """A page that draws one Form XObject (/Fm0) containing `form_content`."""
+    page_stream = page_content.encode("latin-1")
+    form_stream = form_content.encode("latin-1")
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Fm0 6 0 R >> >> >>",
+        f"<< /Length {len(page_stream)} >>\nstream\n{page_content}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Length {len(form_stream)} >>\nstream\n{form_content}\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(bytes(out))
+    return path
+
+
+def test_text_shrunk_by_the_form_it_sits_in_is_tiny(tmp_path):
+    pdf = make_form_pdf(VISIBLE + "q 0.01 0 0 0.01 0 0 cm /Fm0 Do Q\n", "BT /F1 12 Tf 7200 60000 Td (squeezed by its form) Tj ET\n", tmp_path / "f.pdf")
+    assert [f.reason for f in ht.audit_pdf(pdf).findings] == [ht.REASON_TOO_SMALL]
+
+
+def test_a_one_point_font_enlarged_by_its_form_is_not_tiny(tmp_path):
+    pdf = make_form_pdf(VISIBLE + "q 12 0 0 12 0 0 cm /Fm0 Do Q\n", "BT /F1 1 Tf 6 50 Td (enlarged by its form) Tj ET\n", tmp_path / "f.pdf")
+    assert ht.audit_pdf(pdf).findings == []
+
+
+def test_text_a_form_moves_off_the_page_is_found(tmp_path):
+    pdf = make_form_pdf(VISIBLE + "q 1 0 0 1 5000 0 cm /Fm0 Do Q\n", "BT /F1 12 Tf 72 600 Td (moved away by its form) Tj ET\n", tmp_path / "f.pdf")
+    assert [f.reason for f in ht.audit_pdf(pdf).findings] == [ht.REASON_OFF_PAGE]
