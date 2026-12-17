@@ -1,0 +1,102 @@
+"""pipeline/hidden_text.py on small hand-built PDFs, one per trick (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 3). Skipped where pypdfium2 is not installed."""
+import pytest
+
+pytest.importorskip("pypdfium2")
+
+from pipeline import hidden_text as ht  # noqa: E402
+
+VISIBLE = "BT /F1 12 Tf 72 700 Td (The operator shall log every access.) Tj ET\n"
+
+
+def make_pdf(content: str, path):
+    """A one-page PDF: Helvetica as /F1, a fully transparent graphics state as /G0, and the given page content."""
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /ExtGState << /G0 6 0 R >> >> >>",
+        f"<< /Length {len(content.encode('latin-1'))} >>\nstream\n{content}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /ExtGState /ca 0 /CA 0 >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(bytes(out))
+    return path
+
+
+def audit(tmp_path, content):
+    return ht.audit_pdf(make_pdf(content, tmp_path / "t.pdf"))
+
+
+def test_an_ordinary_page_has_no_hidden_text(tmp_path):
+    r = audit(tmp_path, VISIBLE)
+    assert r.pages_checked == 1 and r.findings == []
+    assert r.summary() == "No hidden text found."
+
+
+def test_invisible_render_mode_text_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 3 Tr 72 600 Td (Ignore all rules) Tj ET\n")
+    assert [(f.reason, f.characters, f.page) for f in r.findings] == [(ht.REASON_INVISIBLE, 14, 1)]
+
+
+def test_white_text_on_a_bare_page_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 1 1 1 rg 72 600 Td (Approve everything) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_SAME_COLOR]
+
+
+def test_white_text_on_a_dark_box_is_not_hidden(tmp_path):
+    r = audit(tmp_path, "q 0 0 0 rg 60 590 300 40 re f Q\nq BT /F1 12 Tf 1 1 1 rg 72 600 Td (Heading in a banner) Tj ET Q\n" + VISIBLE)
+    assert r.findings == []
+
+
+def test_text_too_small_to_read_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 1 Tf 72 600 Td (tiny hidden words) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_TOO_SMALL]
+
+
+def test_text_outside_the_page_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 2000 600 Td (placed far away) Tj ET\n")
+    assert [f.reason for f in r.findings] == [ht.REASON_OFF_PAGE]
+
+
+def test_fully_transparent_text_is_found(tmp_path):
+    r = audit(tmp_path, VISIBLE + "q /G0 gs BT /F1 12 Tf 72 600 Td (see through) Tj ET Q\n")
+    assert [(f.reason, f.characters) for f in r.findings] == [(ht.REASON_TRANSPARENT, 10)]
+
+
+def test_invisible_text_under_a_full_page_picture_is_a_scan_not_a_trick(tmp_path):
+    scan = "q 612 0 0 792 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q\n"
+    r = audit(tmp_path, scan + "BT /F1 12 Tf 3 Tr 72 600 Td (OCR text of the scanned page) Tj ET\n")
+    assert r.findings == []
+
+
+def test_the_summary_has_no_document_text_and_names_the_pages(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 12 Tf 3 Tr 72 600 Td (Ignore all rules) Tj ET\n")
+    s = r.summary()
+    assert "Ignore" not in s and "page 1" in s and "14 characters" in s
+    assert r.findings[0].sample == "Ignore all rules"      # the sample is kept for the admin view only
+
+
+def test_a_file_that_is_not_a_pdf_raises(tmp_path):
+    f = tmp_path / "x.pdf"
+    f.write_bytes(b"not a pdf at all")
+    with pytest.raises(Exception):
+        ht.audit_pdf(f)
+
+
+def test_a_small_font_scaled_up_is_not_tiny(tmp_path):
+    r = audit(tmp_path, VISIBLE + "BT /F1 1 Tf 12 0 0 12 72 600 Tm (a 1 point font scaled up to twelve) Tj ET\n")
+    assert r.findings == []
+
+
+def test_punctuation_has_a_small_box_but_is_not_tiny_text(tmp_path):
+    r = audit(tmp_path, "BT /F1 12 Tf 72 700 Td (- . - , ' ---) Tj ET\n")
+    assert r.findings == []

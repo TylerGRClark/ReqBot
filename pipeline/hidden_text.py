@@ -1,0 +1,174 @@
+"""Finding text in a PDF that a reader cannot see (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 3). No model, no network: it reads the page's own drawing instructions.
+
+A person looking at the page sees the visible text; a text extractor sees all of it. Text drawn invisibly, in the page's own color, too small to read, or off the page
+is how instructions for a model are hidden in a document. This audit lists such text per page so a document that hides some can be refused with a plain reason.
+
+REPORT-ONLY: nothing here drops a document. Wiring it into ingest, and the rule for when to refuse, wait for a review of what it finds on real documents.
+Text over a picture or a filled shape is not flagged as "same color as the page", and invisible text on a page that is one full-page picture is a scan's OCR layer, not a hiding place.
+
+Run on one or more files: `python -m pipeline.hidden_text a.pdf b.pdf`. Run it in the sealed reader, never in the web process.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+MIN_VISIBLE_POINTS = 2.0          # text whose drawn height is under this is unreadable
+NEAR_WHITE = 245                  # each color channel at or above this counts as white
+FULL_PAGE_IMAGE_SHARE = 0.80      # an image covering this much of the page makes it a scan
+RENDER_MODE_INVISIBLE = 3
+
+REASON_INVISIBLE = "invisible_render_mode"
+REASON_SAME_COLOR = "same_color_as_page"
+REASON_TRANSPARENT = "fully_transparent"
+REASON_TOO_SMALL = "too_small_to_read"
+REASON_OFF_PAGE = "outside_the_page"
+
+_SENTENCES = {
+    REASON_INVISIBLE: "text set to be invisible",
+    REASON_SAME_COLOR: "text drawn in the page's own color (white on white)",
+    REASON_TRANSPARENT: "fully transparent text",
+    REASON_TOO_SMALL: "text too small to read",
+    REASON_OFF_PAGE: "text placed outside the visible page",
+}
+
+
+@dataclass
+class Finding:
+    page: int                       # 1-based
+    reason: str
+    characters: int
+    sample: str = ""                # for the admin's eyes only; hostile text, never shown to customers or fed to a model
+
+
+@dataclass
+class HiddenTextReport:
+    pages_checked: int = 0
+    findings: list[Finding] = field(default_factory=list)
+
+    @property
+    def hidden_characters(self) -> int:
+        return sum(f.characters for f in self.findings)
+
+    def summary(self) -> str:
+        """A plain sentence with no document text, safe to show to the person who uploaded the file."""
+        if not self.findings:
+            return "No hidden text found."
+        parts = []
+        for reason in _SENTENCES:
+            hits = [f for f in self.findings if f.reason == reason]
+            if hits:
+                pages = sorted({f.page for f in hits})
+                where = ", ".join(str(p) for p in pages[:5]) + (" and more" if len(pages) > 5 else "")
+                parts.append(f"{_SENTENCES[reason]} ({sum(f.characters for f in hits)} characters; page {where})")
+        return "This PDF contains text a reader cannot see: " + "; ".join(parts) + "."
+
+
+def _overlaps(a: tuple, b: tuple) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _text_of(raw, text_obj, textpage) -> str:
+    needed = raw.FPDFTextObj_GetText(text_obj, textpage, None, 0)
+    if needed <= 2:
+        return ""
+    buf = ctypes.create_string_buffer(needed)
+    raw.FPDFTextObj_GetText(text_obj, textpage, ctypes.cast(buf, ctypes.POINTER(ctypes.c_ushort)), needed)
+    return buf.raw[: needed - 2].decode("utf-16le", errors="replace")
+
+
+def _printable(s: str, limit: int = 40) -> str:
+    return "".join(c if c.isprintable() else "?" for c in s.strip())[:limit]
+
+
+def audit_pdf(path: Path | str, max_pages: Optional[int] = None) -> HiddenTextReport:
+    """Audit one PDF. Raises whatever the PDF library raises for a file that does not open."""
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    report = HiddenTextReport()
+    pdf = pdfium.PdfDocument(str(path))
+    try:
+        total = len(pdf)
+        for index in range(total if not max_pages else min(total, max_pages)):
+            page = pdf[index]
+            textpage = page.get_textpage()
+            try:
+                box = page.get_cropbox() or page.get_mediabox()
+                page_area = max((box[2] - box[0]) * (box[3] - box[1]), 1.0)
+                texts, others = [], []
+                for obj in page.get_objects(filter=(raw.FPDF_PAGEOBJ_TEXT, raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING, raw.FPDF_PAGEOBJ_FORM), max_depth=3):
+                    (texts if obj.type == raw.FPDF_PAGEOBJ_TEXT else others).append(obj)
+                scan = any(o.type == raw.FPDF_PAGEOBJ_IMAGE and _area(o.get_bounds()) >= FULL_PAGE_IMAGE_SHARE * page_area for o in others)
+                backdrops = [o.get_bounds() for o in others]
+                for obj in texts:
+                    text = _text_of(raw, obj.raw, textpage.raw)
+                    count = sum(1 for c in text if not c.isspace())
+                    if not count:
+                        continue
+                    bounds = obj.get_bounds()
+                    reason = _classify(raw, obj, bounds, box, backdrops, scan)
+                    if reason:
+                        report.findings.append(Finding(index + 1, reason, count, _printable(text)))
+            finally:
+                textpage.close()
+                page.close()
+            report.pages_checked += 1
+    finally:
+        pdf.close()
+    return report
+
+
+def _area(b: tuple) -> float:
+    return max(b[2] - b[0], 0.0) * max(b[3] - b[1], 0.0)
+
+
+def _drawn_size(raw, obj) -> float:
+    """The size the text is actually drawn at: the font size times the vertical scale of the object's matrix (a 1-point font scaled up 12 times is a 12-point font).
+    Not the bounding box: a hyphen or a period has a tiny box at any size."""
+    size = ctypes.c_float()
+    if not raw.FPDFTextObj_GetFontSize(obj.raw, ctypes.byref(size)):
+        return MIN_VISIBLE_POINTS
+    m = obj.get_matrix()
+    return abs(size.value) * (m.b ** 2 + m.d ** 2) ** 0.5
+
+
+def _classify(raw, obj, bounds: tuple, box: tuple, backdrops: list, scan: bool) -> Optional[str]:
+    if raw.FPDFTextObj_GetTextRenderMode(obj.raw) == RENDER_MODE_INVISIBLE:
+        return None if scan else REASON_INVISIBLE      # a scan's invisible text is its OCR layer
+    if not _overlaps(bounds, box):
+        return REASON_OFF_PAGE
+    if _drawn_size(raw, obj) < MIN_VISIBLE_POINTS:
+        return REASON_TOO_SMALL
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    if raw.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a):
+        if a.value == 0:
+            return REASON_TRANSPARENT
+        if min(r.value, g.value, b.value) >= NEAR_WHITE and not any(_overlaps(bounds, d) for d in backdrops):
+            return REASON_SAME_COLOR
+    return None
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Report text in PDFs that a reader cannot see (report only).")
+    parser.add_argument("pdfs", nargs="+", type=Path)
+    parser.add_argument("--max-pages", type=int, default=None)
+    args = parser.parse_args(argv)
+    for pdf in args.pdfs:
+        try:
+            rep = audit_pdf(pdf, args.max_pages)
+        except Exception as e:
+            print(f"{pdf.name}: could not be read ({type(e).__name__})")
+            continue
+        print(f"{pdf.name}: {rep.pages_checked} pages; {rep.summary()}")
+        for f in rep.findings[:20]:
+            print(f"    page {f.page}: {f.reason}, {f.characters} characters, begins {f.sample!r}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
