@@ -200,7 +200,7 @@ def test_provider_fallback_budget_and_model_are_recorded(reviewer, monkeypatch):
 
     def generate(model, key, contents, timeout):
         calls.append(model)
-        assert timeout <= 60
+        assert timeout <= reviewer.CALL_TIMEOUT_SECONDS
         if len(calls) == 1:
             raise TimeoutError
         return provider_response()
@@ -211,6 +211,33 @@ def test_provider_fallback_budget_and_model_are_recorded(reviewer, monkeypatch):
     with pytest.raises(reviewer.ReviewUnavailable) as caught:
         reviewer.get_review("input", [], generate=lambda *args: (_ for _ in ()).throw(TimeoutError()))
     assert caught.value.attempts == 1
+
+
+def test_the_model_that_usually_answers_is_tried_first_and_the_budget_fits_every_call(reviewer):
+    assert reviewer.MODEL_CHAIN[0] == "gemini-2.5-flash"
+    assert reviewer.MAX_CALLS * reviewer.CALL_TIMEOUT_SECONDS <= reviewer.PROVIDER_BUDGET_SECONDS      # a run of slow failures still reaches every model
+
+
+def test_a_failed_call_records_google_s_code_and_status_but_never_its_message(reviewer, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_API_KEY_2", raising=False)
+
+    class FakeServerError(Exception):
+        code, status = 503, "UNAVAILABLE"
+
+        def __init__(self):
+            super().__init__("the diff said: SECRET-DIFF-TEXT")
+
+    log, calls = [], []
+
+    def generate(model, key, contents, timeout):
+        calls.append(model)
+        if len(calls) == 1:
+            raise FakeServerError()
+        return provider_response()
+
+    reviewer.get_review("input", [], generate=generate, attempt_log=log)
+    assert log[0]["error_code"] == 503 and log[0]["error_status"] == "UNAVAILABLE" and "SECRET" not in json.dumps(log)
 
 
 def test_provider_time_budget_stops_new_calls(reviewer, monkeypatch):
