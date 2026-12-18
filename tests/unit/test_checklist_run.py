@@ -106,6 +106,35 @@ def test_nothing_the_pipeline_logs_reaches_a_log_handler_at_any_level(job, caplo
     assert logging.root.manager.disable == logging.NOTSET       # and normal logging is back afterward
 
 
+def test_a_logging_threshold_the_caller_had_set_is_restored_not_cleared(job):
+    import logging
+    d, pdf = job
+    logging.disable(logging.ERROR)
+    try:
+        with patch("pipeline.run_pipeline.run", side_effect=_fake_run()):
+            assert cmd_checklist_run(_args(pdf, d)) == 0
+        assert logging.root.manager.disable == logging.ERROR
+        assert cmd_checklist_run(_args(pdf, d.parent / "missing")) == 2          # the early return restores it too
+        assert logging.root.manager.disable == logging.ERROR
+    finally:
+        logging.disable(logging.NOTSET)
+
+
+def test_a_failed_write_of_the_workbook_leaves_no_partial_file(job):
+    d, pdf = job
+    real = Path.write_bytes
+
+    def failing(self, data):
+        if self.name.endswith(".part"):
+            real(self, data[:10])                  # some bytes land, then the disk "fills"
+            raise OSError("no space left on device")
+        return real(self, data)
+
+    with patch("pipeline.run_pipeline.run", side_effect=_fake_run()), patch.object(Path, "write_bytes", failing):
+        assert cmd_checklist_run(_args(pdf, d)) == 1
+    assert _listing(d) == ["reason.txt"]
+
+
 def test_the_settings_the_run_changes_are_put_back_afterward(job, monkeypatch):
     d, pdf = job
     monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "report")

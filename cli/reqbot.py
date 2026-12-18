@@ -119,6 +119,7 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         print(f"checklist-run: {text}", file=_sys.stderr)
 
     # The pipeline logs titles and headings from the document at debug level, and a caller's log handlers are outside this folder, so nothing it logs may reach them.
+    _logging_was = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     # The settings this run changes are put back afterward, so running it inside a longer-lived process leaves that process as it was.
     _saved = {k: _os.environ.get(k) for k in (_sealed.ENV_HIDDEN_POLICY, _sealed.ENV_HIDDEN_APPROVED, _sealed.ENV_SWITCH)}
@@ -141,7 +142,8 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         data = _checklist_export.to_xlsx(_checklists.generate(work, doc_key, args.profile))
         if not data:
             return fail("The Excel file could not be produced on this server.")
-        part = job / "result.xlsx.part"
+        work.mkdir(parents=True, exist_ok=True)
+        part = work / "result.xlsx.part"                       # inside the folder that is always wiped, so a failed write leaves nothing behind
         part.write_bytes(data)
         _os.replace(part, result)
         return 0
@@ -152,7 +154,7 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         say(f"failed ({type(e).__name__})")                    # the type only: a message could carry document text
         return fail("This PDF could not be turned into a checklist.")
     finally:
-        logging.disable(logging.NOTSET)
+        logging.disable(_logging_was)                          # exactly what the caller had, not simply "on"
         for k, v in _saved.items():
             if v is None:
                 _os.environ.pop(k, None)
