@@ -27,7 +27,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      # REQBOT_SEALED_WALL_DIR: "/wall-spool"   # turns the container wall on (needs the runner and the spool volume below)
+      # The container wall (on by default): every PDF is read inside a throwaway sealed container, started by the wall-runner service below. To turn it off, comment out this line and
+      # the wall-runner service (the PDF is then read in a separate locked-down process instead).
+      REQBOT_SEALED_WALL_DIR: "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"
       REQBOT_QDRANT_URL: "http://qdrant:6333"
       # Default assumes Ollama runs on the Docker host itself (see extra_hosts below).
       # If you uncomment the "ollama" service further down instead, change this to
@@ -35,15 +37,38 @@ services:
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
       - ./documents/processed:/root/documents/processed
-      # Container wall for PDFs from outside (docs/DEPLOYMENT.md, "Reading PDFs from outside"): uncomment both lines, and run deploy/wall_runner.py on the HOST
-      # (see deploy/reqbot-wall-runner.service). The app never gets the Docker socket; it only shares this folder with the runner.
-      # - ./wall-spool:/wall-spool
+      # The folder the app and the wall runner hand PDFs and results through (docs/DEPLOYMENT.md, "Reading PDFs from outside"). The app never gets the Docker socket; it only shares this
+      # folder. It is mounted at the SAME path on the host and in both containers, because the runner starts the sealed containers through the host's Docker and names this path to it.
+      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
     depends_on:
       - qdrant
     extra_hosts:
       # Lets REQBOT_OLLAMA_URL above reach an Ollama instance running on the Docker host
       # itself. Remove/adjust if Ollama runs elsewhere on your network instead.
       - "host.docker.internal:host-gateway"
+
+  # The container wall's runner: the ONLY container with the Docker socket (the ReqBot app above never has it). It watches the shared folder and starts one sealed container per PDF
+  # (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps), from the same reqbot:latest image. Treat the socket as root on the host: this container does
+  # nothing but run the small, audited deploy/wall_runner.py, drops every privilege it does not need, and has a read-only filesystem. Remove this service to run without the wall.
+  wall-runner:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.wall-runner
+    image: reqbot-wall-runner:latest
+    restart: unless-stopped
+    command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "reqbot:latest"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - reqbot
 
   qdrant:
     # Pinned to match this repo's qdrant-client==1.17.0 pin (pyproject.toml) — bump both

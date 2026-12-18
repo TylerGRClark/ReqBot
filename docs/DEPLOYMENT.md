@@ -348,6 +348,16 @@ Only needed if PDFs reach ReqBot from sources you do not control; what the layer
 
 Adds one small always-on process, the runner (a few megabytes idle; the 5 GB reader exists only while a PDF is being read). It implies the sealed reader.
 
+**With Docker Compose it is already on.** `docker-compose.example.yml` starts a `wall-runner` service next to the app, and the app is pointed at it: `docker compose up -d` is all there is. The runner is
+its own small container (`deploy/Dockerfile.wall-runner`: Python plus the Docker client, nothing else) and is the **only** container with the Docker socket; the app never has it. Treat that socket as root
+on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no capabilities and no new privileges, and starts each sealed container from a fixed command
+that nothing in a request can change. The app and the runner share one folder, `/var/lib/reqbot/wall` on the host unless you set `REQBOT_WALL_SPOOL` (in the shell or a `.env` file next to the compose file); it is
+mounted at the same path in both containers and is created on first start. The sealed containers use the `reqbot:latest` image the app runs, so rebuild once (`docker compose build`) after updating and both
+move together. To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead. Checked on a real host: a
+PDF went through a `reqbot-wall-…` container that appeared while it ran and was gone afterward, with none left over.
+
+The steps below are for installs without Compose (a source install, or a systemd service):
+
 1. Do step 3 above. The runner's containers use the models inside the ReqBot image; only if you build an image without them, pass `--models <folder>` to the runner and it mounts that folder read-only.
 2. Create the spool folder and a shared group; the runner's user and the app's user must both be in it (or run both as one user). Mode `2770`, group-owned. The runner sets its own subfolder modes explicitly.
 3. Give **only the runner's user** access to Docker, never the app's: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.

@@ -1,0 +1,11 @@
+# The container wall's runner as its own small image (docs/DEPLOYMENT.md, "Reading PDFs from outside").
+#
+# The ReqBot app never gets the Docker socket; this container is the only thing that does. It is plain Python (the runner uses only the standard library) plus the Docker command-line client,
+# and it starts one throwaway sealed container per PDF from the ReqBot image. Build from the repository root: docker build -f deploy/Dockerfile.wall-runner -t reqbot-wall-runner .
+FROM docker:27-cli AS dockercli
+
+FROM python:3.12-slim
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY deploy/wall_runner.py /app/wall_runner.py
+WORKDIR /app
+ENTRYPOINT ["python", "/app/wall_runner.py"]
