@@ -2,6 +2,7 @@
 import json
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,8 +20,7 @@ def _held_job(store, code=js.HELD_EXIT_CODE, digest=DIGEST):
     if digest:  # what `reqbot ingest` leaves behind when it holds a file
         (run_dir / "hidden_text_hold.json").write_text(json.dumps({"sha256": digest}))
     job = store.enqueue("ingest", [sys.executable, "-c", f"import sys; sys.exit({code})"], title="Ingest a.pdf", run_dir=str(run_dir))
-    runner = js.JobRunner(store)
-    runner.run_pending_once()
+    js.JobRunner(store).run_pending_once()
     return store.get(job["id"])
 
 
@@ -52,6 +52,14 @@ def test_a_missing_or_malformed_record_of_the_held_file_blocks_approval(tmp_path
     store = JobStore(tmp_path / ".jobs")
     with pytest.raises(ValueError, match="no record"):
         store.approve_held(_held_job(store, digest=bad)["id"])
+
+
+def test_a_later_run_in_the_same_folder_cannot_change_what_approving_the_first_job_means(tmp_path):
+    store = JobStore(tmp_path / ".jobs")
+    first = _held_job(store)
+    # a plain retry runs in the same folder, the file was replaced, and the new run holds it again with its own digest
+    (tmp_path / Path(first["run_dir"]).name / "hidden_text_hold.json").write_text(json.dumps({"sha256": "cd" * 32}))
+    assert store.approve_held(first["id"])["env"]["REQBOT_HIDDEN_TEXT_APPROVED"] == DIGEST
 
 
 def test_a_plain_retry_never_carries_the_approval(tmp_path):

@@ -344,11 +344,7 @@ class JobStore:
             raise ValueError(f"no such job: {job_id}")
         if job["state"] != "failed" or job.get("exit_code") != HELD_EXIT_CODE:
             raise ValueError(f"job {job_id} is not waiting for a decision about hidden text")
-        digest = ""
-        try:  # the ingest command left the digest of the file it held; the approval is good for that content only
-            digest = str(json.loads((Path(job.get("run_dir") or "") / "hidden_text_hold.json").read_text(encoding="utf-8")).get("sha256", ""))
-        except (OSError, ValueError, AttributeError):
-            pass
+        digest = str(job.get("held_sha256") or "")  # recorded when this very job stopped; the approval is good for that content only
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError(f"job {job_id} has no record of which file was held; queue the upload again")
         return self.retry(job_id, env_extra={"REQBOT_HIDDEN_TEXT_APPROVED": digest})
@@ -405,13 +401,15 @@ class JobStore:
                 job["progress"] = progress
                 self._write(job)
 
-    def finish(self, job_id: str, attempt: int, runner_id: str, state: str, *, exit_code: int | None = None, error: str = "") -> bool:
+    def finish(self, job_id: str, attempt: int, runner_id: str, state: str, *, exit_code: int | None = None, error: str = "", held_sha256: str = "") -> bool:
         """End a job this runner still owns. False (and nothing written) when a newer attempt or another runner has it."""
         with self._locked():
             job = self.get(job_id)
             if not self._mine(job, attempt, runner_id):
                 return False
             job.update(state=state, exit_code=exit_code, error=error, finished_at=_now_iso(), lease=None)
+            if held_sha256:
+                job["held_sha256"] = held_sha256  # kept on this job, so a later run in the same folder cannot change what an approval of this job means
             self._write(job)
             return True
 
@@ -603,7 +601,13 @@ class JobRunner:
             else:
                 tail = [ln for ln in self.store.log_tail(job_id, 2000).splitlines() if ln.strip()]
                 what = f"ended by signal {-rc}" if rc < 0 else f"exited with code {rc}"
-                self._finish(job, "failed", exit_code=rc, error=f"The command {what}." + (f" Last line: {tail[-1][:300]}" if tail else ""))
+                held = ""
+                if rc == HELD_EXIT_CODE:  # the ingest command left the digest of the file it held in the run folder; copy it onto this job now
+                    try:
+                        held = str(json.loads((Path(job.get("run_dir") or "") / "hidden_text_hold.json").read_text(encoding="utf-8")).get("sha256", ""))
+                    except (OSError, ValueError, AttributeError):
+                        held = ""
+                self._finish(job, "failed", exit_code=rc, error=f"The command {what}." + (f" Last line: {tail[-1][:300]}" if tail else ""), held_sha256=held)
         finally:
             logf.close()
 
