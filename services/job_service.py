@@ -344,7 +344,14 @@ class JobStore:
             raise ValueError(f"no such job: {job_id}")
         if job["state"] != "failed" or job.get("exit_code") != HELD_EXIT_CODE:
             raise ValueError(f"job {job_id} is not waiting for a decision about hidden text")
-        return self.retry(job_id, env_extra={"REQBOT_HIDDEN_TEXT_APPROVED": "1"})
+        digest = ""
+        try:  # the ingest command left the digest of the file it held; the approval is good for that content only
+            digest = str(json.loads((Path(job.get("run_dir") or "") / "hidden_text_hold.json").read_text(encoding="utf-8")).get("sha256", ""))
+        except (OSError, ValueError, AttributeError):
+            pass
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"job {job_id} has no record of which file was held; queue the upload again")
+        return self.retry(job_id, env_extra={"REQBOT_HIDDEN_TEXT_APPROVED": digest})
 
     # -- running --
     def claim_next(self, runner: dict, lease_seconds: float = LEASE_SECONDS) -> dict | None:

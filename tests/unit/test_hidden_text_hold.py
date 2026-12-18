@@ -1,5 +1,7 @@
 """A job held for a decision about hidden text: how it shows, who may approve it, and that approval is the only thing that changes on the retry."""
+import json
 import sys
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,9 +10,15 @@ from core import access
 from services import job_service as js
 from services.job_service import JobStore
 
+DIGEST = "ab" * 32
 
-def _held_job(store, code=js.HELD_EXIT_CODE):
-    job = store.enqueue("ingest", [sys.executable, "-c", f"import sys; sys.exit({code})"], title="Ingest a.pdf", run_dir="")
+
+def _held_job(store, code=js.HELD_EXIT_CODE, digest=DIGEST):
+    run_dir = store.dir.parent / f"run_{uuid.uuid4().hex[:6]}"
+    run_dir.mkdir(parents=True)
+    if digest:  # what `reqbot ingest` leaves behind when it holds a file
+        (run_dir / "hidden_text_hold.json").write_text(json.dumps({"sha256": digest}))
+    job = store.enqueue("ingest", [sys.executable, "-c", f"import sys; sys.exit({code})"], title="Ingest a.pdf", run_dir=str(run_dir))
     runner = js.JobRunner(store)
     runner.run_pending_once()
     return store.get(job["id"])
@@ -28,7 +36,7 @@ def test_approving_a_held_job_requeues_it_with_the_approval_and_nothing_else_cha
     job = _held_job(store)
     new = store.approve_held(job["id"])
     assert new["argv"] == job["argv"] and new["run_dir"] == job["run_dir"] and new["retry_of"] == job["id"]
-    assert new["env"].get("REQBOT_HIDDEN_TEXT_APPROVED") == "1" and job["env"].get("REQBOT_HIDDEN_TEXT_APPROVED") is None
+    assert new["env"].get("REQBOT_HIDDEN_TEXT_APPROVED") == DIGEST and job["env"].get("REQBOT_HIDDEN_TEXT_APPROVED") is None
 
 
 def test_only_a_held_job_can_be_approved(tmp_path):
@@ -37,6 +45,13 @@ def test_only_a_held_job_can_be_approved(tmp_path):
         store.approve_held(_held_job(store, 1)["id"])
     with pytest.raises(ValueError):
         store.approve_held("JOB-20260101-000000-abcdef")
+
+
+@pytest.mark.parametrize("bad", ["", "1", "../../etc", "AB" * 32, "ab" * 31])
+def test_a_missing_or_malformed_record_of_the_held_file_blocks_approval(tmp_path, bad):
+    store = JobStore(tmp_path / ".jobs")
+    with pytest.raises(ValueError, match="no record"):
+        store.approve_held(_held_job(store, digest=bad)["id"])
 
 
 def test_a_plain_retry_never_carries_the_approval(tmp_path):
@@ -99,5 +114,9 @@ def test_ingest_exits_with_the_held_code_only_when_an_admin_may_decide(tmp_path,
     pdf.write_bytes(b"%PDF-1.4")
     args = SimpleNamespace(pdf=str(pdf), output_dir=str(tmp_path / "out"), model="m", extraction_model=None, max_chunks=None, no_index=True, profile="cybersecurity",
                            ollama_url="http://o:1", qdrant_url="http://q:1")
-    with patch("pipeline.run_pipeline.run", side_effect=HiddenTextHeld("msg", held=held)):
+    with patch("pipeline.run_pipeline.run", side_effect=HiddenTextHeld("msg", held=held, sha256=DIGEST)):
         assert cmd_ingest(args) == code
+    record = tmp_path / "out" / "hidden_text_hold.json"
+    assert record.is_file() == held   # only a held file leaves the record an approval is checked against
+    if held:
+        assert json.loads(record.read_text()) == {"sha256": DIGEST}

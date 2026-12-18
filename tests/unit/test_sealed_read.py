@@ -202,7 +202,12 @@ def _read_with_hidden_text(tmp_path, monkeypatch):
         return _done(0)
 
     monkeypatch.setattr(sealed_read, "_spawn", write)
+    (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 the file the admin was shown")
     return original
+
+
+def _digest(tmp_path):
+    return sealed_read._sha256(tmp_path / "a.pdf")
 
 
 def test_report_policy_logs_hidden_text_and_still_returns_the_document(tmp_path, monkeypatch, caplog):
@@ -221,15 +226,35 @@ def test_default_policy_holds_a_file_with_hidden_text_until_an_admin_approves(tm
     with pytest.raises(sealed_read.HiddenTextHeld) as e:
         sealed_read.read_document(tmp_path / "a.pdf")
     assert e.value.held is True and "Held for review" in str(e.value) and "40 characters" in str(e.value) and "operator shall" not in str(e.value)
-    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, "1")
+    assert e.value.sha256 == _digest(tmp_path)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, e.value.sha256)
     doc, _ = sealed_read.read_document(tmp_path / "a.pdf")
     assert doc.export_to_dict() == original.export_to_dict()
+
+
+@pytest.mark.parametrize("approval", ["1", "true", "0" * 64, ""])
+def test_an_approval_that_does_not_name_this_exact_file_does_not_release_it(tmp_path, monkeypatch, approval):
+    _read_with_hidden_text(tmp_path, monkeypatch)
+    monkeypatch.delenv(sealed_read.ENV_HIDDEN_POLICY, raising=False)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, approval)
+    with pytest.raises(sealed_read.HiddenTextHeld):
+        sealed_read.read_document(tmp_path / "a.pdf")
+
+
+def test_a_file_replaced_after_it_was_approved_is_held_again(tmp_path, monkeypatch):
+    _read_with_hidden_text(tmp_path, monkeypatch)
+    monkeypatch.delenv(sealed_read.ENV_HIDDEN_POLICY, raising=False)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, _digest(tmp_path))
+    (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 a different file with its own hidden text")
+    with pytest.raises(sealed_read.HiddenTextHeld) as e:
+        sealed_read.read_document(tmp_path / "a.pdf")
+    assert e.value.held is True
 
 
 def test_drop_policy_rejects_even_when_approval_is_set(tmp_path, monkeypatch):
     _read_with_hidden_text(tmp_path, monkeypatch)
     monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "drop")
-    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, "1")
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, _digest(tmp_path))
     with pytest.raises(sealed_read.HiddenTextHeld) as e:
         sealed_read.read_document(tmp_path / "a.pdf")
     assert e.value.held is False and "Rejected" in str(e.value)

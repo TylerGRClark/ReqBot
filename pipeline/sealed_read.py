@@ -30,7 +30,7 @@ ENV_TIMEOUT = "REQBOT_SEALED_READ_TIMEOUT_SECONDS"
 ENV_MAX_JSON_MB = "REQBOT_SEALED_READ_MAX_JSON_MB"
 ENV_MEMORY_MB = "REQBOT_SEALED_READ_MEMORY_MB"
 ENV_HIDDEN_POLICY = "REQBOT_HIDDEN_TEXT"            # hold (default) | report | drop
-ENV_HIDDEN_APPROVED = "REQBOT_HIDDEN_TEXT_APPROVED"  # set by the job when an admin has looked at the warning and chosen to go ahead
+ENV_HIDDEN_APPROVED = "REQBOT_HIDDEN_TEXT_APPROVED"  # the sha256 of the PDF an admin has seen the warning for and chosen to go ahead with
 HELD_EXIT_CODE = 20                                  # the ingest command's exit code for "stopped for a person to decide"
 HIDDEN_TEXT_FILE = "hidden_text.json"
 MAX_HIDDEN_TEXT_JSON_BYTES = 2 * 1024 * 1024
@@ -51,9 +51,22 @@ def enabled() -> bool:
 class HiddenTextHeld(RuntimeError):
     """A PDF with text a reader cannot see: stopped before anything is indexed. `held` is True when an admin may approve it, False when policy says drop."""
 
-    def __init__(self, message: str, held: bool):
+    def __init__(self, message: str, held: bool, sha256: str = ""):
         super().__init__(message)
         self.held = held
+        self.sha256 = sha256  # the digest of the PDF that was read: an approval is only good for a file with this digest
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+    except OSError:
+        return ""  # the read itself will fail and say so
+    return h.hexdigest()
 
 
 def hidden_text_policy() -> str:
@@ -112,6 +125,7 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
     pdf = Path(pdf_path).resolve()
     timeout = float(_env_int(ENV_TIMEOUT, DEFAULT_TIMEOUT_SECONDS))
     cap = _env_int(ENV_MAX_JSON_MB, DEFAULT_MAX_JSON_MB) * 1024 * 1024
+    digest = _sha256(pdf)   # taken just before the read, so an approval can only ever apply to this content
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="reqbot-sealed-out-") as out_dir:
         out_json = Path(out_dir) / "document.json"
@@ -141,11 +155,11 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
         # The summary has no document text; reasons and pages are enough to look at the file.
         log.warning("Hidden text found in %s: %s", pdf.name, report.summary())
         policy = hidden_text_policy()
-        approved = os.environ.get(ENV_HIDDEN_APPROVED, "") == "1"
+        approved = bool(digest) and os.environ.get(ENV_HIDDEN_APPROVED, "") == digest  # the approval names the exact file the admin was shown
         if policy == "drop":
-            raise HiddenTextHeld(f"Rejected: {report.summary()} Policy is to reject files with hidden text.", held=False)
+            raise HiddenTextHeld(f"Rejected: {report.summary()} Policy is to reject files with hidden text.", held=False, sha256=digest)
         if policy == "hold" and not approved:
-            raise HiddenTextHeld(f"Held for review: {report.summary()} An admin can approve or reject this file.", held=True)
+            raise HiddenTextHeld(f"Held for review: {report.summary()} An admin can approve or reject this file.", held=True, sha256=digest)
     return doc, round(time.time() - t0, 1)
 
 
