@@ -34,6 +34,12 @@ def _fake_run(seen=None):
     return run
 
 
+@pytest.fixture(autouse=True)
+def _sealed_off_by_default(monkeypatch):
+    monkeypatch.delenv(sealed_read.ENV_SWITCH, raising=False)
+    monkeypatch.delenv("REQBOT_SEALED_WALL_DIR", raising=False)
+
+
 @pytest.fixture
 def job(tmp_path):
     root = tmp_path / "scratch"
@@ -61,6 +67,43 @@ def test_a_good_pdf_leaves_only_the_workbook_and_touches_nothing_else(tmp_path, 
     assert seen["policy"] == "drop" and seen["approved"] is None   # hidden text is refused, and no stray approval can release it
     assert (d / "result.xlsx").read_bytes()[:2] == b"PK"      # a real workbook
     assert outside_before == []
+
+
+def test_the_sealed_reader_is_switched_on_for_the_run_even_when_the_install_has_it_off(job):
+    d, pdf = job
+    seen = {}
+
+    def run(*a, **k):
+        seen["enabled"] = sealed_read.enabled()
+        return _fake_run()(*a, **k)
+
+    with patch("pipeline.run_pipeline.run", side_effect=run):
+        assert cmd_checklist_run(_args(pdf, job[0])) == 0
+    assert seen["enabled"] is True
+
+
+def test_the_pipeline_is_never_run_when_the_sealed_reader_cannot_be_on(job):
+    d, pdf = job
+    with patch("pipeline.sealed_read.enabled", return_value=False), patch("pipeline.run_pipeline.run") as run:
+        assert cmd_checklist_run(_args(pdf, d)) == 1
+    run.assert_not_called()
+    assert _listing(d) == ["reason.txt"]
+
+
+def test_nothing_the_pipeline_logs_reaches_a_log_handler_at_any_level(job, caplog):
+    import logging
+    d, pdf = job
+
+    def noisy(pdf_path, out_dir, **kwargs):
+        for name in ("pipeline.section_parser", "pipeline.chunk_text", "docling", "reqbot.sealed_read"):
+            for level in (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR):
+                logging.getLogger(name).log(level, "title from the document: SECRET-HEADING")
+        return _fake_run()(pdf_path, out_dir, **kwargs)
+
+    with patch("pipeline.run_pipeline.run", side_effect=noisy), caplog.at_level(logging.DEBUG):
+        assert cmd_checklist_run(_args(pdf, d)) == 0
+    assert "SECRET-HEADING" not in caplog.text
+    assert logging.root.manager.disable == logging.NOTSET       # and normal logging is back afterward
 
 
 def test_a_file_with_hidden_text_is_refused_with_a_plain_reason_and_leaves_nothing(job):

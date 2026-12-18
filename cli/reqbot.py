@@ -93,6 +93,7 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
     Works only inside `--job-dir`: the pipeline runs with no indexing, the checklist is built from its output, `result.xlsx` is written, and the PDF and every working file are
     deleted. On failure a plain `reason.txt` is written instead (never document text). Files with hidden text are refused: nobody is present to approve one."""
     import os as _os
+    import sys as _sys
     from core import artifact_resolver as _resolver
     from core import scratch as _scratch
     from pipeline import checklist_export as _checklist_export
@@ -114,12 +115,21 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
             pass
         return 1
 
+    def say(text: str) -> None:        # the only thing this command prints: fixed words, never a message that could carry document text
+        print(f"checklist-run: {text}", file=_sys.stderr)
+
+    # The pipeline logs titles and headings from the document at debug level, and a caller's log handlers are outside this folder, so nothing it logs may reach them.
+    logging.disable(logging.CRITICAL)
     try:
         if not job.is_dir():
-            log.error("job folder not found")
+            say("job folder not found")
             return 2
         _os.environ[_sealed.ENV_HIDDEN_POLICY] = "drop"        # no admin is present to approve a held file
         _os.environ.pop(_sealed.ENV_HIDDEN_APPROVED, None)
+        _os.environ.setdefault(_sealed.ENV_SWITCH, "1")        # the hidden-text check lives in the sealed reader; an untrusted PDF is never read in this process
+        if not _sealed.enabled():
+            say("the sealed reader is switched off (REQBOT_SEALED_READ), so this PDF will not be read")
+            return fail("This service is not set up to read PDFs safely.")
         _models.ensure()
         index_path = _run_pipeline.run(
             str(pdf), str(work / "run"), ollama_url=args.ollama_url, extraction_model=args.extraction_model or _cfg.extraction_model,
@@ -134,12 +144,13 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         _os.replace(part, result)
         return 0
     except _sealed.HiddenTextHeld as e:
-        log.error("refused: hidden text")
+        say("refused: hidden text")
         return fail(str(e))                                    # the summary names pages, kinds and counts, never document text
     except Exception as e:  # noqa: BLE001 - whatever went wrong, the caller gets a plain reason and the job's files go
-        log.error("checklist run failed (%s)", type(e).__name__)  # the type only: a message could carry document text
+        say(f"failed ({type(e).__name__})")                    # the type only: a message could carry document text
         return fail("This PDF could not be turned into a checklist.")
     finally:
+        logging.disable(logging.NOTSET)
         _scratch.wipe(work)
         if inside:
             _scratch.wipe(pdf)
