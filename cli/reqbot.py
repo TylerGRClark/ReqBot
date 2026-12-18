@@ -87,6 +87,84 @@ def _citation_extras(jsonl_path) -> dict:
     return _checklist.index_payload_extras(jsonl_path)
 
 
+def cmd_checklist_run(args: argparse.Namespace) -> int:
+    """Turn one PDF into an Excel checklist and keep nothing else (the public checklist service; docs/PUBLIC_CHECKLIST_PLAN.md).
+
+    Works only inside `--job-dir`: the pipeline runs with no indexing, the checklist is built from its output, `result.xlsx` is written, and the PDF and every working file are
+    deleted. On failure a plain `reason.txt` is written instead (never document text). Files with hidden text are refused: nobody is present to approve one."""
+    import os as _os
+    import sys as _sys
+    from core import artifact_resolver as _resolver
+    from core import scratch as _scratch
+    from pipeline import checklist_export as _checklist_export
+    from pipeline import docling_models as _models
+    from pipeline import run_pipeline as _run_pipeline
+    from pipeline import sealed_read as _sealed
+    from services import checklist_service as _checklists
+
+    job = Path(args.job_dir).resolve()
+    pdf = Path(args.pdf).resolve()
+    work = job / "work"
+    result, reason = job / "result.xlsx", job / "reason.txt"
+    inside = job in pdf.parents
+
+    def fail(text: str) -> int:
+        try:
+            reason.write_text(text + "\n", encoding="utf-8")
+        except OSError:
+            pass
+        return 1
+
+    def say(text: str) -> None:        # the only thing this command prints: fixed words, never a message that could carry document text
+        print(f"checklist-run: {text}", file=_sys.stderr)
+
+    # The pipeline logs titles and headings from the document at debug level, and a caller's log handlers are outside this folder, so nothing it logs may reach them.
+    _logging_was = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    # The settings this run changes are put back afterward, so running it inside a longer-lived process leaves that process as it was.
+    _saved = {k: _os.environ.get(k) for k in (_sealed.ENV_HIDDEN_POLICY, _sealed.ENV_HIDDEN_APPROVED, _sealed.ENV_SWITCH)}
+    try:
+        if not job.is_dir():
+            say("job folder not found")
+            return 2
+        _os.environ[_sealed.ENV_HIDDEN_POLICY] = "drop"        # no admin is present to approve a held file
+        _os.environ.pop(_sealed.ENV_HIDDEN_APPROVED, None)
+        _os.environ.setdefault(_sealed.ENV_SWITCH, "1")        # the hidden-text check lives in the sealed reader; an untrusted PDF is never read in this process
+        if not _sealed.enabled():
+            say("the sealed reader is switched off (REQBOT_SEALED_READ), so this PDF will not be read")
+            return fail("This service is not set up to read PDFs safely.")
+        _models.ensure()
+        index_path = _run_pipeline.run(
+            str(pdf), str(work / "run"), ollama_url=args.ollama_url, extraction_model=args.extraction_model or _cfg.extraction_model,
+            profile_name=args.profile,
+        )
+        doc_key = _resolver.doc_key_from_requirements_path(Path(index_path))
+        data = _checklist_export.to_xlsx(_checklists.generate(work, doc_key, args.profile))
+        if not data:
+            return fail("The Excel file could not be produced on this server.")
+        work.mkdir(parents=True, exist_ok=True)
+        part = work / "result.xlsx.part"                       # inside the folder that is always wiped, so a failed write leaves nothing behind
+        part.write_bytes(data)
+        _os.replace(part, result)
+        return 0
+    except _sealed.HiddenTextHeld as e:
+        say("refused: hidden text")
+        return fail(str(e))                                    # the summary names pages, kinds and counts, never document text
+    except Exception as e:  # noqa: BLE001 - whatever went wrong, the caller gets a plain reason and the job's files go
+        say(f"failed ({type(e).__name__})")                    # the type only: a message could carry document text
+        return fail("This PDF could not be turned into a checklist.")
+    finally:
+        logging.disable(_logging_was)                          # exactly what the caller had, not simply "on"
+        for k, v in _saved.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
+        _scratch.wipe(work)
+        if inside:
+            _scratch.wipe(pdf)
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     """Run the full extraction pipeline on a PDF."""
     from core import artifact_resolver as _resolver
@@ -2006,6 +2084,14 @@ def main() -> None:
     p_ingest.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
     p_ingest.add_argument("--qdrant-url", type=str, default=_cfg.qdrant_url, dest="qdrant_url")
 
+    # checklist-run (used by the public checklist service)
+    p_clrun = subparsers.add_parser("checklist-run", help="Make an Excel checklist from one PDF and keep nothing else (used by the public checklist service)")
+    p_clrun.add_argument("pdf", type=str, help="Path to the PDF")
+    p_clrun.add_argument("--job-dir", type=str, required=True, dest="job_dir", help="Private folder for this job; result.xlsx (or reason.txt) is written here")
+    p_clrun.add_argument("--profile", type=str, default="cybersecurity")
+    p_clrun.add_argument("--extraction-model", type=str, default=None, dest="extraction_model")
+    p_clrun.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
+
     # index
     p_index = subparsers.add_parser("index", help="Embed and index requirements into Qdrant")
     p_index.add_argument("jsonl", type=str, help="Path to requirements_normalized.jsonl")
@@ -2308,6 +2394,7 @@ def main() -> None:
 
     commands = {
         "ingest": cmd_ingest,
+        "checklist-run": cmd_checklist_run,
         "index": cmd_index,
         "index-context": cmd_index_context,
         "ask": cmd_ask,
