@@ -13,12 +13,15 @@ import sys
 import time
 from pathlib import Path
 
+# Ordered by how often each model has actually returned a review (counted over the PR comments of 2026-12-17/18): gemini-2.5-flash about 3 runs in 4, gemini-3.5-flash 3 in 35,
+# gemini-3.6-flash never. A failed call can take the full per-call timeout, so trying the models that never answer first used up the budget before the working one got a turn.
 MODEL_CHAIN = [
-    "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite",
+    "gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-3.6-flash",
 ]
 API_KEY_ENV_VARS = ["GEMINI_API_KEY", "GEMINI_API_KEY_2"]
 MAX_CALLS = 8
-PROVIDER_BUDGET_SECONDS = 240
+CALL_TIMEOUT_SECONDS = 75
+PROVIDER_BUDGET_SECONDS = 600
 MAX_DIFF_BYTES = 120_000
 MAX_CONTEXT_BYTES = 60_000
 MAX_OUTPUT_TOKENS = 16_384
@@ -218,14 +221,22 @@ def get_review(contents, changed_paths, generate=None, attempt_log=None, is_curr
             diagnostic = {"attempt": attempts, "model": model, "status": "provider_error"}
             attempt_log.append(diagnostic)
             try:
-                response = generate(model, key, contents, min(60, remaining))
+                response = generate(model, key, contents, min(CALL_TIMEOUT_SECONDS, remaining))
             except ImportError as err:
                 diagnostic["error_type"] = "ImportError"
                 raise ReviewUnavailable("Reviewer SDK unavailable.", attempts) from err
             except Exception as err:
                 # Provider messages can contain input data: log type/model, not keys or payloads.
                 diagnostic["error_type"] = type(err).__name__
-                print(f"Provider attempt {attempts}: {model}: {type(err).__name__}", file=sys.stderr)
+                # The HTTP code and Google's status word (503 UNAVAILABLE, 504 DEADLINE_EXCEEDED, 429 RESOURCE_EXHAUSTED ...) say why a call failed; both are short fixed
+                # vocabularies, unlike the message, which is never logged.
+                code, status = getattr(err, "code", None), getattr(err, "status", None)
+                if isinstance(code, int):
+                    diagnostic["error_code"] = code
+                if isinstance(status, str) and re.fullmatch(r"[A-Z_]{3,40}", status):
+                    diagnostic["error_status"] = status
+                detail = " ".join(str(v) for v in (diagnostic.get("error_code"), diagnostic.get("error_status")) if v)
+                print(f"Provider attempt {attempts}: {model}: {type(err).__name__}{' ' + detail if detail else ''}", file=sys.stderr)
                 continue
             diagnostic["status"] = "invalid"
             raw = response.get("text") if isinstance(response, dict) else None
@@ -310,6 +321,7 @@ def render_comment(evidence):
                 f"- {attempt['attempt']}: `{attempt['model']}` — {attempt['status']}"
                 f"; finish: {attempt.get('finish_reason', 'no response')}"
                 f"; output/thinking tokens: {attempt.get('output_tokens')}/{attempt.get('thinking_tokens')}"
+                + (f"; error: {attempt['error_type']} {attempt.get('error_code', '')} {attempt.get('error_status', '')}".rstrip() if attempt.get("error_type") else "")
             )
         if any("unvalidated_review" in attempt for attempt in evidence["provider_attempts"]):
             lines.append(
