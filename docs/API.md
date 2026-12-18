@@ -43,6 +43,9 @@ documents the envelopes returned by the routes and shared services.
 | POST | `/api/jobs/reindex` | Rebuild the search library from the saved documents, as a job (admin). Body `{"requirements_only": false}`. |
 | POST | `/api/jobs/{job_id}/cancel` | Cancel a queued job, or ask a running one to stop (admin). |
 | POST | `/api/jobs/{job_id}/retry` | Queue a failed, cancelled or interrupted job again, in the same run folder (admin). |
+| POST | `/api/v1/checklists` | Public checklist interface: a PDF as the raw body in, `202 {ticket, status_url}` out (service key; see below). |
+| GET | `/api/v1/checklists/{ticket}` | `{state, reason?, expires_at?}` (service key). |
+| GET | `/api/v1/checklists/{ticket}/result` | The Excel checklist, once, then everything is deleted (service key). |
 | POST | `/api/jobs/{job_id}/approve-hidden-text` | A job shown with `held_for_review: true` stopped because its PDF hides text. Queue it again with the admin's approval (admin). 409 if the job is not in that state. |
 
 Request/response bodies are JSON except file exports and the PDF upload (the raw
@@ -407,6 +410,22 @@ per PDF. No path is ever taken from a request: only an upload id this server
 made, or a file name that is a PDF directly in the inbox. The limits are
 environment variables: `REQBOT_MAX_UPLOAD_MB` (100), `REQBOT_MAX_PDF_PAGES`
 (1500). The server runs the queue (`reqbot serve`, or `reqbot jobs worker`).
+
+## Public checklist interface (service key)
+
+A calling server (a customer's web site, or our own gateway) sends a PDF and gets back an Excel checklist. **Nothing is kept**: the PDF, the working files and the record are deleted when
+the workbook is downloaded, or after `REQBOT_CHECKLIST_RESULT_SECONDS` (default 3600). Sign-in of end users belongs to the caller; ReqBot only checks the caller's **service key**
+(`reqbot service-key add NAME`), sent as `Authorization: Bearer <key>` from the server, never from a browser. Plan: [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
+
+1. `POST /api/v1/checklists` with the PDF as the raw request body (and optionally `X-Submitter: <the caller's own id for the person>`, kept only as a short digest to allow one waiting
+   checklist per person). Answer `202 {"ticket", "status_url"}`. The file's name is not kept; the ticket is long and random, and works only with the key that made it.
+2. `GET /api/v1/checklists/{ticket}` returns `{"state": "queued" | "running" | "ready" | "failed" | "expired"}`, with `reason` (a plain sentence, never internal text) when it failed or
+   expired and `expires_at` (Unix time) when ready.
+3. `GET /api/v1/checklists/{ticket}/result` returns the `.xlsx` once. A second request, another key's ticket, an unknown ticket and an expired one are all `404 {"code": "not_found"}`.
+
+Errors are `{"detail": {"code", "message"}}`: `key_required` / `bad_key` (401), `no_keys` (403: no key has been created), `not_pdf` (415), `too_large` (413), `too_many_pages` (422),
+`unreadable` (422), `wall_down` (503: the container wall is on but its runner is not), `queue_full` and `already_active` (429), `switched_off` (503). A PDF with text a reader cannot see is
+accepted and then refused by the job: its status is `failed` with that reason. Responses carry `Cache-Control: no-store`. Limits and the off switch: [Configuration](CONFIGURATION.md).
 
 ## Errors and access
 

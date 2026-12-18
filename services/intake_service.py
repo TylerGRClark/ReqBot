@@ -163,12 +163,20 @@ def check_pdf_file(path: Path) -> tuple[int, int]:
 class UploadWriter:
     """Writes one upload to disk as it arrives. `write()` each chunk, then `finish()`; on any error `abort()` removes what was written."""
 
-    def __init__(self, processed_dir: Path, filename: str, *, max_bytes: int | None = None):
-        self.name = clean_filename(filename)
+    def __init__(self, processed_dir: Path, filename: str, *, max_bytes: int | None = None, into: Path | None = None, max_page_count: int | None = None):
+        """With `into` (an existing private folder, for the public checklist service) the file is stored there as `upload.pdf`: the caller's file name is not kept and no record is
+        written. `max_page_count` replaces the page cap for this upload."""
+        self._into = into is not None
+        self.name = "upload.pdf" if self._into else clean_filename(filename)
         self.max_bytes = max_bytes or max_upload_bytes()
-        self.id = f"UP-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
-        self.dir = uploads_dir(processed_dir) / self.id
-        self.dir.mkdir(parents=True)
+        self.max_page_count = max_page_count
+        if self._into:
+            self.id = ""
+            self.dir = Path(into)
+        else:
+            self.id = f"UP-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+            self.dir = uploads_dir(processed_dir) / self.id
+            self.dir.mkdir(parents=True)
         self._part = self.dir / (self.name + ".part")
         self._file = open(self._part, "wb")
         self._hash = hashlib.sha256()
@@ -195,8 +203,11 @@ class UploadWriter:
         final = self.dir / self.name
         os.replace(self._part, final)
         pages = page_count(final)
-        if pages > max_pages():
-            raise IntakeError("too_many_pages", f"The PDF has {pages} pages; the limit is {max_pages()}.", 422)
+        cap = self.max_page_count or max_pages()
+        if pages > cap:
+            raise IntakeError("too_many_pages", f"The PDF has {pages} pages; the limit is {cap}.", 422)
+        if self._into:
+            return {"size": self.size, "pages": pages, "sha256": self._hash.hexdigest(), "path": str(final)}
         meta = {"upload_id": self.id, "filename": self.name, "stem": final.stem, "size": self.size, "pages": pages, "sha256": self._hash.hexdigest(),
                 "path": str(final), "uploaded_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         (self.dir / "upload.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
@@ -207,6 +218,13 @@ class UploadWriter:
             self._file.close()
         except OSError:
             pass
+        if self._into:  # the folder belongs to the caller, who removes it; take out only what this upload wrote
+            for leftover in (self._part, self.dir / self.name):
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+            return
         shutil.rmtree(self.dir, ignore_errors=True)
 
 

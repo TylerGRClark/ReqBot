@@ -3,7 +3,7 @@ import time
 
 from fastapi import HTTPException, Request
 
-from core import access
+from core import access, service_keys
 
 
 def _presented_code(request: Request) -> str | None:
@@ -29,3 +29,17 @@ def require_admin(request: Request) -> None:
         detail="An admin access code is required." if result == "missing" else "The admin access code is not correct.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def require_service_key(request: Request) -> str:
+    """The public checklist interface: the name of the calling server's service key. No key configured at all -> 403; a missing or wrong key -> 401 (after a short delay on a wrong one)."""
+    presented = _presented_code(request)
+    name = service_keys.verify(presented)
+    if name:
+        return name
+    if not service_keys.listing():
+        raise HTTPException(status_code=403, detail={"code": "no_keys", "message": "No service keys are configured on this server. Run `reqbot service-key add NAME` on the server."})
+    if presented:
+        time.sleep(access.FAILED_ATTEMPT_DELAY_SECONDS)
+    raise HTTPException(status_code=401, detail={"code": "bad_key" if presented else "key_required", "message": "A valid service key is required."},
+                        headers={"WWW-Authenticate": "Bearer"})
