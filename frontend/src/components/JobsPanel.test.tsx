@@ -5,12 +5,13 @@ import * as admin from '../api/admin'
 
 vi.mock('../api/admin', async importOriginal => {
   const actual = await importOriginal<typeof import('../api/admin')>()
-  return { ...actual, cancelJob: vi.fn(), retryJob: vi.fn(), getJob: vi.fn() }
+  return { ...actual, cancelJob: vi.fn(), retryJob: vi.fn(), approveHiddenText: vi.fn(), getJob: vi.fn() }
 })
 
 const cancelJob = vi.mocked(admin.cancelJob)
 const retryJob = vi.mocked(admin.retryJob)
 const getJob = vi.mocked(admin.getJob)
+const approveHiddenText = vi.mocked(admin.approveHiddenText)
 
 function job(over: Partial<admin.JobSummary>): admin.JobSummary {
   return { id: 'JOB-20261012-010101-aaaaaa', kind: 'ingest', title: 'Ingest afi99-1.pdf', state: 'queued', progress: null, ...over }
@@ -57,6 +58,26 @@ describe('JobsPanel', () => {
     expect(screen.getAllByText('Retry')).toHaveLength(1)
     fireEvent.click(screen.getByText('Retry'))
     await waitFor(() => expect(retryJob).toHaveBeenCalledWith('JOB-f'))
+  })
+
+  it('shows a job held for hidden text with Approve instead of Retry, and approving asks the server', async () => {
+    approveHiddenText.mockResolvedValue(job({}))
+    const held = job({ id: 'JOB-h', state: 'failed', held_for_review: true, exit_code: 20, error: 'The command exited with code 20.' })
+    const onChanged = vi.fn()
+    render(<JobsPanel data={{ jobs: [held], running: null, queued: 0 }} onChanged={onChanged} />)
+    expect(screen.getByText('Held for review')).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent(/cannot see/)
+    expect(screen.queryByText('Retry')).not.toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Approve and continue'))
+    await waitFor(() => expect(approveHiddenText).toHaveBeenCalledWith('JOB-h'))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('does not offer Approve on an ordinary failure', () => {
+    render(<JobsPanel data={{ jobs: [job({ id: 'JOB-x', state: 'failed', held_for_review: false })], running: null, queued: 0 }} onChanged={() => {}} />)
+    expect(screen.queryByText('Approve and continue')).not.toBeInTheDocument()
+    expect(screen.getByText('Failed')).toBeInTheDocument()
   })
 
   it('opens the end of the log when a job is clicked', async () => {
