@@ -419,8 +419,14 @@ the workbook is downloaded, or after `REQBOT_CHECKLIST_RESULT_SECONDS` (default 
 
 1. `POST /api/v1/checklists` with the PDF as the raw request body (and optionally `X-Submitter: <the caller's own id for the person>`, kept only as a short digest to allow one waiting
    checklist per person). Answer `202 {"ticket", "status_url"}`. The file's name is not kept; the ticket is long and random, and works only with the key that made it.
-2. `GET /api/v1/checklists/{ticket}` returns `{"state": "queued" | "running" | "ready" | "failed" | "expired"}`, with `reason` (a plain sentence, never internal text) when it failed or
-   expired and `expires_at` (Unix time) when ready.
+2. `GET /api/v1/checklists/{ticket}` returns the state and how it is going; poll every few seconds:
+   - `{"state": "queued", "position": 2, "estimate_seconds": 48}`: `position` counts everything waiting or running ahead (1 = next). `estimate_seconds` is a rough total wait and is left out when a job of
+     another kind (an admin's ingest, whose length is unknown) is ahead.
+   - `{"state": "running", "step": "Finding the requirements", "percent": 50, "estimate_seconds_left": 12}`: `step` is plain words for display ("Reading the document", "Splitting it into sections",
+     "Finding the requirements", "Checking the results", "Finishing up", "Building the checklist").
+   - `{"state": "ready", "expires_at": 1797640116}` (Unix time): download it.
+   - `{"state": "failed" | "expired", "reason": "..."}`: a plain sentence, never internal text, for example that the PDF has text a reader cannot see.
+   The estimates are rough: a fixed start-up plus a time per page, measured on a fast host (see `REQBOT_CHECKLIST_SECONDS_FIXED` and `_PER_PAGE` in [Configuration](CONFIGURATION.md)).
 3. `GET /api/v1/checklists/{ticket}/result` returns the `.xlsx` once. A second request, another key's ticket, an unknown ticket and an expired one are all `404 {"code": "not_found"}`.
 
 **Callbacks (optional).** Instead of polling, a caller may send `X-Callback-Url: https://host/path` and `X-Callback-Ref: <its own reference, up to 100 characters>` with the PDF. The host must be

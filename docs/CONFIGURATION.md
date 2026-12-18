@@ -69,7 +69,8 @@ known-good set; it also arrives through Docling's standard install).
 nothing there is ever written to the library or the search index. `REQBOT_CHECKLIST_RESULT_SECONDS` (default 3600) is how long a finished result, or a failure reason, is kept if nobody downloads
 it; after that a sweep (at start and every five minutes while the job runner is up) deletes the folder and the job's record. `REQBOT_SERVICE_KEYS` (optional) supplies service keys for the public checklist interface as `name=key,name2=key2`; otherwise they are kept, hashed, in `~/.config/reqbot/service_keys.json`
 (see [`reqbot service-key`](CLI.md#service-key)). `REQBOT_CHECKLIST_MAX_PAGES` (default 100) caps the pages of a public checklist upload (`REQBOT_MAX_UPLOAD_MB` caps its size, as for admin uploads), and
-`REQBOT_PUBLIC_CHECKLISTS=off` switches the whole [public checklist interface](API.md#public-checklist-interface-service-key) off (it answers 503). `REQBOT_CHECKLIST_MAX_WAITING` (default 5) is how many
+`REQBOT_PUBLIC_CHECKLISTS=off` switches the whole [public checklist interface](API.md#public-checklist-interface-service-key) off (it answers 503). `REQBOT_CHECKLIST_SECONDS_FIXED` (default 14) and `REQBOT_CHECKLIST_SECONDS_PER_PAGE` (default 3.5) drive the time estimates a waiting caller is shown (measured on a 16-core host with an 8-billion-parameter
+model: 3 pages took 24 s and 22 pages 89 s); raise them for a slower machine or a bigger model. `REQBOT_CHECKLIST_MAX_WAITING` (default 5) is how many
 public checklist jobs may wait; one more is refused. A submitter with a checklist already waiting or running is refused a second. See the [public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
 
 `REQBOT_HIDDEN_TEXT` decides what happens to a PDF that hides text from a reader (white on white, tiny, off the page, invisible): `hold` (the default) stops the

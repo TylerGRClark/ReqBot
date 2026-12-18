@@ -36,7 +36,7 @@ States: `queued`, `running`, `ready`, `failed`, `expired`. A `failed` job keeps 
 | Call | Purpose |
 |---|---|
 | `POST /api/v1/checklists` (PDF as the request body, `filename` query, optional `callback_url`) | Returns `202` with `{ticket, status_url}`; `413` too large, `422` not a PDF / too many pages / unreadable, `429` queue full or this submitter already has a job, `503` wall down. |
-| `GET /api/v1/checklists/{ticket}` | `{state, step, percent, reason?, expires_at}`. |
+| `GET /api/v1/checklists/{ticket}` | `{state, ...}`: queued (position, estimate), running (step, percent, time left), ready (expires_at), failed or expired (reason). |
 | `GET /api/v1/checklists/{ticket}/result` | The `.xlsx`, once; then the job is deleted. |
 | Callback | When a job reaches `ready` or `failed`, ReqBot sends one signed `POST` to `callback_url` (only if the key is configured to allow callbacks, and only to hosts on that key's allow-list) with the ticket and state, never content. |
 

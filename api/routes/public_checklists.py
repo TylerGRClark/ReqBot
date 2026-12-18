@@ -85,8 +85,9 @@ async def submit(request: Request, key: str = Depends(require_service_key)) -> R
     try:
         async for chunk in request.stream():
             writer.write(chunk)
-        await run_in_threadpool(writer.finish)
-        job = await run_in_threadpool(lambda: job_service.enqueue_checklist(folder, submitter=submitter, requested_by=f"key:{key}", ticket=ticket, key_name=key, callback_url=callback_url, callback_ref=callback_ref))
+        meta = await run_in_threadpool(writer.finish)
+        job = await run_in_threadpool(lambda: job_service.enqueue_checklist(folder, submitter=submitter, requested_by=f"key:{key}", ticket=ticket, key_name=key, callback_url=callback_url,
+                                                                            callback_ref=callback_ref, pages=meta["pages"]))
     except IntakeError as e:
         writer.abort()
         scratch.wipe(folder)
@@ -116,10 +117,10 @@ def _own(ticket: str, key: str) -> dict:
 
 @router.get("/{ticket}")
 def status(ticket: str, key: str = Depends(require_service_key)) -> Response:
-    """{state, reason?, expires_at?}: queued, running, ready, failed or expired."""
+    """{state, ...}: queued (position, estimate_seconds), running (step, percent, estimate_seconds_left), ready (expires_at), failed or expired (reason)."""
     _on()
     import json
-    return Response(media_type="application/json", headers=NO_STORE, content=json.dumps(job_service.checklist_status(_own(ticket, key))))
+    return Response(media_type="application/json", headers=NO_STORE, content=json.dumps(job_service.checklist_status(_own(ticket, key), store=job_service.default_store())))
 
 
 @router.get("/{ticket}/result")

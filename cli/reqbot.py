@@ -100,8 +100,11 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
     from pipeline import docling_models as _models
     from pipeline import run_pipeline as _run_pipeline
     from pipeline import sealed_read as _sealed
+    from pipeline import progress as _progress
     from services import checklist_service as _checklists
 
+    if getattr(args, "progress_json", False):
+        _progress.enable()          # lines like {"step": "finding", "done": 3, "total": 12}: step names and counts only, never document text
     job = Path(args.job_dir).resolve()
     pdf = Path(args.pdf).resolve()
     work = job / "work"
@@ -139,6 +142,7 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
             profile_name=args.profile,
         )
         doc_key = _resolver.doc_key_from_requirements_path(Path(index_path))
+        _progress.emit("building")
         data = _checklist_export.to_xlsx(_checklists.generate(work, doc_key, args.profile))
         if not data:
             return fail("The Excel file could not be produced on this server.")
@@ -154,6 +158,8 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         say(f"failed ({type(e).__name__})")                    # the type only: a message could carry document text
         return fail("This PDF could not be turned into a checklist.")
     finally:
+        if getattr(args, "progress_json", False):
+            _progress.disable()
         logging.disable(_logging_was)                          # exactly what the caller had, not simply "on"
         for k, v in _saved.items():
             if v is None:
@@ -2131,6 +2137,7 @@ def main() -> None:
     p_clrun.add_argument("--profile", type=str, default="cybersecurity")
     p_clrun.add_argument("--extraction-model", type=str, default=None, dest="extraction_model")
     p_clrun.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
+    p_clrun.add_argument("--progress-json", action="store_true", dest="progress_json", help=argparse.SUPPRESS)
 
     # index
     p_index = subparsers.add_parser("index", help="Embed and index requirements into Qdrant")
