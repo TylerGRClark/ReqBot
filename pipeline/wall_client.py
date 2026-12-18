@@ -9,6 +9,7 @@ Fail closed: if the wall is switched on and the runner is not running, the read 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -33,6 +34,8 @@ HEARTBEAT_NAME = "runner.heartbeat"
 HEARTBEAT_MAX_AGE_SECONDS = 60
 POLL_SECONDS = 0.5
 RESULT_GRACE_SECONDS = 90                 # the runner's own timeout plus time to publish
+ENV_QUEUE_SECONDS = "REQBOT_SEALED_WALL_QUEUE_SECONDS"
+DEFAULT_QUEUE_SECONDS = 6 * 3600          # how long a job may wait its turn behind other reads before the app gives up on it
 MAX_RESULT_BYTES = 8192
 _ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -44,6 +47,14 @@ def wall_dir() -> Optional[Path]:
 
 def enabled() -> bool:
     return wall_dir() is not None
+
+
+def _queue_seconds() -> float:
+    try:
+        value = int(os.environ.get(ENV_QUEUE_SECONDS, ""))
+        return float(value) if value > 0 else float(DEFAULT_QUEUE_SECONDS)
+    except ValueError:
+        return float(DEFAULT_QUEUE_SECONDS)
 
 
 def runner_alive(spool: Path, now: Optional[float] = None) -> bool:
@@ -97,7 +108,7 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
 
     try:
         shutil.copyfile(pdf, staging / INPUT_NAME)
-        (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "mode": mode, "max_pages": max_pages, "timeout_seconds": int(timeout)}), encoding="utf-8")
+        (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "mode": mode, "max_pages": max_pages, "timeout_seconds": max(1, math.ceil(timeout))}), encoding="utf-8")
         os.chmod(staging, 0o775)                               # the runner may run as another user in the same group (see docs/UNTRUSTED_UPLOADS.md)
         for name in (INPUT_NAME, REQUEST_NAME):
             os.chmod(staging / name, 0o664)
@@ -108,14 +119,24 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
         shutil.rmtree(staging, ignore_errors=True)
         alive.unlink(missing_ok=True)
         raise
-    deadline = time.monotonic() + timeout + RESULT_GRACE_SECONDS
+    queued_until = time.monotonic() + _queue_seconds()
+    run_deadline: Optional[float] = None
     try:
         while True:
             res = _result(spool, job_id)
             if res is not None:
                 break
-            if time.monotonic() > deadline:
-                raise subprocess.TimeoutExpired("wall", timeout)
+            now = time.monotonic()
+            if (spool / "incoming" / job_id).exists():
+                # Still waiting its turn behind other jobs (reads run one at a time and can take an hour). Waiting is not running: the execution timeout starts only
+                # when the runner takes the job, so a queued upload is never refused for time it spent waiting.
+                if now > queued_until:
+                    raise subprocess.TimeoutExpired("wall (queued)", _queue_seconds())
+            else:
+                if run_deadline is None:
+                    run_deadline = now + timeout + RESULT_GRACE_SECONDS
+                if now > run_deadline:
+                    raise subprocess.TimeoutExpired("wall", timeout)
             time.sleep(POLL_SECONDS)
         yield res, spool / "done" / job_id / "out"
     finally:

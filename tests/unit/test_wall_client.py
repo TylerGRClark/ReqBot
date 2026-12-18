@@ -126,12 +126,47 @@ def test_a_wall_with_no_running_runner_fails_closed_without_creating_a_job(spool
         wall_client.run(pdf, tmp_path / "document.json", None, 30)
 
 
-def test_a_wall_that_never_answers_times_out_and_removes_the_unclaimed_pdf(spool, pdf, tmp_path, monkeypatch):
-    monkeypatch.setattr(wall_client, "RESULT_GRACE_SECONDS", 0)
+def test_a_job_nobody_picks_up_gives_up_after_the_queue_limit_and_removes_the_unclaimed_pdf(spool, pdf, tmp_path, monkeypatch):
+    monkeypatch.setenv(wall_client.ENV_QUEUE_SECONDS, "1")
     monkeypatch.setattr(wall_client, "POLL_SECONDS", 0.05)
     with pytest.raises(subprocess.TimeoutExpired):
         wall_client.run(pdf, tmp_path / "document.json", None, 0.2)
     assert list((spool / "incoming").iterdir()) == []
+
+
+def test_time_spent_waiting_in_the_queue_does_not_count_against_the_execution_timeout(spool, pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(wall_client, "RESULT_GRACE_SECONDS", 0)
+    monkeypatch.setattr(wall_client, "POLL_SECONDS", 0.05)
+    out = tmp_path / "document.json"
+    started = threading.Event()
+
+    def late_runner():
+        time.sleep(1.0)                      # three times the 0.3 s execution timeout, spent waiting for a turn
+        started.set()
+        stop = start_runner(spool, tmp_path, ok_executor)
+        time.sleep(3)
+        stop.set()
+
+    threading.Thread(target=late_runner, daemon=True).start()
+    assert wall_client.run(pdf, out, None, 0.3).returncode == 0 and started.is_set()
+
+
+def test_a_job_that_is_running_but_never_finishes_times_out_on_the_execution_clock(spool, pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(wall_client, "RESULT_GRACE_SECONDS", 0)
+    monkeypatch.setattr(wall_client, "POLL_SECONDS", 0.05)
+    release = threading.Event()
+
+    def stuck(*a, **k):
+        release.wait(10)
+        return 1, "x"
+
+    stop = start_runner(spool, tmp_path, stuck)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            wall_client.run(pdf, tmp_path / "document.json", None, 0.4)
+    finally:
+        release.set()
+        stop.set()
 
 
 def test_a_malformed_result_is_not_trusted(spool):

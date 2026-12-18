@@ -43,6 +43,8 @@ The wall adds one small always-on process, the runner (a few megabytes while idl
 What happens at the edges:
 - The upload page-count check also runs inside the wall (about a second per file), so with the wall on no PDF is ever opened by the app or by a child of the app.
 - If an admin cancels an ingest, or the app dies, the runner notices within about 20 seconds (the app refreshes a mark in `alive/` every 2 s while it waits) and kills that container, so a cancelled read does not keep the machine busy. Verified with a real 23-page PDF: the container was gone 20 s after the app was killed, long before the read would have finished.
+- Page counts have their own lane in the runner, so an upload's quick check never waits behind a conversion that can run for an hour. Reads run one at a time; a read waiting its turn is not timed out for the time it spends waiting (up to `REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours).
+- On startup the runner stops any wall containers left over from a previous run that crashed.
 - If the runner is down when a PDF arrives, the upload is refused with a plain "wall is not running" message (HTTP 503); nothing is read outside the wall.
 
 To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner. The runner image must contain the same ReqBot code as the app (rebuild both together).

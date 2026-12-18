@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -426,3 +427,57 @@ def test_the_runner_sets_its_own_folder_modes_whatever_the_shell_umask(tmp_path)
         os.umask(old)
     mode = lambda sub: oct((c.spool / sub).stat().st_mode & 0o7777)   # noqa: E731
     assert mode("incoming") == "0o2775" and mode("done") == "0o2775" and mode(wr.ALIVE_DIR) == "0o2775" and mode("work") == "0o700"
+
+
+def test_a_page_count_is_not_stuck_behind_a_long_conversion(cfg):
+    """serve() has two lanes: while a conversion is running, a pages job is still handled."""
+    release = threading.Event()
+    pages_done = threading.Event()
+
+    def executor(cmd, timeout, kill, f, cap, abort=None):
+        if "--pages-only" in cmd:
+            f.write_bytes(frame({"pages.json": b'{"pages": 3}'}))
+            pages_done.set()
+            return 0, ""
+        release.wait(20)                                         # the long conversion
+        f.write_bytes(frame({"document.json": b"{}"}))
+        return 0, ""
+
+    submit(cfg, "a" * 32)                                        # a read
+    t = threading.Thread(target=wr.serve, args=(cfg, 0.05, False, executor), daemon=True)
+    t.start()
+    try:
+        deadline = time.time() + 10
+        while not any((cfg.spool / "run").glob("a" * 32)) and time.time() < deadline:
+            time.sleep(0.05)                                     # the read is now running
+        submit(cfg, "b" * 32, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+        assert pages_done.wait(10), "the page count waited behind the conversion"
+        assert not (cfg.spool / "done" / ("a" * 32)).exists()    # the conversion is still going
+    finally:
+        release.set()
+
+
+def test_the_lanes_pick_up_only_their_own_jobs(cfg):
+    submit(cfg, "a" * 32)
+    submit(cfg, "b" * 32, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+    assert wr.pending_jobs(cfg, "read") == ["a" * 32] and wr.pending_jobs(cfg, "pages") == ["b" * 32]
+    assert sorted(wr.pending_jobs(cfg)) == ["a" * 32, "b" * 32]
+
+
+def test_leftover_wall_containers_from_a_dead_runner_are_stopped_at_startup(cfg):
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        return type("R", (), {"stdout": "abc123def456\nnot-an-id; rm -rf /\n0123456789ab\n"})()
+
+    assert wr.kill_orphans(cfg, fake) == 2
+    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and "name=^reqbot-wall-" in calls[0]
+    assert [c[-1] for c in calls[1:]] == ["abc123def456", "0123456789ab"]       # only well-formed container ids reach the kill command
+
+
+def test_a_missing_docker_does_not_stop_the_runner_from_starting(cfg):
+    def broken(cmd, **kw):
+        raise FileNotFoundError("docker")
+
+    assert wr.kill_orphans(cfg, broken) == 0

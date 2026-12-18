@@ -410,11 +410,19 @@ def collect_garbage(cfg: Config, now: Optional[float] = None) -> int:
     return removed
 
 
-def pending_jobs(cfg: Config) -> list[str]:
+def peek_mode(cfg: Config, job_id: str) -> str:
+    """The mode a waiting job asks for ('read' or 'pages'), looked at without claiming it. A job whose request is unreadable counts as 'read'; the read lane
+    will reject it with a result like any other bad job."""
+    request = read_request(cfg.spool / "incoming" / job_id)
+    return request["mode"] if request else "read"
+
+
+def pending_jobs(cfg: Config, mode: Optional[str] = None) -> list[str]:
     base = cfg.spool / "incoming"
     if not base.is_dir():
         return []
-    return sorted(p.name for p in base.iterdir() if ID_PATTERN.match(p.name) and p.is_dir() and not p.is_symlink())
+    ids = sorted(p.name for p in base.iterdir() if ID_PATTERN.match(p.name) and p.is_dir() and not p.is_symlink())
+    return ids if mode is None else [j for j in ids if peek_mode(cfg, j) == mode]
 
 
 def _beat(cfg: Config, stop: threading.Event) -> None:
@@ -428,6 +436,19 @@ def _beat(cfg: Config, stop: threading.Event) -> None:
         stop.wait(HEARTBEAT_SECONDS)
 
 
+def kill_orphans(cfg: Config, runner: Callable = subprocess.run) -> int:
+    """Stop wall containers left over from a previous runner that crashed or was stopped mid-read (a container has no clock of its own). One runner per host is assumed.
+    Returns how many were stopped."""
+    try:
+        listed = runner([cfg.docker, "ps", "-q", "--filter", "name=^reqbot-wall-"], capture_output=True, text=True, timeout=30)
+        ids = [i for i in listed.stdout.split() if re.fullmatch(r"[0-9a-f]{6,64}", i)]
+        for i in ids:
+            runner([cfg.docker, "kill", i], capture_output=True, timeout=30)
+        return len(ids)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
 def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Callable = default_executor) -> None:
     for sub in ("incoming", "work", "done", ALIVE_DIR):
         (cfg.spool / sub).mkdir(parents=True, exist_ok=True)
@@ -435,25 +456,34 @@ def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Call
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
     for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
         os.chmod(cfg.spool / sub, mode)
+    if not once:
+        stopped = kill_orphans(cfg)
+        if stopped:
+            print(f"stopped {stopped} wall container(s) left over from a previous run", flush=True)
     stop = threading.Event()
     threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     try:
-        _loop(cfg, interval, once, executor)
+        if once:
+            _loop(cfg, interval, True, executor, None, stop)
+        else:
+            # Two lanes. A page count (the upload check, about a second) must never wait behind a conversion that can run for an hour, so it has its own worker.
+            threading.Thread(target=_loop, args=(cfg, interval, False, executor, "pages", stop), daemon=True).start()
+            _loop(cfg, interval, False, executor, "read", stop)
     finally:
         stop.set()
 
 
-def _loop(cfg: Config, interval: float, once: bool, executor: Callable) -> None:
+def _loop(cfg: Config, interval: float, once: bool, executor: Callable, mode: Optional[str], stop: threading.Event) -> None:
     last_gc = 0.0
-    while True:
-        for job_id in pending_jobs(cfg):
+    while not stop.is_set():
+        for job_id in pending_jobs(cfg, mode):
             run_job(cfg, job_id, executor)
-        if time.time() - last_gc > 600:
+        if mode in (None, "read") and time.time() - last_gc > 600:
             collect_garbage(cfg)
             last_gc = time.time()
         if once:
             return
-        time.sleep(interval)
+        stop.wait(interval)
 
 
 def main(argv: list[str]) -> int:
