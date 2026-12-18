@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cancelJob, getJob, retryJob } from '../api/admin'
+import { approveHiddenText, cancelJob, getJob, retryJob } from '../api/admin'
 import type { JobsResponse, JobSummary } from '../api/admin'
 import { STATE_LABEL, canCancel, canRetry, shortTime, stepLabel, stepPercent } from '../utils/jobText'
 
@@ -35,6 +35,7 @@ function JobRow({ job, onChanged }: { job: JobSummary; onChanged: () => void }) 
   const [log, setLog] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const held = job.held_for_review === true && job.state === 'failed'
 
   async function toggle() {
     const next = !open
@@ -64,7 +65,9 @@ function JobRow({ job, onChanged }: { job: JobSummary; onChanged: () => void }) 
   return (
     <li className="bg-white border border-gray-200 rounded-lg p-3">
       <div className="flex items-center gap-2">
-        <span className={`text-xs px-2 py-0.5 rounded shrink-0 ${BADGE[job.state] ?? BADGE.queued}`}>{STATE_LABEL[job.state]}</span>
+        <span className={`text-xs px-2 py-0.5 rounded shrink-0 ${held ? 'bg-amber-100 text-amber-800' : (BADGE[job.state] ?? BADGE.queued)}`}>
+          {held ? 'Held for review' : STATE_LABEL[job.state]}
+        </span>
         <span className="text-xs text-gray-500 min-w-0 truncate">{shortTime(job.finished_at ?? job.started_at ?? job.created_at)}</span>
         <span className="ml-auto flex items-center gap-2 shrink-0">
           {canCancel(job.state) && (
@@ -72,7 +75,12 @@ function JobRow({ job, onChanged }: { job: JobSummary; onChanged: () => void }) 
               Cancel
             </button>
           )}
-          {canRetry(job.state) && (
+          {held && (
+            <button disabled={busy} onClick={() => act(approveHiddenText)} className="text-xs text-amber-900 border border-amber-400 rounded px-2 py-1 hover:bg-amber-50 disabled:opacity-50">
+              Approve and continue
+            </button>
+          )}
+          {canRetry(job.state) && !held && (
             <button disabled={busy} onClick={() => act(retryJob)} className="text-xs text-blue-700 border border-blue-300 rounded px-2 py-1 hover:bg-blue-50 disabled:opacity-50">
               Retry
             </button>
@@ -83,7 +91,13 @@ function JobRow({ job, onChanged }: { job: JobSummary; onChanged: () => void }) 
         {job.title}
       </button>
       {job.state === 'running' && job.cancel_requested && <p className="text-xs text-gray-500 mt-1">Stopping…</p>}
-      {job.error && (job.state === 'failed' || job.state === 'interrupted') && <p className="text-xs text-red-700 mt-2">{job.error}</p>}
+      {held && (
+        <p role="note" className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2 mt-2">
+          This PDF contains text a reader cannot see, which can be used to manipulate the AI. Nothing has been added to the library. Click the job to read where it is,
+          then approve to go ahead. If you do not approve, the file stays rejected.
+        </p>
+      )}
+      {job.error && !held && (job.state === 'failed' || job.state === 'interrupted') && <p className="text-xs text-red-700 mt-2">{job.error}</p>}
       {problem && <p className="text-xs text-red-700 mt-2">{problem}</p>}
       {open && (
         <pre className="mt-2 max-h-56 overflow-auto bg-gray-50 border border-gray-200 rounded p-2 text-[11px] leading-snug whitespace-pre-wrap">

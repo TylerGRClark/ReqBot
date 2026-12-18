@@ -99,6 +99,8 @@ export const jobSummarySchema = z.object({
   requested_by: z.string().nullish(),
   retry_of: z.string().nullish(),
   cancel_requested: z.boolean().nullish(),
+  /** The job stopped because its PDF hides text from a reader; an admin decides (approve, or leave it rejected). */
+  held_for_review: z.boolean().nullish(),
   /** What a screen matches a job to its document by (`doc_key` for draft questions, `requirements_only` for a rebuild). */
   params: z.record(z.string(), z.unknown()).nullish(),
 })
@@ -254,6 +256,10 @@ export async function getJob(id: string): Promise<JobDetail> {
 
 export async function cancelJob(id: string): Promise<JobSummary> {
   return (await request(jobSummarySchema, 'cancel', `/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })).data
+}
+
+export async function approveHiddenText(id: string): Promise<JobSummary> {
+  return (await request(jobSummarySchema, 'approve', `/jobs/${encodeURIComponent(id)}/approve-hidden-text`, { method: 'POST' })).data
 }
 
 export async function retryJob(id: string): Promise<JobSummary> {
