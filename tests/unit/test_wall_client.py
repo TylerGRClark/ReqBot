@@ -281,3 +281,33 @@ def test_a_runner_stops_a_read_whose_client_died(spool, pdf, tmp_path, monkeypat
     finally:
         stop.set()
     assert outcome["aborted"] is True
+
+
+def test_a_runner_that_dies_while_a_file_waits_fails_the_wait_instead_of_holding_it_for_hours(spool, pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(wall_client, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(wall_client, "HEARTBEAT_MAX_AGE_SECONDS", 0.5)
+    beat = spool / wall_client.HEARTBEAT_NAME
+    beat.touch()
+
+    def die_soon():
+        time.sleep(0.3)
+        old = time.time() - 3600
+        os.utime(beat, (old, old))          # the runner's heartbeat goes stale: it has stopped
+
+    threading.Thread(target=die_soon, daemon=True).start()
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="runner stopped while this file was waiting"):
+        wall_client.count_pages(pdf, 30)
+    assert time.monotonic() - started < 5 and list((spool / "incoming").iterdir()) == []
+
+
+def test_the_intake_reports_that_as_a_service_problem(spool, pdf, monkeypatch):
+    from services import intake_service
+
+    monkeypatch.setattr(wall_client, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(wall_client, "HEARTBEAT_MAX_AGE_SECONDS", 0.5)
+    beat = spool / wall_client.HEARTBEAT_NAME
+    threading.Thread(target=lambda: (time.sleep(0.3), os.utime(beat, (time.time() - 3600,) * 2)), daemon=True).start()
+    with pytest.raises(intake_service.IntakeError) as e:
+        intake_service.page_count(pdf)
+    assert e.value.code == "wall_down" and e.value.status == 503

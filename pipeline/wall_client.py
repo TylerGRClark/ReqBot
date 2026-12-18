@@ -127,6 +127,10 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
             if res is not None:
                 break
             now = time.monotonic()
+            if not runner_alive(spool):
+                # The runner stopped after taking our job, or before it could. Waiting longer would hold an upload for hours (or until the queue limit) for a
+                # service that is down, and report a valid PDF as unreadable. Fail the way a missing runner fails at the start.
+                raise RuntimeError(f"The container wall's runner stopped while this file was waiting (no recent heartbeat in {spool}). Start the wall runner and try again.")
             if (spool / "incoming" / job_id).exists():
                 # Still waiting its turn behind other jobs (reads run one at a time and can take an hour). Waiting is not running: the execution timeout starts only
                 # when the runner takes the job, so a queued upload is never refused for time it spent waiting.
