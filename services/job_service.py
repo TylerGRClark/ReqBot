@@ -765,7 +765,7 @@ def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg
     job_dir = Path(job_dir).resolve()
     if job_dir.parent != root or not job_dir.name.startswith("job-") or not (job_dir / "upload.pdf").is_file():
         raise ValueError("not a checklist job folder")
-    digest = _digest(submitter)[:16] if submitter else ""
+    digest = _digest(f"{key_name}\0{submitter}")[:16] if submitter else ""   # per calling key: two integrators may both have a user "123"
     argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url]
     if cfg.extraction_model:
         argv += ["--extraction-model", str(cfg.extraction_model)]

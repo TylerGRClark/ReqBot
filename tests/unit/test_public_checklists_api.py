@@ -136,6 +136,14 @@ def test_one_waiting_checklist_per_submitter_and_a_cap_on_the_queue(env, monkeyp
     assert r.status_code == 429 and r.json()["detail"]["code"] == "queue_full" and len(env.folders()) == 2     # the refused upload was deleted
 
 
+def test_the_one_waiting_rule_is_per_key_so_two_sites_with_the_same_user_id_do_not_block_each_other(env):
+    assert env.submit(headers={"X-Submitter": "123"}).status_code == 202
+    other = env.c.post("/api/v1/checklists", content=tiny_pdf(), headers={**env.other, "X-Submitter": "123"})
+    assert other.status_code == 202                                   # same id, different site: a different person
+    again = env.c.post("/api/v1/checklists", content=tiny_pdf(), headers={**env.other, "X-Submitter": "123"})
+    assert again.status_code == 429 and again.json()["detail"]["code"] == "already_active"
+
+
 def test_a_ticket_works_only_with_its_own_key_and_a_job_id_is_not_a_ticket(env):
     ticket = env.submit().json()["ticket"]
     job_id = env.store.list_jobs()[0]["id"]
