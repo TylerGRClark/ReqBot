@@ -29,6 +29,9 @@ ENV_SWITCH = "REQBOT_SEALED_READ"
 ENV_TIMEOUT = "REQBOT_SEALED_READ_TIMEOUT_SECONDS"
 ENV_MAX_JSON_MB = "REQBOT_SEALED_READ_MAX_JSON_MB"
 ENV_MEMORY_MB = "REQBOT_SEALED_READ_MEMORY_MB"
+ENV_HIDDEN_POLICY = "REQBOT_HIDDEN_TEXT"            # hold (default) | report | drop
+ENV_HIDDEN_APPROVED = "REQBOT_HIDDEN_TEXT_APPROVED"  # set by the job when an admin has looked at the warning and chosen to go ahead
+HELD_EXIT_CODE = 20                                  # the ingest command's exit code for "stopped for a person to decide"
 HIDDEN_TEXT_FILE = "hidden_text.json"
 MAX_HIDDEN_TEXT_JSON_BYTES = 2 * 1024 * 1024
 MAX_HIDDEN_TEXT_FINDINGS = 5000
@@ -43,6 +46,19 @@ def enabled() -> bool:
     """The sealed reader is on if the switch says so, or if the container wall is configured (the wall is a stronger form of it)."""
     from pipeline import wall_client
     return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on") or wall_client.enabled()
+
+
+class HiddenTextHeld(RuntimeError):
+    """A PDF with text a reader cannot see: stopped before anything is indexed. `held` is True when an admin may approve it, False when policy says drop."""
+
+    def __init__(self, message: str, held: bool):
+        super().__init__(message)
+        self.held = held
+
+
+def hidden_text_policy() -> str:
+    value = os.environ.get(ENV_HIDDEN_POLICY, "").strip().lower()
+    return value if value in ("hold", "report", "drop") else "hold"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -122,8 +138,14 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
             raise RuntimeError(f"Docling conversion failed: the sealed reader's document did not validate ({type(e).__name__})") from e
         report = load_hidden_text_report(Path(out_dir) / HIDDEN_TEXT_FILE)
     if report is not None and report.findings:
-        # REPORT ONLY: the document is still read. The summary has no document text; reasons and pages are enough to look at the file.
+        # The summary has no document text; reasons and pages are enough to look at the file.
         log.warning("Hidden text found in %s: %s", pdf.name, report.summary())
+        policy = hidden_text_policy()
+        approved = os.environ.get(ENV_HIDDEN_APPROVED, "") == "1"
+        if policy == "drop":
+            raise HiddenTextHeld(f"Rejected: {report.summary()} Policy is to reject files with hidden text.", held=False)
+        if policy == "hold" and not approved:
+            raise HiddenTextHeld(f"Held for review: {report.summary()} An admin can approve or reject this file.", held=True)
     return doc, round(time.time() - t0, 1)
 
 

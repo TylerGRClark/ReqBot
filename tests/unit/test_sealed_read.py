@@ -190,7 +190,7 @@ def test_a_missing_or_oversized_hidden_text_report_is_ignored(tmp_path):
     assert sealed_read.load_hidden_text_report(big) is None
 
 
-def test_hidden_text_is_logged_but_never_stops_the_read(tmp_path, monkeypatch, caplog):
+def _read_with_hidden_text(tmp_path, monkeypatch):
     docling_doc = pytest.importorskip("docling_core.types.doc")
     pytest.importorskip("pypdfium2")
     original = docling_doc.DoclingDocument(name="t")
@@ -202,10 +202,56 @@ def test_hidden_text_is_logged_but_never_stops_the_read(tmp_path, monkeypatch, c
         return _done(0)
 
     monkeypatch.setattr(sealed_read, "_spawn", write)
+    return original
+
+
+def test_report_policy_logs_hidden_text_and_still_returns_the_document(tmp_path, monkeypatch, caplog):
+    original = _read_with_hidden_text(tmp_path, monkeypatch)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "report")
     with caplog.at_level("WARNING"):
         doc, _ = sealed_read.read_document(tmp_path / "a.pdf")
-    assert doc.export_to_dict() == original.export_to_dict()           # the document is still returned
+    assert doc.export_to_dict() == original.export_to_dict()
     assert "Hidden text found in a.pdf" in caplog.text and "white on white" in caplog.text and "40 characters" in caplog.text
+
+
+def test_default_policy_holds_a_file_with_hidden_text_until_an_admin_approves(tmp_path, monkeypatch):
+    original = _read_with_hidden_text(tmp_path, monkeypatch)
+    monkeypatch.delenv(sealed_read.ENV_HIDDEN_POLICY, raising=False)
+    monkeypatch.delenv(sealed_read.ENV_HIDDEN_APPROVED, raising=False)
+    with pytest.raises(sealed_read.HiddenTextHeld) as e:
+        sealed_read.read_document(tmp_path / "a.pdf")
+    assert e.value.held is True and "Held for review" in str(e.value) and "40 characters" in str(e.value) and "operator shall" not in str(e.value)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, "1")
+    doc, _ = sealed_read.read_document(tmp_path / "a.pdf")
+    assert doc.export_to_dict() == original.export_to_dict()
+
+
+def test_drop_policy_rejects_even_when_approval_is_set(tmp_path, monkeypatch):
+    _read_with_hidden_text(tmp_path, monkeypatch)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "drop")
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, "1")
+    with pytest.raises(sealed_read.HiddenTextHeld) as e:
+        sealed_read.read_document(tmp_path / "a.pdf")
+    assert e.value.held is False and "Rejected" in str(e.value)
+
+
+def test_a_file_without_hidden_text_is_unaffected_by_the_policy(tmp_path, monkeypatch):
+    docling_doc = pytest.importorskip("docling_core.types.doc")
+    original = docling_doc.DoclingDocument(name="t")
+    original.add_text(label=docling_doc.DocItemLabel.PARAGRAPH, text="Plain.")
+
+    def write(pdf, out_json, max_pages, timeout):
+        original.save_as_json(out_json)
+        return _done(0)
+
+    monkeypatch.setattr(sealed_read, "_spawn", write)
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "drop")
+    assert sealed_read.read_document(tmp_path / "a.pdf")[0].export_to_dict() == original.export_to_dict()
+
+
+def test_the_held_exit_code_is_the_same_in_the_pipeline_and_the_job_service():
+    from services import job_service
+    assert sealed_read.HELD_EXIT_CODE == job_service.HELD_EXIT_CODE
 
 
 @pytest.mark.parametrize("stderr", [

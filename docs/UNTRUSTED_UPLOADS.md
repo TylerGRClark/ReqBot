@@ -55,7 +55,9 @@ Verified on a development host with real Docker: a hostile PDF went through in a
 
 | Log line or error | Meaning | Do this |
 |---|---|---|
-| `Hidden text found in <file>: This PDF contains text a reader cannot see: ...` | The file hides text. The document was still read (report only). | Open the PDF and look at the pages named. If it is not a harmless artifact (a scanner's text layer, a watermark), treat the file as hostile: remove the document by id and tell the uploader why. Note the reason and page for the tuning review. |
+| `Held for review: This PDF contains text a reader cannot see: ...` (the job shows "held for review") | The file hides text. Nothing was indexed. By default (`REQBOT_HIDDEN_TEXT=hold`) the job stops and waits for an admin. | Open the PDF and look at the pages named. If it is a harmless artifact (a scanner's text layer, a watermark), approve it (`POST /api/jobs/<id>/approve-hidden-text`); the job runs again and goes through. Otherwise leave it: a held job that is never approved is a rejected file. Remove the stored upload and tell the uploader why. |
+| `Rejected: This PDF contains text a reader cannot see: ...` | `REQBOT_HIDDEN_TEXT=drop` is set, so no approval is possible. | Nothing to approve. Tell the uploader why. |
+| `Hidden text found in <file>: ...` | Same finding, written to the log in every mode (`report` mode only logs it). | As above. |
 | `Removed N invisible character(s) from M text item(s) (U+XXXX xN, ...)` | Invisible characters were stripped from the text. | Normal in small numbers. Many tag characters (U+E00xx) or bidirectional overrides (U+202E) in a policy document is a strong sign of tampering. |
 | `the sealed reader has no network, and Docling's models are not on disk` | Step 1 or 2 above was skipped. | Download the models and set `DOCLING_ARTIFACTS_PATH`. |
 | `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the file's page count and the host's load; raise the timeout only for a trusted file. |
@@ -69,7 +71,7 @@ Verified on a development host with real Docker: a hostile PDF went through in a
 - **Patching:** the host kernel and container runtime; the ReqBot image (rebuild when Docling, pypdfium2 or their libraries get security fixes; they are pinned in `pyproject.toml`, so a fix is a deliberate version bump).
 - **Models:** keep the downloaded models folder with the deployment; re-download when Docling is upgraded.
 - **Watching:** the ingest log for the warnings above; failed ingest jobs; disk space under the processed folder.
-- **Reviewing:** someone looks at every hidden-text warning and decides. Until a drop rule exists, nothing is refused automatically.
+- **Reviewing:** someone looks at every file held for hidden text and decides: approve it, or leave it rejected. A held file waits (it is not indexed) until someone does. Strict installs can set `REQBOT_HIDDEN_TEXT=drop` so nothing needs a decision. Note the warning shows pages, reason and character counts, not the hidden words themselves.
 - **Capacity:** the sealed reader needs about 5 GB per running read, and jobs run one at a time, so a queue builds under load.
 
 ## Known limits

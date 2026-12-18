@@ -65,6 +65,10 @@ browser-editable settings screen cannot raise them: `REQBOT_MAX_UPLOAD_MB` (defa
 `pypdfium2`, which `pyproject.toml` pins by name (`==5.5.0`, the version in the
 known-good set; it also arrives through Docling's standard install).
 
+`REQBOT_HIDDEN_TEXT` decides what happens to a PDF that hides text from a reader (white on white, tiny, off the page, invisible): `hold` (the default) stops the
+ingest job and waits for an admin to approve it; `report` only logs it and goes on; `drop` rejects the file with no way to approve. Unrecognised values mean `hold`.
+Files without hidden text are never affected.
+
 Reading a PDF is the riskiest step for files from outside. With `REQBOT_SEALED_READ=1`
 (off by default) Docling runs in a separate child process instead of inside the
 ingest process. The child gets none of the app's environment (no keys, no service

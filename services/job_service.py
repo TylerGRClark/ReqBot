@@ -53,7 +53,8 @@ TERM_GRACE_SECONDS = 15.0
 KILL_WAIT_SECONDS = 5.0
 POLL_SECONDS = 2.0
 LOG_TAIL_BYTES = 6000
-JOB_ENV_ALLOWED = frozenset({"REQBOT_EMBEDDING_MODEL"})  # the only variables a job may set for its child
+HELD_EXIT_CODE = 20  # `reqbot ingest` exits with this when it stopped for a person to decide (hidden text); pipeline.sealed_read.HELD_EXIT_CODE must match (a test checks)
+JOB_ENV_ALLOWED = frozenset({"REQBOT_EMBEDDING_MODEL", "REQBOT_HIDDEN_TEXT_APPROVED"})  # the only variables a job may set for its child
 
 
 def _now_iso() -> str:
@@ -324,7 +325,7 @@ class JobStore:
                 self._write(job)
             return job
 
-    def retry(self, job_id: str) -> dict:
+    def retry(self, job_id: str, env_extra: dict | None = None) -> dict:
         """Queue a new job with the same command (and so the same run folder) as a failed, cancelled or interrupted one."""
         job = self.get(job_id)
         if job is None:
@@ -333,8 +334,17 @@ class JobStore:
             raise ValueError(f"job {job_id} is {job['state']}; only a failed, cancelled or interrupted job can be retried")
         excl = job.get("exclusive")
         return self.enqueue(job["kind"], job["argv"], title=job["title"], run_dir=job.get("run_dir", ""), requires=job.get("requires"),
-                            params=job.get("params"), requested_by=job.get("requested_by", ""), retry_of=job["id"], env=job.get("env"),
+                            params=job.get("params"), requested_by=job.get("requested_by", ""), retry_of=job["id"], env={**(job.get("env") or {}), **(env_extra or {})},
                             exclusive=(excl[0], excl[1]) if excl else None)
+
+    def approve_held(self, job_id: str) -> dict:
+        """Queue the same job again with an admin's approval of the hidden-text warning. Only a job that stopped for that reason can be approved."""
+        job = self.get(job_id)
+        if job is None:
+            raise ValueError(f"no such job: {job_id}")
+        if job["state"] != "failed" or job.get("exit_code") != HELD_EXIT_CODE:
+            raise ValueError(f"job {job_id} is not waiting for a decision about hidden text")
+        return self.retry(job_id, env_extra={"REQBOT_HIDDEN_TEXT_APPROVED": "1"})
 
     # -- running --
     def claim_next(self, runner: dict, lease_seconds: float = LEASE_SECONDS) -> dict | None:
@@ -740,4 +750,5 @@ def summarize(job: dict) -> dict:
     keys = ("id", "kind", "title", "state", "attempt", "created_at", "started_at", "finished_at", "progress", "error", "exit_code",
             "run_dir", "requested_by", "retry_of", "cancel_requested")
     params = {k: v for k, v in (job.get("params") or {}).items() if k in ("doc_key", "profile", "stem", "requirements_only", "replace", "then_questions")}  # what a screen matches a job to its document by
-    return {**{k: job.get(k) for k in keys}, "command": command, "params": params}
+    held = job.get("exit_code") == HELD_EXIT_CODE and job.get("state") == "failed"
+    return {**{k: job.get(k) for k in keys}, "held_for_review": held, "command": command, "params": params}

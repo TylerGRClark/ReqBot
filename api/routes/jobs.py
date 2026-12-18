@@ -61,6 +61,17 @@ def retry_job(job_id: str) -> dict:
     return job_service.summarize(new)
 
 
+@router.post("/jobs/{job_id}/approve-hidden-text", status_code=202)
+def approve_hidden_text(job_id: str) -> dict:
+    """An admin has read the hidden-text warning on a held job and chooses to go ahead: the job is queued again with the approval. Not approving rejects the file."""
+    store = job_service.default_store()
+    try:
+        new = store.approve_held(job_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    return job_service.summarize(new)
+
+
 class QuestionsRequest(BaseModel):
     doc_key: str = Field(min_length=1, max_length=255)
     profile: str = Field(default="cybersecurity", max_length=64)  # the profile the checklist on screen was built with

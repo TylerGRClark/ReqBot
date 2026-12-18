@@ -133,7 +133,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         )
     except RuntimeError as e:
         log.error("%s", e)
-        return 1
+        from pipeline.sealed_read import HELD_EXIT_CODE, HiddenTextHeld
+        return HELD_EXIT_CODE if isinstance(e, HiddenTextHeld) and e.held else 1
 
     if getattr(args, "no_index", False):
         _progress.emit("done")
