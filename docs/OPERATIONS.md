@@ -318,6 +318,26 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | `The container wall is switched on but its runner is not running` (`wall_down`) | The runner is stopped or its heartbeat is over a minute old. | Start it, then read its log. The app never reads without the wall while it is on. |
 | Upload refused: `not_pdf`, `too_large`, `too_many_pages`, `unreadable` | Intake checks. | Expected for bad files; the message says why. |
 
+### Running the public checklist service
+
+If a front end (our checklists gateway, or a customer's site) turns uploaded PDFs into Excel checklists through the [public checklist interface](API.md#public-checklist-interface-service-key), these are the duties
+it adds on top of the ones above. Nothing is stored: a PDF, its working files and the job record are deleted when the workbook is downloaded or after an hour, so there is no library, customer data or backup to
+look after. What you own is the doors and the capacity.
+
+| Duty | How often | Check | If it fails |
+|---|---|---|---|
+| Keep service keys safe | When someone joins or leaves, and if a key may have leaked | `reqbot service-key list` (names, creation dates and callback hosts, never the keys) | `reqbot service-key revoke NAME` stops that server on its next request; create a new key and give it to the server (only) |
+| Callback hosts | When a customer's address changes | The list column in `service-key list` | A host not listed is never called; removing one stops callbacks at once |
+| Keep the job runner running | Always | The server (`reqbot serve`) or `reqbot jobs worker` is up | While it is down, jobs wait and uncollected results are not swept (the sweep runs inside the runner, at start and every 5 minutes) |
+| Capacity | When people wait | One job runs at a time, shared with admin ingests; at most `REQBOT_CHECKLIST_MAX_WAITING` (5) wait, one per person per key; a job takes minutes (about 20 seconds for 3 pages on a fast machine, far longer on a slow one) | Raise the limits only with more hardware; a full queue answers 429 and the caller can try later |
+| The model machine | Always | The jobs list shows failed "Checklist from an uploaded PDF" jobs; callers see "could not make this checklist right now" | Check that Ollama answers and has the extraction model; details are in the job's error, which callers never see |
+| The off switch | In an incident | `REQBOT_PUBLIC_CHECKLISTS=off` and restart `reqbot serve`: the routes answer 503 | Waiting jobs still finish; remove a key to stop one caller only |
+| Scratch space | Rarely | Folders under `REQBOT_CHECKLIST_SCRATCH_DIR` (default `<processed>/.checklist-scratch`): owner-only, unguessable names, empty when idle | A folder older than `REQBOT_CHECKLIST_RESULT_SECONDS` with no job is leftover from a crash; the sweep removes it, and it is safe to delete by hand |
+| Put it behind a front end | Once | ReqBot should not face the internet directly: the caller's server holds the key and does the end-user sign-in | See [Deployment](DEPLOYMENT.md#serving-the-public-checklist-interface) |
+
+What is in the logs: the command prints only fixed words and turns off all other logging while it runs, because the pipeline logs headings from the document; the job record keeps the state, a short digest of the
+submitter, the caller's key name and timestamps, never the file's name or text. A PDF with hidden text is refused with a plain reason the caller can show, and is never held for approval (nobody is there to approve it).
+
 ## Troubleshooting
 
 | Symptom | Next check |

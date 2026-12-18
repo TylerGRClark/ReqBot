@@ -345,6 +345,15 @@ search.
 given tools). A reader that has been compromised can lie about its own audit result, so the check is a tripwire against ordinary hidden text, not a guarantee. The check was run over the 97 library
 PDFs on 2026-12-18 ([Measured quality](QUALITY.md#hidden-text-check)).
 
+### The public checklist service
+
+A PDF in, an Excel checklist out, and nothing kept ([plan](PUBLIC_CHECKLIST_PLAN.md)). A calling server holds a **service key** (`core/service_keys.py`; it names the server, never a person) and uses three routes
+(`api/routes/public_checklists.py`): submit, status, and a one-time download. A submission is streamed into a private scratch folder (`core/scratch.py`: owner-only, unguessable name, no file name kept) and queued
+as a `checklist` job (`services/job_service.py`: waiting cap, one per person per key, states queued / running / ready / failed / expired). The job runs `reqbot checklist-run` (`cli/reqbot.py`): the normal pipeline with
+indexing off and the sealed reader forced on (hidden text is refused, not held), then the existing checklist code, then everything but the workbook is deleted. The workbook is handed over once, and then the folder, the
+record and the log are gone; a sweep removes anything uncollected after an hour. A ticket is long and random, only its digest is stored, and it works only with the key that made it. An optional callback tells the
+caller's server a job has ended (one POST, only to a host listed for that key, no content, a hard five-second limit). Nothing in this path writes to the library or the search index.
+
 ## Deployment boundaries
 
 The default API listener is loopback, with no application authentication.

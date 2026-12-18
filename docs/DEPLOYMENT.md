@@ -363,6 +363,17 @@ To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner.
 Verified on a development host with real Docker: a hostile PDF read in about 20 seconds; from inside the container, network and DNS access, writes to the app, input, models and system folders, running
 programs from temp space, reaching the Docker socket or the host's files, and raising privileges were all blocked. Only the output folder was writable.
 
+### Serving the public checklist interface
+
+The [public checklist interface](API.md#public-checklist-interface-service-key) turns an uploaded PDF into an Excel checklist and keeps nothing. Set it up as a back end behind a front end you control (or a customer's):
+
+1. **Read PDFs safely first:** the container wall above, with the models in the image. A public service should always run with the wall on.
+2. **Pick the scratch folder:** the default `<processed folder>/.checklist-scratch` is fine; set `REQBOT_CHECKLIST_SCRATCH_DIR` to put it on a bigger or faster disk (it holds one PDF and its working files per job, owner-only). It needs no backup.
+3. **Run the job runner** (`reqbot serve`, or `reqbot jobs worker`) on a machine with enough memory for the reader (about 5 GB) and a reachable model machine with the extraction model. A fast host matters: a 3-page PDF takes about 20 seconds on a 16-core host and minutes on a slow one.
+4. **Create a key for each calling server:** `reqbot service-key add NAME [--callback-host HOST ...]`, and put the key on that server only (never in a browser).
+5. **Do not expose ReqBot to the internet.** The caller's server does the end-user sign-in (for example a login layer in front of it) and talks to ReqBot over a private link; use TLS between them if the link is not private.
+6. **Check the limits** in [Configuration](CONFIGURATION.md) (`REQBOT_CHECKLIST_MAX_PAGES`, `_MAX_WAITING`, `_RESULT_SECONDS`) and what you own in [Operations](OPERATIONS.md#running-the-public-checklist-service).
+
 ## Network access
 
 `reqbot serve` binds to `127.0.0.1:8000` by default. Compose starts the process
