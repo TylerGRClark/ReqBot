@@ -53,7 +53,8 @@ TERM_GRACE_SECONDS = 15.0
 KILL_WAIT_SECONDS = 5.0
 POLL_SECONDS = 2.0
 LOG_TAIL_BYTES = 6000
-JOB_ENV_ALLOWED = frozenset({"REQBOT_EMBEDDING_MODEL"})  # the only variables a job may set for its child
+HELD_EXIT_CODE = 20  # `reqbot ingest` exits with this when it stopped for a person to decide (hidden text); pipeline.sealed_read.HELD_EXIT_CODE must match (a test checks)
+JOB_ENV_ALLOWED = frozenset({"REQBOT_EMBEDDING_MODEL", "REQBOT_HIDDEN_TEXT_APPROVED"})  # the only variables a job may set for its child
 
 
 def _now_iso() -> str:
@@ -324,7 +325,7 @@ class JobStore:
                 self._write(job)
             return job
 
-    def retry(self, job_id: str) -> dict:
+    def retry(self, job_id: str, env_extra: dict | None = None) -> dict:
         """Queue a new job with the same command (and so the same run folder) as a failed, cancelled or interrupted one."""
         job = self.get(job_id)
         if job is None:
@@ -333,8 +334,20 @@ class JobStore:
             raise ValueError(f"job {job_id} is {job['state']}; only a failed, cancelled or interrupted job can be retried")
         excl = job.get("exclusive")
         return self.enqueue(job["kind"], job["argv"], title=job["title"], run_dir=job.get("run_dir", ""), requires=job.get("requires"),
-                            params=job.get("params"), requested_by=job.get("requested_by", ""), retry_of=job["id"], env=job.get("env"),
+                            params=job.get("params"), requested_by=job.get("requested_by", ""), retry_of=job["id"], env={**(job.get("env") or {}), **(env_extra or {})},
                             exclusive=(excl[0], excl[1]) if excl else None)
+
+    def approve_held(self, job_id: str) -> dict:
+        """Queue the same job again with an admin's approval of the hidden-text warning. Only a job that stopped for that reason can be approved."""
+        job = self.get(job_id)
+        if job is None:
+            raise ValueError(f"no such job: {job_id}")
+        if job["state"] != "failed" or job.get("exit_code") != HELD_EXIT_CODE:
+            raise ValueError(f"job {job_id} is not waiting for a decision about hidden text")
+        digest = str(job.get("held_sha256") or "")  # recorded when this very job stopped; the approval is good for that content only
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"job {job_id} has no record of which file was held; queue the upload again")
+        return self.retry(job_id, env_extra={"REQBOT_HIDDEN_TEXT_APPROVED": digest})
 
     # -- running --
     def claim_next(self, runner: dict, lease_seconds: float = LEASE_SECONDS) -> dict | None:
@@ -388,13 +401,15 @@ class JobStore:
                 job["progress"] = progress
                 self._write(job)
 
-    def finish(self, job_id: str, attempt: int, runner_id: str, state: str, *, exit_code: int | None = None, error: str = "") -> bool:
+    def finish(self, job_id: str, attempt: int, runner_id: str, state: str, *, exit_code: int | None = None, error: str = "", held_sha256: str = "") -> bool:
         """End a job this runner still owns. False (and nothing written) when a newer attempt or another runner has it."""
         with self._locked():
             job = self.get(job_id)
             if not self._mine(job, attempt, runner_id):
                 return False
             job.update(state=state, exit_code=exit_code, error=error, finished_at=_now_iso(), lease=None)
+            if held_sha256:
+                job["held_sha256"] = held_sha256  # kept on this job, so a later run in the same folder cannot change what an approval of this job means
             self._write(job)
             return True
 
@@ -586,7 +601,13 @@ class JobRunner:
             else:
                 tail = [ln for ln in self.store.log_tail(job_id, 2000).splitlines() if ln.strip()]
                 what = f"ended by signal {-rc}" if rc < 0 else f"exited with code {rc}"
-                self._finish(job, "failed", exit_code=rc, error=f"The command {what}." + (f" Last line: {tail[-1][:300]}" if tail else ""))
+                held = ""
+                if rc == HELD_EXIT_CODE:  # the ingest command left the digest of the file it held in the run folder; copy it onto this job now
+                    try:
+                        held = str(json.loads((Path(job.get("run_dir") or "") / "hidden_text_hold.json").read_text(encoding="utf-8")).get("sha256", ""))
+                    except (OSError, ValueError, AttributeError):
+                        held = ""
+                self._finish(job, "failed", exit_code=rc, error=f"The command {what}." + (f" Last line: {tail[-1][:300]}" if tail else ""), held_sha256=held)
         finally:
             logf.close()
 
@@ -740,4 +761,5 @@ def summarize(job: dict) -> dict:
     keys = ("id", "kind", "title", "state", "attempt", "created_at", "started_at", "finished_at", "progress", "error", "exit_code",
             "run_dir", "requested_by", "retry_of", "cancel_requested")
     params = {k: v for k, v in (job.get("params") or {}).items() if k in ("doc_key", "profile", "stem", "requirements_only", "replace", "then_questions")}  # what a screen matches a job to its document by
-    return {**{k: job.get(k) for k in keys}, "command": command, "params": params}
+    held = job.get("exit_code") == HELD_EXIT_CODE and job.get("state") == "failed"
+    return {**{k: job.get(k) for k in keys}, "held_for_review": held, "command": command, "params": params}

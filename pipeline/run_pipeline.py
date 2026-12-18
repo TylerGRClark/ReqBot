@@ -312,6 +312,9 @@ def run(
                 item_references=item_references,
             )
     except Exception as e:
+        from pipeline.sealed_read import HiddenTextHeld
+        if isinstance(e, HiddenTextHeld):
+            raise  # a decision for an admin, not a failure: keep its type so the command can exit with the "held" code
         raise RuntimeError(f"Step {docling_step} (Docling) failed: {e}") from e
 
     style_record_for_stats = _style_record_for_run(doc_style, doc_style_name, detection, saved_style, chunked_now="B" in steps_to_run)
@@ -476,7 +479,8 @@ def main() -> None:
         )
     except RuntimeError as e:
         log.error("%s", e)
-        sys.exit(1)
+        from pipeline.sealed_read import HELD_EXIT_CODE, HiddenTextHeld
+        sys.exit(HELD_EXIT_CODE if isinstance(e, HiddenTextHeld) and e.held else 1)
 
     # Step F: Embed and index into Qdrant (optional)
     if args.index:

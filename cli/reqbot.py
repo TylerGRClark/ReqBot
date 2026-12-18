@@ -133,6 +133,14 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         )
     except RuntimeError as e:
         log.error("%s", e)
+        from pipeline.sealed_read import HELD_EXIT_CODE, HiddenTextHeld
+        if isinstance(e, HiddenTextHeld) and e.held:
+            try:  # which exact file was held, so an approval can name it (services/job_service.py approve_held)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / "hidden_text_hold.json").write_text(json.dumps({"sha256": e.sha256}), encoding="utf-8")
+            except OSError as werr:
+                log.error("Could not record the held file's digest: %s", werr)
+            return HELD_EXIT_CODE
         return 1
 
     if getattr(args, "no_index", False):

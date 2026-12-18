@@ -43,6 +43,7 @@ documents the envelopes returned by the routes and shared services.
 | POST | `/api/jobs/reindex` | Rebuild the search library from the saved documents, as a job (admin). Body `{"requirements_only": false}`. |
 | POST | `/api/jobs/{job_id}/cancel` | Cancel a queued job, or ask a running one to stop (admin). |
 | POST | `/api/jobs/{job_id}/retry` | Queue a failed, cancelled or interrupted job again, in the same run folder (admin). |
+| POST | `/api/jobs/{job_id}/approve-hidden-text` | A job shown with `held_for_review: true` stopped because its PDF hides text. Queue it again with the admin's approval (admin). 409 if the job is not in that state. |
 
 Request/response bodies are JSON except file exports and the PDF upload (the raw
 body). The only endpoints that change anything besides settings are the admin
@@ -339,7 +340,7 @@ is switched with `reqbot token` on the server, never over HTTP.
 (query `limit`, 1 to 200, default 50); `GET /api/jobs/{job_id}` returns one job
 plus `log_tail`. A job has `id`, `kind`, `title`, `state` (`queued`, `running`,
 `succeeded`, `failed`, `cancelled`, `interrupted`), `attempt`, `command`,
-`progress` (the last `{"step", "done", "total", "at"}`), `error`, `exit_code`,
+`progress` (the last `{"step", "done", "total", "at"}`), `error`, `exit_code`, `held_for_review` (true when the job stopped for an admin to decide about hidden text),
 `run_dir`, `requested_by`, `created_at`, `started_at`, `finished_at`.
 
 These routes are **admin only**. Send the admin access code created by

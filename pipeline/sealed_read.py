@@ -29,6 +29,9 @@ ENV_SWITCH = "REQBOT_SEALED_READ"
 ENV_TIMEOUT = "REQBOT_SEALED_READ_TIMEOUT_SECONDS"
 ENV_MAX_JSON_MB = "REQBOT_SEALED_READ_MAX_JSON_MB"
 ENV_MEMORY_MB = "REQBOT_SEALED_READ_MEMORY_MB"
+ENV_HIDDEN_POLICY = "REQBOT_HIDDEN_TEXT"            # hold (default) | report | drop
+ENV_HIDDEN_APPROVED = "REQBOT_HIDDEN_TEXT_APPROVED"  # the sha256 of the PDF an admin has seen the warning for and chosen to go ahead with
+HELD_EXIT_CODE = 20                                  # the ingest command's exit code for "stopped for a person to decide"
 HIDDEN_TEXT_FILE = "hidden_text.json"
 MAX_HIDDEN_TEXT_JSON_BYTES = 2 * 1024 * 1024
 MAX_HIDDEN_TEXT_FINDINGS = 5000
@@ -43,6 +46,35 @@ def enabled() -> bool:
     """The sealed reader is on if the switch says so, or if the container wall is configured (the wall is a stronger form of it)."""
     from pipeline import wall_client
     return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on") or wall_client.enabled()
+
+
+class HiddenTextHeld(RuntimeError):
+    """A PDF with text a reader cannot see: stopped before anything is indexed. `held` is True when an admin may approve it, False when policy says drop."""
+
+    def __init__(self, message: str, held: bool, sha256: str = ""):
+        super().__init__(message)
+        self.held = held
+        self.sha256 = sha256  # the digest of the PDF that was read: an approval is only good for a file with this digest
+
+
+def _snapshot(src: Path, dest: Path) -> str:
+    """Copy the PDF to `dest` and return the digest of exactly the bytes copied ("" if it cannot be read: the read itself will then fail and say so). The reader is
+    handed the copy, so the digest an approval names and the content that is read cannot differ, whatever happens to the original path meanwhile."""
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(src, "rb") as f, open(dest, "xb") as out:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+                out.write(block)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
+def hidden_text_policy() -> str:
+    value = os.environ.get(ENV_HIDDEN_POLICY, "").strip().lower()
+    return value if value in ("hold", "report", "drop") else "hold"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -99,8 +131,12 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="reqbot-sealed-out-") as out_dir:
         out_json = Path(out_dir) / "document.json"
+        snap_dir = Path(out_dir) / "input"
+        snap_dir.mkdir()
+        snap = snap_dir / "document.pdf"
+        digest = _snapshot(pdf, snap)   # one private copy, hashed as it is copied; the reader reads the copy
         try:
-            r = _spawn(pdf, out_json, max_pages, timeout)
+            r = _spawn(snap if digest else pdf, out_json, max_pages, timeout)
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"Docling conversion failed: the sealed reader ran longer than {int(timeout)} seconds and was stopped") from None
         if r.returncode != 0:
@@ -122,8 +158,14 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
             raise RuntimeError(f"Docling conversion failed: the sealed reader's document did not validate ({type(e).__name__})") from e
         report = load_hidden_text_report(Path(out_dir) / HIDDEN_TEXT_FILE)
     if report is not None and report.findings:
-        # REPORT ONLY: the document is still read. The summary has no document text; reasons and pages are enough to look at the file.
+        # The summary has no document text; reasons and pages are enough to look at the file.
         log.warning("Hidden text found in %s: %s", pdf.name, report.summary())
+        policy = hidden_text_policy()
+        approved = bool(digest) and os.environ.get(ENV_HIDDEN_APPROVED, "") == digest  # the approval names the exact file the admin was shown
+        if policy == "drop":
+            raise HiddenTextHeld(f"Rejected: {report.summary()} Policy is to reject files with hidden text.", held=False, sha256=digest)
+        if policy == "hold" and not approved:
+            raise HiddenTextHeld(f"Held for review: {report.summary()} An admin can approve or reject this file.", held=True, sha256=digest)
     return doc, round(time.time() - t0, 1)
 
 
