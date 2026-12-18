@@ -262,6 +262,21 @@ def test_a_404_lists_the_models_that_key_can_use_once_and_never_prints_the_key(r
     assert "Models key #1 can call: gemini-x-flash, gemini-y-pro" in err and "Models key #2" in err and "SECRET" not in err
 
 
+def test_no_model_listing_happens_once_the_budget_is_nearly_spent(reviewer, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.delenv("GEMINI_API_KEY_2", raising=False)
+    clock = iter([0, 1, reviewer.PROVIDER_BUDGET_SECONDS - 10, reviewer.PROVIDER_BUDGET_SECONDS - 10, reviewer.PROVIDER_BUDGET_SECONDS + 1])
+    monkeypatch.setattr(reviewer.time, "monotonic", lambda: next(clock, reviewer.PROVIDER_BUDGET_SECONDS + 1))
+
+    class NotFound(Exception):
+        code = 404
+
+    listed = []
+    with pytest.raises((reviewer.ReviewUnavailable, reviewer.InvalidReview)):
+        reviewer.get_review("input", [], generate=lambda *a: (_ for _ in ()).throw(NotFound()), lister=lambda key: listed.append(key) or [])
+    assert listed == []     # a listing here would have used time the real calls need
+
+
 def test_provider_time_budget_stops_new_calls(reviewer, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     clock = iter([0, reviewer.PROVIDER_BUDGET_SECONDS + 1])
