@@ -57,15 +57,18 @@ class HiddenTextHeld(RuntimeError):
         self.sha256 = sha256  # the digest of the PDF that was read: an approval is only good for a file with this digest
 
 
-def _sha256(path: Path) -> str:
+def _snapshot(src: Path, dest: Path) -> str:
+    """Copy the PDF to `dest` and return the digest of exactly the bytes copied ("" if it cannot be read: the read itself will then fail and say so). The reader is
+    handed the copy, so the digest an approval names and the content that is read cannot differ, whatever happens to the original path meanwhile."""
     import hashlib
     h = hashlib.sha256()
     try:
-        with open(path, "rb") as f:
+        with open(src, "rb") as f, open(dest, "xb") as out:
             for block in iter(lambda: f.read(1 << 20), b""):
                 h.update(block)
+                out.write(block)
     except OSError:
-        return ""  # the read itself will fail and say so
+        return ""
     return h.hexdigest()
 
 
@@ -125,12 +128,15 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
     pdf = Path(pdf_path).resolve()
     timeout = float(_env_int(ENV_TIMEOUT, DEFAULT_TIMEOUT_SECONDS))
     cap = _env_int(ENV_MAX_JSON_MB, DEFAULT_MAX_JSON_MB) * 1024 * 1024
-    digest = _sha256(pdf)   # taken just before the read, so an approval can only ever apply to this content
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="reqbot-sealed-out-") as out_dir:
         out_json = Path(out_dir) / "document.json"
+        snap_dir = Path(out_dir) / "input"
+        snap_dir.mkdir()
+        snap = snap_dir / "document.pdf"
+        digest = _snapshot(pdf, snap)   # one private copy, hashed as it is copied; the reader reads the copy
         try:
-            r = _spawn(pdf, out_json, max_pages, timeout)
+            r = _spawn(snap if digest else pdf, out_json, max_pages, timeout)
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"Docling conversion failed: the sealed reader ran longer than {int(timeout)} seconds and was stopped") from None
         if r.returncode != 0:

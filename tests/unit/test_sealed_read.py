@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -207,7 +208,8 @@ def _read_with_hidden_text(tmp_path, monkeypatch):
 
 
 def _digest(tmp_path):
-    return sealed_read._sha256(tmp_path / "a.pdf")
+    import hashlib
+    return hashlib.sha256((tmp_path / "a.pdf").read_bytes()).hexdigest()
 
 
 def test_report_policy_logs_hidden_text_and_still_returns_the_document(tmp_path, monkeypatch, caplog):
@@ -239,6 +241,27 @@ def test_an_approval_that_does_not_name_this_exact_file_does_not_release_it(tmp_
     monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, approval)
     with pytest.raises(sealed_read.HiddenTextHeld):
         sealed_read.read_document(tmp_path / "a.pdf")
+
+
+def test_the_reader_is_given_a_private_copy_so_a_swap_after_hashing_changes_nothing(tmp_path, monkeypatch):
+    original = _read_with_hidden_text(tmp_path, monkeypatch)
+    before = (tmp_path / "a.pdf").read_bytes()
+    seen = {}
+    inner = sealed_read._spawn
+
+    def swap_then_read(pdf, out_json, max_pages, timeout):
+        (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 swapped in after the digest was taken")   # the original path changes under the reader
+        seen["path"], seen["bytes"] = Path(pdf), Path(pdf).read_bytes()
+        return inner(pdf, out_json, max_pages, timeout)
+
+    monkeypatch.setattr(sealed_read, "_spawn", swap_then_read)
+    monkeypatch.delenv(sealed_read.ENV_HIDDEN_POLICY, raising=False)
+    import hashlib
+    with pytest.raises(sealed_read.HiddenTextHeld) as e:
+        sealed_read.read_document(tmp_path / "a.pdf")
+    assert seen["path"] != tmp_path / "a.pdf" and seen["bytes"] == before            # the reader got the copy, with the bytes that were hashed
+    assert e.value.sha256 == hashlib.sha256(before).hexdigest()
+    assert original is not None
 
 
 def test_a_file_replaced_after_it_was_approved_is_held_again(tmp_path, monkeypatch):
