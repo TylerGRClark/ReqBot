@@ -332,6 +332,7 @@ class JobStore:
                         pass
                 if job["kind"] == CHECKLIST_KIND and (job.get("params") or {}).get("job_dir"):
                     _scratch.wipe(job["params"]["job_dir"])  # a cancelled public checklist keeps nothing: not even the upload
+                _notify_ended(dict(job))
             elif job["state"] == "running" and not job.get("cancel_requested"):
                 job["cancel_requested"] = True
                 self._write(job)
@@ -433,6 +434,7 @@ class JobStore:
             if held_sha256:
                 job["held_sha256"] = held_sha256  # kept on this job, so a later run in the same folder cannot change what an approval of this job means
             self._write(job)
+            _notify_ended(dict(job))
             return True
 
     def reconcile(self, runner: dict | None = None, grace: float = TERM_GRACE_SECONDS) -> list[str]:
@@ -478,6 +480,7 @@ class JobStore:
                                error="" if cancelled else "The runner stopped while this job was running; it can be retried.")
                 self._write(current)
                 settled.append(current["id"])
+                _notify_ended(dict(current))
         return settled
 
 
@@ -522,10 +525,7 @@ class JobRunner:
         return job["id"]
 
     def _finish(self, job: dict, state: str, **kw) -> None:
-        if self.store.finish(job["id"], job["attempt"], self.identity["id"], state, **kw) and job["kind"] == CHECKLIST_KIND and (job.get("params") or {}).get("callback_url"):
-            ended = self.store.get(job["id"])
-            if ended:  # in a thread of its own: a slow or dead server must not hold up the next job
-                threading.Thread(target=send_checklist_callback, args=(ended,), name="checklist-callback", daemon=True).start()
+        self.store.finish(job["id"], job["attempt"], self.identity["id"], state, **kw)   # the store tells a checklist's caller (every way a job can end goes through it)
 
     def _queue_followup(self, job: dict) -> None:
         """An ingest queued with `then_questions` queues the draft-questions job for its document once its command has exited cleanly (called just before the job is marked
@@ -796,25 +796,49 @@ def find_checklist(ticket: str, key_name: str, *, store: JobStore | None = None,
 
 
 CALLBACK_TIMEOUT_SECONDS = 5.0
+MAX_CALLBACKS_IN_FLIGHT = 8
+_callback_slots = threading.BoundedSemaphore(MAX_CALLBACKS_IN_FLIGHT)
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect is an error here: only the listed host is ever called
-
-
-def _post_callback(url: str, body: bytes, *, timeout: float = CALLBACK_TIMEOUT_SECONDS, opener=None) -> bool:
-    """One POST, no redirects followed, a short timeout, the answer ignored. True when the server answered 2xx."""
-    opener = opener or urllib.request.build_opener(_NoRedirect)
-    request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "User-Agent": "reqbot-callback"})
+def _post_callback(url: str, body: bytes, *, timeout: float = CALLBACK_TIMEOUT_SECONDS) -> bool:
+    """One POST with an overall deadline of `timeout` seconds (not just per read: a server trickling bytes is cut off at the deadline). Redirects are not followed (any answer but
+    2xx, a redirect included, is a failure), and the answer is ignored. True when the server answered 2xx."""
+    import http.client
+    import socket
+    from urllib.parse import urlsplit
     try:
-        with opener.open(request, timeout=timeout) as response:
-            return 200 <= response.status < 300
-    except (OSError, ValueError, urllib.error.URLError):   # a refused redirect, a refusal, a timeout, an unreachable host: the caller can still poll
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+        if not host or parts.scheme not in ("http", "https"):
+            return False
+        cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+        conn = cls(host, port, timeout=timeout)
+    except ValueError:
         return False
 
+    def cut_off() -> None:
+        try:
+            if conn.sock is not None:
+                conn.sock.shutdown(socket.SHUT_RDWR)  # wakes a read that is waiting
+        except OSError:
+            pass
+        conn.close()
 
-def send_checklist_callback(job: dict, *, opener=None, timeout: float = CALLBACK_TIMEOUT_SECONDS) -> bool:
+    timer = threading.Timer(timeout, cut_off)
+    timer.daemon = True
+    timer.start()
+    try:
+        conn.request("POST", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body,
+                     headers={"Content-Type": "application/json", "User-Agent": "reqbot-callback"})
+        return 200 <= conn.getresponse().status < 300
+    except (OSError, http.client.HTTPException, ValueError):   # a refusal, a timeout, an unreachable host, a cut-off: the caller can still poll
+        return False
+    finally:
+        timer.cancel()
+        conn.close()
+
+
+def send_checklist_callback(job: dict, *, post=None, timeout: float = CALLBACK_TIMEOUT_SECONDS) -> bool:
     """Tell the caller's server that a checklist job has ended. One attempt. The body is only {"ref", "state"}: the caller's own reference string and the state, never content, and
     never the ticket (only its digest is stored). The caller should treat it as a prompt to ask for the status, not as proof. The key and its listed hosts are checked again now, so
     a revoked key or a removed host stops callbacks at once. False when nothing was sent or it failed."""
@@ -824,7 +848,27 @@ def send_checklist_callback(job: dict, *, opener=None, timeout: float = CALLBACK
     if not url or job.get("kind") != CHECKLIST_KIND:
         return False
     body = json.dumps({"ref": params.get("callback_ref") or "", "state": checklist_status(job)["state"]}).encode("utf-8")
-    return _post_callback(url, body, timeout=timeout, opener=opener)
+    return (post or _post_callback)(url, body, timeout=timeout)
+
+
+def _notify_ended(job: dict) -> None:
+    """Called by the store whenever a job reaches an end state (finished, cancelled, or settled after a crash). A public checklist that asked for a callback gets one, from a thread
+    of its own so a slow server cannot hold anything up, and never more than MAX_CALLBACKS_IN_FLIGHT at once (the rest are dropped: the caller can still poll)."""
+    if job.get("kind") != CHECKLIST_KIND or job.get("state") not in ("succeeded", "failed", "cancelled", "interrupted") or not (job.get("params") or {}).get("callback_url"):
+        return
+    if not _callback_slots.acquire(blocking=False):
+        log.warning("Too many callbacks are in flight; one was skipped (the caller can still ask for the status)")
+        return
+
+    def run() -> None:
+        try:
+            send_checklist_callback(job)
+        except Exception:
+            log.exception("Checklist callback error")
+        finally:
+            _callback_slots.release()
+
+    threading.Thread(target=run, name="checklist-callback", daemon=True).start()
 
 
 def checklist_status(job: dict, *, now: float | None = None) -> dict:

@@ -425,7 +425,7 @@ the workbook is downloaded, or after `REQBOT_CHECKLIST_RESULT_SECONDS` (default 
 
 **Callbacks (optional).** Instead of polling, a caller may send `X-Callback-Url: https://host/path` and `X-Callback-Ref: <its own reference, up to 100 characters>` with the PDF. The host must be
 one an operator listed for that key (`reqbot service-key add NAME --callback-host HOST`); the address must be https on the default port, with no user name or password. When the job ends, ReqBot
-makes one `POST` with `{"ref": "<the reference>", "state": "ready" | "failed"}` (JSON, five-second limit, redirects never followed, one attempt, the answer ignored) and nothing else: no
+makes one `POST` with `{"ref": "<the reference>", "state": "ready" | "failed"}` (JSON, a five-second limit for the whole call, redirects never followed, one attempt, the answer ignored; at most eight in flight at once, the rest are skipped) however the job ended: finished, failed, cancelled, or settled after a crash and nothing else: no
 ticket (only its digest is stored), no reason, no content. Treat it as a prompt to ask for the status with your key, not as proof of anything. The key and its host list are checked again at the
 moment of sending, so revoking a key or removing a host stops callbacks at once.
 
