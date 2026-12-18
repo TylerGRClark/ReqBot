@@ -16,6 +16,7 @@ differ.
 | [Pipeline redesign plan](PIPELINE_REDESIGN_PLAN.md) | Where the pipeline is going: root, anchor and explained layers, steps named by job. Partly built; its status table says which steps. |
 | [Web UI parity plan](WEB_UI_PARITY_PLAN.md) | Who sees what (reader and admin), a network MCP service, and running ingest, draft questions and rebuild from the browser: roles, the job service, admin uploads, a runner on another machine. A plan; none of it is built. |
 | [Hostile PDF intake plan](HOSTILE_PDF_INTAKE_PLAN.md) | Defending against PDFs from outside: the design, decisions and build order. Built except customer separation; the finished behavior is in Architecture, Deployment and Operations. |
+| [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md) | A PDF in, an Excel checklist out, nothing kept: the design and build order. Built except the gateway page; the finished behavior is in API, Architecture, Deployment and Operations. |
 | [Configuration](CONFIGURATION.md) | Defaults, precedence, environment variables, and model changes. |
 | [Connecting AI tools](AI_TOOLS.md) | MCP setup, subprocess configuration, tools, and troubleshooting. |
 | [CLI reference](CLI.md) | Every public subcommand and its options. |
