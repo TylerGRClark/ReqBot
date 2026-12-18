@@ -522,7 +522,10 @@ class JobRunner:
         return job["id"]
 
     def _finish(self, job: dict, state: str, **kw) -> None:
-        self.store.finish(job["id"], job["attempt"], self.identity["id"], state, **kw)
+        if self.store.finish(job["id"], job["attempt"], self.identity["id"], state, **kw) and job["kind"] == CHECKLIST_KIND and (job.get("params") or {}).get("callback_url"):
+            ended = self.store.get(job["id"])
+            if ended:  # in a thread of its own: a slow or dead server must not hold up the next job
+                threading.Thread(target=send_checklist_callback, args=(ended,), name="checklist-callback", daemon=True).start()
 
     def _queue_followup(self, job: dict) -> None:
         """An ingest queued with `then_questions` queues the draft-questions job for its document once its command has exited cleanly (called just before the job is marked
@@ -755,7 +758,8 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "", ticket: str = "", key_name: str = "") -> dict:
+def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "", ticket: str = "", key_name: str = "",
+                      callback_url: str = "", callback_ref: str = "") -> dict:
     """Queue `reqbot checklist-run` for the PDF already stored as `upload.pdf` in a scratch job folder (made by core.scratch.make_job_dir). Raises JobQueueFull when the waiting
     limit is reached and JobAlreadyQueued when this submitter already has a checklist waiting or running. The submitter is kept only as a short digest, to apply that rule; the
     file's name is not kept at all."""
@@ -771,7 +775,8 @@ def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg
         argv += ["--extraction-model", str(cfg.extraction_model)]
     requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model else [], "qdrant_url": ""}
     return store.enqueue(CHECKLIST_KIND, argv, title="Checklist from an uploaded PDF", run_dir="", requires=requires,
-                         params={"job_dir": str(job_dir), "submitter": digest, "ticket_hash": _digest(ticket) if ticket else "", "key": key_name}, requested_by=requested_by,
+                         params={"job_dir": str(job_dir), "submitter": digest, "ticket_hash": _digest(ticket) if ticket else "", "key": key_name,
+                                 "callback_url": callback_url, "callback_ref": callback_ref}, requested_by=requested_by,
                          exclusive=("submitter", digest) if digest else None, max_queued=checklist_max_waiting())
 
 
@@ -788,6 +793,38 @@ def find_checklist(ticket: str, key_name: str, *, store: JobStore | None = None,
         if job["kind"] == CHECKLIST_KIND and hmac.compare_digest(str(params.get("ticket_hash") or "-"), want) and params.get("key") == key_name:
             return job
     return None
+
+
+CALLBACK_TIMEOUT_SECONDS = 5.0
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect is an error here: only the listed host is ever called
+
+
+def _post_callback(url: str, body: bytes, *, timeout: float = CALLBACK_TIMEOUT_SECONDS, opener=None) -> bool:
+    """One POST, no redirects followed, a short timeout, the answer ignored. True when the server answered 2xx."""
+    opener = opener or urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "User-Agent": "reqbot-callback"})
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return 200 <= response.status < 300
+    except (OSError, ValueError, urllib.error.URLError):   # a refused redirect, a refusal, a timeout, an unreachable host: the caller can still poll
+        return False
+
+
+def send_checklist_callback(job: dict, *, opener=None, timeout: float = CALLBACK_TIMEOUT_SECONDS) -> bool:
+    """Tell the caller's server that a checklist job has ended. One attempt. The body is only {"ref", "state"}: the caller's own reference string and the state, never content, and
+    never the ticket (only its digest is stored). The caller should treat it as a prompt to ask for the status, not as proof. The key and its listed hosts are checked again now, so
+    a revoked key or a removed host stops callbacks at once. False when nothing was sent or it failed."""
+    from core import service_keys
+    params = job.get("params") or {}
+    url = service_keys.check_callback_url(params.get("key") or "", params.get("callback_url") or "")
+    if not url or job.get("kind") != CHECKLIST_KIND:
+        return False
+    body = json.dumps({"ref": params.get("callback_ref") or "", "state": checklist_status(job)["state"]}).encode("utf-8")
+    return _post_callback(url, body, timeout=timeout, opener=opener)
 
 
 def checklist_status(job: dict, *, now: float | None = None) -> dict:

@@ -14,7 +14,7 @@ from fastapi.responses import Response
 
 from api.deps import require_service_key
 from core import config as _config
-from core import scratch
+from core import scratch, service_keys
 from services import intake_service, job_service
 from services.intake_service import IntakeError
 from services.job_service import JobAlreadyQueued, JobQueueFull
@@ -70,6 +70,14 @@ async def submit(request: Request, key: str = Depends(require_service_key)) -> R
     if declared.isdigit() and int(declared) > intake_service.max_upload_bytes():
         raise _error(413, "too_large", f"The file is larger than the {intake_service.max_upload_bytes() // (1024 * 1024)} MB limit.")
     submitter = (request.headers.get("x-submitter") or "").strip()[:200]
+    callback_url, callback_ref = "", (request.headers.get("x-callback-ref") or "").strip()[:100]
+    asked = (request.headers.get("x-callback-url") or "").strip()
+    if asked:
+        if not service_keys.callback_hosts(key):
+            raise _error(400, "callbacks_not_allowed", "Callbacks are not enabled for this key.")
+        callback_url = service_keys.check_callback_url(key, asked) or ""
+        if not callback_url:
+            raise _error(400, "bad_callback", "The callback address must be an https address on a host listed for this key.")
     processed_dir = _config.load().processed_dir_path()
     folder = scratch.make_job_dir(scratch.root(processed_dir))
     writer = intake_service.UploadWriter(processed_dir, "upload.pdf", into=folder, max_page_count=max_pages())
@@ -78,7 +86,7 @@ async def submit(request: Request, key: str = Depends(require_service_key)) -> R
         async for chunk in request.stream():
             writer.write(chunk)
         await run_in_threadpool(writer.finish)
-        job = await run_in_threadpool(lambda: job_service.enqueue_checklist(folder, submitter=submitter, requested_by=f"key:{key}", ticket=ticket, key_name=key))
+        job = await run_in_threadpool(lambda: job_service.enqueue_checklist(folder, submitter=submitter, requested_by=f"key:{key}", ticket=ticket, key_name=key, callback_url=callback_url, callback_ref=callback_ref))
     except IntakeError as e:
         writer.abort()
         scratch.wipe(folder)

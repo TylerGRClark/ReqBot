@@ -139,3 +139,24 @@ def callback_hosts(name: str) -> list[str]:
         if e["name"].lower() == (name or "").lower():
             return list(e["callback_hosts"])
     return []
+
+
+MAX_CALLBACK_URL = 500
+
+
+def check_callback_url(name: str, url: str) -> str | None:
+    """The URL to call back, cleaned, if this key may use it; None otherwise. Only https, no user name or password, the default port, and a host that is exactly one of the key's listed
+    callback hosts (nothing is ever called that an operator did not list). The fragment is dropped."""
+    from urllib.parse import urlsplit, urlunsplit
+    if not url or len(url) > MAX_CALLBACK_URL or any(ord(c) < 33 or ord(c) > 126 for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        host, port = (parts.hostname or "").lower(), parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None or port not in (None, 443) or not host:
+        return None
+    if host not in callback_hosts(name):
+        return None
+    return urlunsplit(("https", host, parts.path or "/", parts.query, ""))
