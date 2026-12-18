@@ -96,6 +96,24 @@ def test_a_bad_file_is_refused_with_a_code_and_leaves_nothing(env, data, status,
     assert env.folders() == [] and env.store.list_jobs() == []
 
 
+@pytest.mark.parametrize("code, status, detail", [
+    ("wall_down", 503, "The container wall is switched on but its runner is not running (spool /var/lib/reqbot/wall)"),
+    ("unreadable", 422, "pdfium said: could not open /tmp/reqbot-secret/upload.pdf at 10.1.2.3"),
+    ("something_new", 500, "internal detail 10.9.9.9"),
+])
+def test_a_refusal_never_passes_server_details_to_the_caller(env, monkeypatch, code, status, detail):
+    from services import intake_service
+
+    def broken(path):
+        raise intake_service.IntakeError(code, detail, status)
+
+    monkeypatch.setattr(intake_service, "page_count", broken)
+    r = env.submit()
+    assert r.status_code == status and r.json()["detail"]["code"] == code
+    assert "/var/lib" not in r.text and "10." not in r.text and "pdfium" not in r.text and "/tmp" not in r.text
+    assert env.folders() == [] and env.store.list_jobs() == []
+
+
 def test_the_page_cap_and_the_size_cap_are_enforced(env, monkeypatch):
     monkeypatch.setenv("REQBOT_CHECKLIST_MAX_PAGES", "2")
     r = env.submit(tiny_pdf(3))

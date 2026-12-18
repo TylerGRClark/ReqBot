@@ -4,6 +4,7 @@ Nothing is kept: the PDF, the working files and the record are deleted when the 
 (`reqbot service-key add`), which identifies the calling **server**; a ticket works only with the key that made it, and an unknown ticket, another key's ticket and an expired one
 all look the same (404). The file's name is not kept, and the answers never include internal addresses or error text.
 """
+import logging
 import os
 import secrets
 
@@ -18,6 +19,7 @@ from services import intake_service, job_service
 from services.intake_service import IntakeError
 from services.job_service import JobAlreadyQueued, JobQueueFull
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/checklists")
 ENV_SWITCH = "REQBOT_PUBLIC_CHECKLISTS"
 ENV_MAX_PAGES = "REQBOT_CHECKLIST_MAX_PAGES"
@@ -32,6 +34,22 @@ def max_pages() -> int:
     except ValueError:
         return DEFAULT_MAX_PAGES
     return value if value > 0 else DEFAULT_MAX_PAGES
+
+
+# What a caller is told about a refused upload. The intake messages can carry server details (a folder path from the container wall, the reader's own words), so only the two that
+# are built from numbers alone pass through; the rest are fixed sentences and the detail stays in the server's log.
+_PUBLIC_MESSAGES = {
+    "not_pdf": "The file is not a PDF.",
+    "bad_name": "The file is not a PDF.",
+    "unreadable": "The file could not be read as a PDF.",
+    "wall_down": "The service cannot read files right now. Please try again later.",
+}
+
+
+def _public_message(e: IntakeError) -> str:
+    if e.code in ("too_large", "too_many_pages"):
+        return e.message
+    return _PUBLIC_MESSAGES.get(e.code, "The file could not be accepted.")
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -64,7 +82,8 @@ async def submit(request: Request, key: str = Depends(require_service_key)) -> R
     except IntakeError as e:
         writer.abort()
         scratch.wipe(folder)
-        raise _error(e.status, e.code, e.message) from None
+        log.warning("checklist upload refused: %s (%s)", e.code, e.message)   # the detail stays here; the caller gets a fixed sentence
+        raise _error(e.status, e.code, _public_message(e)) from None
     except JobQueueFull:
         scratch.wipe(folder)
         raise _error(429, "queue_full", "Too many checklists are waiting. Please try again in a few minutes.") from None
