@@ -333,6 +333,36 @@ If a component requests a missing asset, prepare it on staging and repeat the
 qualification. Test again after changing package versions, models, or enabled
 extras; a warm cache for one configuration does not qualify every configuration.
 
+## Reading PDFs from outside
+
+Only needed if PDFs reach ReqBot from sources you do not control; what the layers do is in [Architecture](ARCHITECTURE.md#files-from-outside). Two switches, both off by default.
+
+### The sealed reader (`REQBOT_SEALED_READ=1`)
+
+1. Download Docling's models once, about 1.3 GB (the Docker image does not include them): `docling-tools models download -o /path/to/models`. On an air-gapped host, do this on the staging host and carry the folder across.
+2. Set, for the ingest process: `REQBOT_SEALED_READ=1` and `DOCLING_ARTIFACTS_PATH=/path/to/models` (a read-only mount is fine).
+3. Give ingest at least 6 GB of memory (Docling used about 5 GB and four cores on a 3-page test). Do not set `REQBOT_SEALED_READ_MEMORY_MB` small.
+4. Ingest one known PDF and compare with an in-process run; the document and chunks should be identical.
+
+### The container wall (`REQBOT_SEALED_WALL_DIR`)
+
+Adds one small always-on process, the runner (a few megabytes idle; the 5 GB reader exists only while a PDF is being read). It implies the sealed reader.
+
+1. Do steps 1 and 3 above. The runner mounts the models folder read-only into each container.
+2. Create the spool folder and a shared group; the runner's user and the app's user must both be in it (or run both as one user). Mode `2770`, group-owned. The runner sets its own subfolder modes explicitly.
+3. Give **only the runner's user** access to Docker, never the app's: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.
+4. Start the runner on the host: `python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest`, or install `deploy/reqbot-wall-runner.service`. The image must hold the same ReqBot code as the app: rebuild both together.
+5. Set `REQBOT_SEALED_WALL_DIR=/var/lib/reqbot/wall` for the app. In Compose, uncomment the two wall lines in `docker-compose.example.yml` so the app and the runner share the folder.
+6. Ingest a known PDF. `docker ps` should show a `reqbot-wall-<id>` container while it runs and none afterward.
+
+At the edges: the upload's page count also runs inside the wall (about a second), so no PDF is opened by the app or by a child of the app. If an admin cancels an ingest or the app dies, the runner notices
+within about 20 seconds and kills the container. Page counts have their own lane and never wait behind a conversion; reads run one at a time (a waiting read is not timed out for up to
+`REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours). On startup the runner removes wall containers left by a crash. If the runner is down when a PDF arrives, the upload is refused with HTTP 503 `wall_down`.
+To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner.
+
+Verified on a development host with real Docker: a hostile PDF read in about 20 seconds; from inside the container, network and DNS access, writes to the app, input, models and system folders, running
+programs from temp space, reaching the Docker socket or the host's files, and raising privileges were all blocked. Only the output folder was writable.
+
 ## Network access
 
 `reqbot serve` binds to `127.0.0.1:8000` by default. Compose starts the process

@@ -1,13 +1,13 @@
-# Hostile PDF intake: build plan (DRAFT, awaiting owner approval and review)
+# Hostile PDF intake: build plan
 
-*2026-12-17. Source: the owner's research report "Securing Untrusted PDF Ingestion for Text Extraction and Qdrant Vector Pipelines" (23 pages; read in full). Nothing below is built. Treat the research's CVE numbers and prices as unverified until checked; the design logic stands without them.*
+*2026-12-17. Source: the owner's research report "Securing Untrusted PDF Ingestion for Text Extraction and Qdrant Vector Pipelines" (23 pages; read in full). **Status, 2026-12-18:** the sealed reader, container wall, hidden-text check (changed to hold-and-approve, below), invisible-character scrub and adversarial tests are built and merged; the finished behavior is described in [Architecture](ARCHITECTURE.md#files-from-outside), [Deployment](DEPLOYMENT.md#reading-pdfs-from-outside) and [Operations](OPERATIONS.md#files-from-outside-what-you-own). **Not built:** customer accounts, per-customer tagging and a separate collection for uploads (parked: they need authentication and authorization, a project of its own), a Qdrant API key and quotas, a signed runner image. The text below is the original design and is kept for the reasoning. Treat the research's CVE numbers and prices as unverified until checked; the design logic stands without them.*
 
 ## Decisions already made (project owner, 2026-12-17)
 
 1. **One path for every file.** No "is this file suspicious" router. Rejected: pixel-flatten + OCR for any file (loses exact wording; text fidelity is not negotiable) and the hybrid two-track router (a judging layer he does not want).
 2. **Full-strength extraction.** Docling runs as it does today, inside the sealed worker. No quality trade for safety.
 3. **Light resources.** No new virtual machine per file. One sealed worker, one file at a time, wiped after each.
-4. **A simple hidden-text check is wanted** (no model). If a file has hidden text, the document is **dropped with a plain error message** saying why, shown to admins and, where relevant, to the uploader.
+4. **A simple hidden-text check is wanted** (no model). If a file has hidden text, the document is **dropped with a plain error message** saying why, shown to admins and, where relevant, to the uploader. *(Changed 2026-12-18: by default the file is instead held for an admin to approve or leave rejected, because honest scans, watermarks and forms can trip the check; 3 of the 97 library PDFs did. A strict setting still drops outright.)*
 5. **Sysadmin workload must be understood and documented** (see section 7). Documentation is updated with the change, plus a closing cleanup pass.
 
 ## 1. Where things stand today (checked in code)
