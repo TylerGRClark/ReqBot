@@ -18,7 +18,7 @@ services:
     # actually work: `docker load` on the offline machine populates this exact tag, so the
     # subsequent `docker compose up -d` there runs the loaded image rather than trying (and
     # failing, with no source checkout or build tools) to build it (Codex review, PR #109).
-    image: reqbot:latest
+    image: ${REQBOT_IMAGE:-reqbot:latest}
     # No auth exists in the API layer yet (Phase 26+). Publishing only to the host's own
     # loopback keeps this at the exact same reachability as `reqbot serve`'s own
     # 127.0.0.1 default — zero regression out of the box. Widening this to 0.0.0.0:8000
@@ -48,7 +48,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   # The container wall's runner: the ONLY container with the Docker socket (the ReqBot app above never has it). It watches the shared folder and starts one sealed container per PDF
-  # (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps), from the same reqbot:latest image. Treat the socket as root on the host: this container does
+  # (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps), from the same ReqBot image as the app (REQBOT_IMAGE, default reqbot:latest). Treat the socket as root on the host: this container does
   # nothing but run the small, audited deploy/wall_runner.py, drops every privilege it does not need, and has a read-only filesystem. Remove this service to run without the wall.
   wall-runner:
     build:
@@ -56,7 +56,7 @@ services:
       dockerfile: deploy/Dockerfile.wall-runner
     image: reqbot-wall-runner:latest
     restart: unless-stopped
-    command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "reqbot:latest"]
+    command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "${REQBOT_IMAGE:-reqbot:latest}"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}

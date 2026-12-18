@@ -294,13 +294,15 @@ Use additional samples to exercise required OCR/table paths. If deploying
 optional extras, prepare their packages/resources/models and exercise them
 as well; the stock Dockerfile installs base dependencies only.
 
-Stop the ReqBot service and capture its warmed writable layer:
+Stop the ReqBot service and capture its warmed writable layer. The Compose example also starts the container wall's runner (`reqbot-wall-runner:latest`, built by `docker compose up`), which the
+offline host needs too:
 
 ```bash
 REQBOT_STAGE_CONTAINER=$(docker compose ps -q reqbot)
 docker compose stop reqbot
 docker commit "$REQBOT_STAGE_CONTAINER" reqbot:offline
 docker save reqbot:offline | gzip > reqbot-offline.tar.gz
+docker save reqbot-wall-runner:latest | gzip > wall-runner-image.tar.gz
 docker pull qdrant/qdrant:v1.17.1
 docker save qdrant/qdrant:v1.17.1 | gzip > qdrant-image.tar.gz
 ```
@@ -314,12 +316,12 @@ same model names exist at the destination with `ollama list`.
 
 ### Load and start on the offline host
 
-Transfer both image archives and the prepared Compose file. In that file, set
-the ReqBot service image to `reqbot:offline`, set service URLs for the destination,
-and retain the persistent storage mounts. Then:
+Transfer the three image archives and the prepared Compose file. Set `REQBOT_IMAGE=reqbot:offline` (in the shell or a `.env` file next to the Compose file): that one setting points both the
+ReqBot service and the wall runner's sealed containers at the transferred image. Set service URLs for the destination and retain the persistent storage mounts. Then:
 
 ```bash
 gunzip -c reqbot-offline.tar.gz | docker load
+gunzip -c wall-runner-image.tar.gz | docker load
 gunzip -c qdrant-image.tar.gz | docker load
 docker compose config
 docker compose up -d --no-build --pull never
@@ -352,7 +354,7 @@ Adds one small always-on process, the runner (a few megabytes idle; the 5 GB rea
 its own small container (`deploy/Dockerfile.wall-runner`: Python plus the Docker client, nothing else) and is the **only** container with the Docker socket; the app never has it. Treat that socket as root
 on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no capabilities and no new privileges, and starts each sealed container from a fixed command
 that nothing in a request can change. The app and the runner share one folder, `/var/lib/reqbot/wall` on the host unless you set `REQBOT_WALL_SPOOL` (in the shell or a `.env` file next to the compose file); it is
-mounted at the same path in both containers and is created on first start. The sealed containers use the `reqbot:latest` image the app runs, so rebuild once (`docker compose build`) after updating and both
+mounted at the same path in both containers and is created on first start. The sealed containers use the same image the app runs (`REQBOT_IMAGE`, default `reqbot:latest`), so rebuild once (`docker compose build`) after updating and both
 move together. To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead. Checked on a real host: a
 PDF went through a `reqbot-wall-…` container that appeared while it ran and was gone afterward, with none left over.
 

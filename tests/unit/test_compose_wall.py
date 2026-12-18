@@ -35,8 +35,14 @@ def test_the_app_and_the_runner_share_one_folder_at_the_same_path_and_the_app_po
 
 def test_the_runner_starts_its_sealed_containers_from_the_same_image_the_app_runs():
     command = SERVICES["wall-runner"]["command"]
-    assert command[command.index("--image") + 1] == SERVICES["reqbot"]["image"] == "reqbot:latest"
+    image = "${REQBOT_IMAGE:-reqbot:latest}"
+    assert command[command.index("--image") + 1] == SERVICES["reqbot"]["image"] == image      # one setting moves both (an air-gapped host sets REQBOT_IMAGE=reqbot:offline)
     assert "reqbot" in SERVICES["wall-runner"]["depends_on"]          # the image exists before the runner needs it
+
+
+def test_the_runner_image_is_built_here_so_an_offline_bundle_can_carry_it():
+    runner = SERVICES["wall-runner"]
+    assert runner["image"] == "reqbot-wall-runner:latest" and runner["build"]["dockerfile"] == "deploy/Dockerfile.wall-runner"
 
 
 def test_the_runner_container_is_locked_down_as_far_as_it_can_be():
