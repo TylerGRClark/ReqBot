@@ -10,7 +10,10 @@ import pytest
 
 from core import service_keys as sk
 from services import job_service as js
-from tests.unit.test_public_checklists_api import Env, tiny_pdf  # noqa: F401  (the fixture below builds on the same pieces)
+from tests.unit.test_public_checklists_api import (  # noqa: F401  (the fixture below builds on the same pieces)
+    Env,
+    tiny_pdf,
+)
 
 # -- the address rules ------------------------------------------------------------------------------------------
 
