@@ -37,7 +37,10 @@ ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 INPUT_NAME = "document.pdf"
 REQUEST_NAME = "request.json"
 RESULT_NAME = "result.json"
-OUTPUT_NAMES = ("document.json", "hidden_text.json")
+OUTPUT_NAMES = ("document.json", "hidden_text.json", "pages.json")
+MODES = ("read", "pages")             # read: convert to a document; pages: only count the pages (the upload check)
+ALIVE_DIR = "alive"
+ALIVE_MAX_AGE_SECONDS = 20.0
 MAX_REQUEST_BYTES = 4096
 MAX_STDERR_CHARS = 2000
 STDERR_KEEP_BYTES = 8192
@@ -71,7 +74,7 @@ def container_name(job_id: str) -> str:
     return f"reqbot-wall-{job_id}"
 
 
-def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[int]) -> list[str]:
+def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[int], mode: str = "read") -> list[str]:
     """The one Docker command, a fixed template. Only the job id (pattern-checked), one folder the runner made, and integers vary."""
     if not ID_PATTERN.match(job_id):
         raise ValueError("bad job id")
@@ -91,6 +94,10 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[in
         "--entrypoint", "python", cfg.image,
         "-m", "pipeline.sealed_read", f"/in/{INPUT_NAME}", "-",
     ]
+    if mode == "pages":
+        cmd += ["--pages-only"]
+    elif mode != "read":
+        raise ValueError("bad mode")
     if max_pages:
         cmd += ["--max-pages", str(int(max_pages))]
     return cmd
@@ -161,12 +168,14 @@ def read_request(job_dir: Path) -> Optional[dict]:
         data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, dict) or data.get("version") != PROTOCOL_VERSION:
             return None
-        max_pages, timeout = data.get("max_pages"), data.get("timeout_seconds")
+        max_pages, timeout, mode = data.get("max_pages"), data.get("timeout_seconds"), data.get("mode", "read")
+        if mode not in MODES:
+            return None
         if max_pages is not None and not (isinstance(max_pages, int) and not isinstance(max_pages, bool) and 1 <= max_pages <= 100000):
             return None
         if timeout is not None and not (isinstance(timeout, int) and not isinstance(timeout, bool) and 1 <= timeout <= 10 ** 6):
             return None
-        return {"max_pages": max_pages, "timeout": timeout}
+        return {"max_pages": max_pages, "timeout": timeout, "mode": mode}
     except (ValueError, UnicodeDecodeError):
         return None
 
@@ -193,7 +202,7 @@ def _tidy(text: str, limit: int = MAX_STDERR_CHARS) -> str:
     return "".join(c if (c.isprintable() or c == "\n") else "?" for c in text)[-limit:]
 
 
-def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None], stdout_file: Path, stdout_cap: int) -> tuple[int, str]:
+def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None], stdout_file: Path, stdout_cap: int, should_abort: Optional[Callable[[], bool]] = None) -> tuple[int, str]:
     """Run the container; on timeout kill the container itself (killing the docker client alone would leave it running).
 
     Everything the reader says is hostile and unbounded. Its standard output is written to `stdout_file` up to `stdout_cap` bytes (past that the container is killed),
@@ -237,14 +246,22 @@ def default_executor(cmd: list[str], timeout: float, kill: Callable[[], None], s
     threads = [threading.Thread(target=drain_err, daemon=True), threading.Thread(target=drain_out, daemon=True)]
     for t in threads:
         t.start()
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _stop()                                          # a failing kill must never leave the client process unreaped
-        proc.wait()
-        for t in threads:
-            t.join(timeout=10)
-        return 124, "The sealed reader ran too long and was stopped."
+    deadline = time.monotonic() + timeout
+    aborted = False
+    while True:
+        try:
+            proc.wait(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            if should_abort is not None and should_abort():
+                aborted = True                           # the app that asked for this read has gone away (cancelled, crashed): do not keep the machine busy for it
+            elif time.monotonic() < deadline:
+                continue
+            _stop()                                      # a failing kill must never leave the client process unreaped
+            proc.wait()
+            for t in threads:
+                t.join(timeout=10)
+            return (126, "The requesting application went away; the sealed reader was stopped.") if aborted else (124, "The sealed reader ran too long and was stopped.")
     for t in threads:
         t.join(timeout=10)
     if over.is_set():
@@ -288,7 +305,7 @@ def extract_frame(frame_file: Path, dest_dir: Path, cap_each: int) -> list[str]:
     return names
 
 
-def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, frame_file: Optional[Path]) -> None:
+def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, frame_file: Optional[Path], required: str = "document.json") -> None:
     """Publish the result: done/<id>/result.json, plus only the named output files taken from the reader's stream, each size-capped.
 
     Everything is built and given its final modes inside a folder only the runner can reach (spool/run is private), and only then moved into done/ with one atomic
@@ -301,8 +318,8 @@ def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, f
     if ok and frame_file is not None:
         try:
             names = extract_frame(frame_file, stage / "out", cfg.max_output_bytes)
-            if "document.json" not in names:
-                raise ValueError("no document")
+            if required not in names:
+                raise ValueError(f"no {required}")
         except (ValueError, OSError) as e:
             ok, returncode, message = False, 3, f"The sealed reader's output was refused ({e})."
             shutil.rmtree(stage / "out", ignore_errors=True)
@@ -316,6 +333,14 @@ def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, f
     os.chmod(stage, 0o775)
     shutil.rmtree(done, ignore_errors=True)
     os.rename(stage, done)
+
+
+def submitter_alive(cfg: Config, job_id: str, now: Optional[float] = None) -> bool:
+    """Whether the app that submitted this job is still there: it touches spool/alive/<id> every couple of seconds while it waits. Only the modification time is read."""
+    try:
+        return ((now or time.time()) - os.lstat(cfg.spool / ALIVE_DIR / job_id).st_mtime) <= ALIVE_MAX_AGE_SECONDS
+    except OSError:
+        return False
 
 
 def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> None:
@@ -333,6 +358,9 @@ def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> 
             _finish(cfg, job_id, False, 2, reason, None)
             return
         request = read_request(work)
+        if not submitter_alive(cfg, job_id):
+            _finish(cfg, job_id, False, 126, "The requesting application went away before the read started.", None)
+            return
         # Everything the container touches lives under run/<id>, a folder only the runner can reach. The submitter may still hold an open handle on its own job folder
         # (a compromised app can keep one after the rename), so nothing privileged is ever done with a path inside it: the PDF is copied out through a no-follow
         # descriptor, then the submitter's folder is deleted.
@@ -349,11 +377,11 @@ def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> 
         os.chmod(in_dir, 0o755)
         os.chmod(in_dir / INPUT_NAME, 0o644)
         timeout = min(request["timeout"] or cfg.default_timeout, cfg.max_timeout)
-        cmd = build_command(cfg, job_id, in_dir, request["max_pages"])
+        cmd = build_command(cfg, job_id, in_dir, request["max_pages"], request["mode"])
         kill = lambda: subprocess.run([cfg.docker, "kill", container_name(job_id)], capture_output=True, timeout=30)   # noqa: E731
         stream = run / "stream.bin"                      # the reader's standard output, written by the runner, read back only through extract_frame
-        rc, err = executor(cmd, timeout + 30, kill, stream, 2 * cfg.max_output_bytes + MAX_FRAME_HEADER + 64)
-        _finish(cfg, job_id, rc == 0, rc, err if rc != 0 else "", stream if rc == 0 and stream.is_file() else None)
+        rc, err = executor(cmd, timeout + 30, kill, stream, 2 * cfg.max_output_bytes + MAX_FRAME_HEADER + 64, lambda: not submitter_alive(cfg, job_id))
+        _finish(cfg, job_id, rc == 0, rc, err if rc != 0 else "", stream if rc == 0 and stream.is_file() else None, "pages.json" if request["mode"] == "pages" else "document.json")
     except Exception as e:                               # a runner that dies on one bad job would starve every later one
         try:
             _finish(cfg, job_id, False, 1, f"The runner could not run this job ({type(e).__name__}).", None)
@@ -368,7 +396,7 @@ def collect_garbage(cfg: Config, now: Optional[float] = None) -> int:
     """Remove folders older than the retention time (abandoned uploads, results nobody collected). Returns how many."""
     now = now or time.time()
     removed = 0
-    for sub in ("incoming", "work", "run", "done"):
+    for sub in ("incoming", "work", "run", "done", ALIVE_DIR):
         base = cfg.spool / sub
         if not base.is_dir():
             continue
@@ -401,8 +429,12 @@ def _beat(cfg: Config, stop: threading.Event) -> None:
 
 
 def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Callable = default_executor) -> None:
-    for sub in ("incoming", "work", "done"):
+    for sub in ("incoming", "work", "done", ALIVE_DIR):
         (cfg.spool / sub).mkdir(parents=True, exist_ok=True)
+    # Explicit modes, so the result does not depend on the starting shell's umask. The app (another user in the same group) writes jobs into incoming/, its liveness
+    # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
+    for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
+        os.chmod(cfg.spool / sub, mode)
     stop = threading.Event()
     threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     try:

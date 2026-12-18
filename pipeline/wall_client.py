@@ -13,17 +13,22 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 ENV_WALL_DIR = "REQBOT_SEALED_WALL_DIR"
 PROTOCOL_VERSION = 1                      # must match deploy/wall_runner.py (a test checks)
 INPUT_NAME = "document.pdf"
 REQUEST_NAME = "request.json"
 RESULT_NAME = "result.json"
-OUTPUT_NAMES = ("document.json", "hidden_text.json")
+OUTPUT_NAMES = ("document.json", "hidden_text.json", "pages.json")
+MODES = ("read", "pages")
+ALIVE_DIR = "alive"
+ALIVE_TOUCH_SECONDS = 2.0
 HEARTBEAT_NAME = "runner.heartbeat"
 HEARTBEAT_MAX_AGE_SECONDS = 60
 POLL_SECONDS = 0.5
@@ -61,8 +66,12 @@ def _result(spool: Path, job_id: str) -> Optional[dict]:
         return None
 
 
-def run(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
-    """Run one PDF through the wall. Places document.json at `out_json` and hidden_text.json beside it. Same shape as a local child's result.
+@contextmanager
+def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iterator[tuple[dict, Path]]:
+    """Submit one job and wait for its result. Yields (result, the done/<id>/out folder); everything is removed afterwards.
+
+    While waiting, a thread touches spool/alive/<id> every couple of seconds. If this process is stopped (the admin cancels the ingest, the host restarts), the mark goes
+    stale and the runner kills the container instead of finishing a read nobody will collect.
 
     Raises RuntimeError if the runner is not running, subprocess.TimeoutExpired if no result arrives in time."""
     spool = wall_dir()
@@ -72,17 +81,32 @@ def run(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> 
         raise RuntimeError(f"The container wall is switched on but its runner is not running (no recent heartbeat in {spool}). Start the wall runner, "
                            f"or unset {ENV_WALL_DIR} to read without it.")
     job_id = uuid.uuid4().hex
+    alive = spool / ALIVE_DIR / job_id
+    (spool / ALIVE_DIR).mkdir(exist_ok=True)
+    alive.touch()
     staging = spool / "incoming" / f".{job_id}.tmp"
     staging.mkdir(parents=True)
+    stop = threading.Event()
+
+    def keep_alive() -> None:
+        while not stop.wait(ALIVE_TOUCH_SECONDS):
+            try:
+                alive.touch()
+            except OSError:
+                pass
+
     try:
         shutil.copyfile(pdf, staging / INPUT_NAME)
-        (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "max_pages": max_pages, "timeout_seconds": int(timeout)}), encoding="utf-8")
+        (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "mode": mode, "max_pages": max_pages, "timeout_seconds": int(timeout)}), encoding="utf-8")
         os.chmod(staging, 0o775)                               # the runner may run as another user in the same group (see docs/UNTRUSTED_UPLOADS.md)
         for name in (INPUT_NAME, REQUEST_NAME):
             os.chmod(staging / name, 0o664)
+        threading.Thread(target=keep_alive, daemon=True).start()
         os.rename(staging, spool / "incoming" / job_id)       # appears complete or not at all
     except BaseException:
+        stop.set()
         shutil.rmtree(staging, ignore_errors=True)
+        alive.unlink(missing_ok=True)
         raise
     deadline = time.monotonic() + timeout + RESULT_GRACE_SECONDS
     try:
@@ -93,13 +117,36 @@ def run(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> 
             if time.monotonic() > deadline:
                 raise subprocess.TimeoutExpired("wall", timeout)
             time.sleep(POLL_SECONDS)
-        done = spool / "done" / job_id / "out"
-        if res["ok"]:
-            for name in OUTPUT_NAMES:
-                src = done / name
-                if src.is_file() and not src.is_symlink():
-                    shutil.copyfile(src, out_json if name == "document.json" else out_json.with_name(name))
-        return subprocess.CompletedProcess(["wall", job_id], 0 if res["ok"] else (res["returncode"] or 1), stdout="", stderr=res["stderr_tail"])
+        yield res, spool / "done" / job_id / "out"
     finally:
+        stop.set()
+        alive.unlink(missing_ok=True)
         shutil.rmtree(spool / "done" / job_id, ignore_errors=True)
         shutil.rmtree(spool / "incoming" / job_id, ignore_errors=True)    # if the runner never claimed it, do not leave a hostile PDF lying around
+
+
+def run(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
+    """Run one PDF through the wall. Places document.json at `out_json` and hidden_text.json beside it. Same shape as a local child's result."""
+    with _job(pdf, max_pages, timeout, "read") as (res, out):
+        if res["ok"]:
+            for name in ("document.json", "hidden_text.json"):
+                src = out / name
+                if src.is_file() and not src.is_symlink():
+                    shutil.copyfile(src, out_json if name == "document.json" else out_json.with_name(name))
+        return subprocess.CompletedProcess(["wall", "read"], 0 if res["ok"] else (res["returncode"] or 1), stdout="", stderr=res["stderr_tail"])
+
+
+def count_pages(pdf: Path, timeout: float = 120) -> int:
+    """The page count of a PDF, read inside the wall (the upload check). Raises ValueError with a plain reason if it cannot be read,
+    RuntimeError if the runner is not running, subprocess.TimeoutExpired if no answer arrives in time."""
+    with _job(pdf, None, timeout, "pages") as (res, out):
+        src = out / "pages.json"
+        if not res["ok"] or not src.is_file() or src.is_symlink() or src.stat().st_size > 256:
+            raise ValueError("The file could not be read as a PDF.")
+        try:
+            pages = json.loads(src.read_text(encoding="utf-8"))["pages"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError("The file could not be read as a PDF.") from None
+        if not isinstance(pages, int) or isinstance(pages, bool) or pages < 0:
+            raise ValueError("The file could not be read as a PDF.")
+        return pages

@@ -21,7 +21,7 @@ _spec.loader.exec_module(wr)
 @pytest.fixture
 def spool(tmp_path, monkeypatch):
     s = tmp_path / "spool"
-    for sub in ("incoming", "work", "done"):
+    for sub in ("incoming", "work", "done", "alive"):
         (s / sub).mkdir(parents=True)
     (s / wall_client.HEARTBEAT_NAME).touch()
     monkeypatch.setenv(wall_client.ENV_WALL_DIR, str(s))
@@ -55,7 +55,7 @@ def frame(files):
     return wr.FRAME_MAGIC + header + b"".join(files.values())
 
 
-def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
+def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
     stdout_file.write_bytes(frame({"document.json": b'{"doc": 1}', "hidden_text.json": b'{"pages_checked": 1, "findings": []}'}))
     return 0, ""
 
@@ -64,6 +64,8 @@ def test_the_two_sides_agree_on_the_protocol():
     assert wall_client.PROTOCOL_VERSION == wr.PROTOCOL_VERSION
     assert (wall_client.INPUT_NAME, wall_client.REQUEST_NAME, wall_client.RESULT_NAME) == (wr.INPUT_NAME, wr.REQUEST_NAME, wr.RESULT_NAME)
     assert wall_client.OUTPUT_NAMES == wr.OUTPUT_NAMES and wall_client.HEARTBEAT_NAME == wr.HEARTBEAT_NAME
+    assert wall_client.MODES == wr.MODES and wall_client.ALIVE_DIR == wr.ALIVE_DIR
+    assert wall_client.ALIVE_TOUCH_SECONDS * 3 < wr.ALIVE_MAX_AGE_SECONDS
     assert wall_client.HEARTBEAT_MAX_AGE_SECONDS > 3 * wr.HEARTBEAT_SECONDS
 
 
@@ -91,7 +93,7 @@ def test_a_pdf_goes_through_the_wall_and_the_outputs_land_where_the_reader_expec
 def test_the_request_the_runner_sees_carries_the_page_limit(spool, pdf, tmp_path):
     seen = {}
 
-    def spy(cmd, timeout, kill, stdout_file, stdout_cap):
+    def spy(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
         seen["cmd"] = cmd
         return ok_executor(cmd, timeout, kill, stdout_file, stdout_cap)
 
@@ -154,3 +156,93 @@ def test_the_runner_keeps_a_heartbeat_while_it_serves(tmp_path):
     cfg = wr.Config(spool=tmp_path / "spool", models=tmp_path)
     wr.serve(cfg, once=True)
     assert wall_client.runner_alive(cfg.spool)
+
+
+def pages_executor(count):
+    def run(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
+        assert "--pages-only" in cmd
+        stdout_file.write_bytes(frame({"pages.json": json.dumps({"pages": count}).encode()}))
+        return 0, ""
+    return run
+
+
+def test_the_page_count_comes_back_from_inside_the_wall(spool, pdf, tmp_path):
+    stop = start_runner(spool, tmp_path, pages_executor(42))
+    try:
+        assert wall_client.count_pages(pdf, 30) == 42
+    finally:
+        stop.set()
+    assert list((spool / "done").iterdir()) == [] and list((spool / "alive").iterdir()) == []
+
+
+def test_an_unreadable_pdf_in_the_wall_is_a_plain_refusal(spool, pdf, tmp_path):
+    stop = start_runner(spool, tmp_path, lambda *a: (1, "PdfiumError: Failed to load document"))
+    try:
+        with pytest.raises(ValueError, match="could not be read as a PDF"):
+            wall_client.count_pages(pdf, 30)
+    finally:
+        stop.set()
+
+
+def test_the_intake_page_count_goes_through_the_wall_when_it_is_on(spool, pdf, tmp_path, monkeypatch):
+    from services import intake_service
+
+    monkeypatch.setattr(intake_service, "run_probe", lambda *a, **k: pytest.fail("the PDF must not be opened outside the wall"))
+    stop = start_runner(spool, tmp_path, pages_executor(7))
+    try:
+        assert intake_service.page_count(pdf) == 7
+    finally:
+        stop.set()
+
+
+def test_the_intake_page_count_reports_a_dead_runner_as_a_service_problem_not_a_bad_file(spool, pdf):
+    from services import intake_service
+
+    (spool / wall_client.HEARTBEAT_NAME).unlink()
+    with pytest.raises(intake_service.IntakeError) as e:
+        intake_service.page_count(pdf)
+    assert e.value.code == "wall_down" and e.value.status == 503
+
+
+def test_the_client_keeps_its_liveness_mark_fresh_while_it_waits_and_removes_it_after(spool, pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(wall_client, "ALIVE_TOUCH_SECONDS", 0.1)
+    seen = {}
+
+    def slow(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
+        mark = next((spool / "alive").iterdir())
+        first = mark.stat().st_mtime
+        time.sleep(0.6)
+        seen["refreshed"] = mark.stat().st_mtime > first
+        return pages_executor(3)(cmd, timeout, kill, stdout_file, stdout_cap)
+
+    stop = start_runner(spool, tmp_path, slow)
+    try:
+        assert wall_client.count_pages(pdf, 30) == 3
+    finally:
+        stop.set()
+    assert seen["refreshed"] is True and list((spool / "alive").iterdir()) == []
+
+
+def test_a_runner_stops_a_read_whose_client_died(spool, pdf, tmp_path, monkeypatch):
+    """The client stops touching its mark (as a cancelled ingest would); the runner's abort check turns true and the read is stopped."""
+    monkeypatch.setattr(wall_client, "ALIVE_TOUCH_SECONDS", 3600)         # this client never refreshes its mark: it behaves like a stopped process
+    monkeypatch.setattr(wr, "ALIVE_MAX_AGE_SECONDS", 0.3)
+    outcome = {}
+
+    def wait_for_abort(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
+        for _ in range(100):
+            if should_abort():
+                outcome["aborted"] = True
+                return 126, "The requesting application went away; the sealed reader was stopped."
+            time.sleep(0.05)
+        outcome["aborted"] = False
+        return 0, ""
+
+    stop = start_runner(spool, tmp_path, wait_for_abort)
+    try:
+        wall_client.count_pages(pdf, 30)
+    except ValueError:
+        pass
+    finally:
+        stop.set()
+    assert outcome["aborted"] is True

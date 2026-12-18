@@ -34,11 +34,16 @@ Settings (environment only): `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (3600), `REQBO
 The wall adds one small always-on process, the runner (a few megabytes while idle; the 5 GB reader exists only while a PDF is being read). It is off unless you set `REQBOT_SEALED_WALL_DIR`.
 
 1. Do steps 1 and 3 above (models, memory). The runner mounts the models folder read-only into each container.
-2. Create the spool folder and a shared group: the runner's user and the app's user must both be in it (or run both as the same user). Mode `2770`, group-owned.
+2. Create the spool folder and a shared group: the runner's user and the app's user must both be in it (or run both as the same user). Mode `2770`, group-owned. The runner sets the modes of its own subfolders explicitly (so the shell's `umask` does not matter).
 3. Give **only the runner's user** access to Docker. Never the app's user: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.
 4. Start the runner: `python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest`, or install `deploy/reqbot-wall-runner.service`.
 5. Set `REQBOT_SEALED_WALL_DIR=/var/lib/reqbot/wall` for the app (in Docker, mount the same folder, as in `docker-compose.example.yml`).
 6. Ingest a known PDF. Check `docker ps` shows a `reqbot-wall-<id>` container while it runs and none afterward.
+
+What happens at the edges:
+- The upload page-count check also runs inside the wall (about a second per file), so with the wall on no PDF is ever opened by the app or by a child of the app.
+- If an admin cancels an ingest, or the app dies, the runner notices within about 20 seconds (the app refreshes a mark in `alive/` every 2 s while it waits) and kills that container, so a cancelled read does not keep the machine busy. Verified with a real 23-page PDF: the container was gone 20 s after the app was killed, long before the read would have finished.
+- If the runner is down when a PDF arrives, the upload is refused with a plain "wall is not running" message (HTTP 503); nothing is read outside the wall.
 
 To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner. The runner image must contain the same ReqBot code as the app (rebuild both together).
 
@@ -53,7 +58,7 @@ Verified on a development host with real Docker: a hostile PDF went through in a
 | `the sealed reader has no network, and Docling's models are not on disk` | Step 1 or 2 above was skipped. | Download the models and set `DOCLING_ARTIFACTS_PATH`. |
 | `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the file's page count and the host's load; raise the timeout only for a trusted file. |
 | `the sealed reader's document is N MB, over the ... limit` or `did not validate` | The child returned something unexpected. | Treat as suspicious: keep the file, do not retry in-process, look at the job log. |
-| `The container wall is switched on but its runner is not running` | The runner is stopped or its heartbeat is older than a minute. | Start it (`systemctl status reqbot-wall-runner`, then its log). The app never reads without the wall while it is on. |
+| `The container wall is switched on but its runner is not running` (upload error `wall_down`) | The runner is stopped or its heartbeat is older than a minute. | Start it (`systemctl status reqbot-wall-runner`, then its log). The app never reads without the wall while it is on. |
 | Upload refused: `not_pdf`, `too_large`, `too_many_pages`, `unreadable` | Intake checks. | Expected for bad files; the message says why. |
 
 ## Operator duties this adds

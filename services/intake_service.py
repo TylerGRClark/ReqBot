@@ -123,6 +123,16 @@ def run_probe(code: str, *args: str, timeout: float = PAGE_COUNT_TIMEOUT_SECONDS
 
 def page_count(path: Path) -> int:
     """The number of pages, read by an isolated child process (see run_probe). A file that does not open as a PDF, or that takes too long, is refused."""
+    from pipeline import wall_client
+    if wall_client.enabled():      # the container wall is on: the PDF is opened inside it, never in this process or a child of it
+        try:
+            return wall_client.count_pages(Path(path).resolve())
+        except subprocess.TimeoutExpired:
+            raise IntakeError("unreadable", "The file took too long to read as a PDF.", 422) from None
+        except ValueError as e:
+            raise IntakeError("unreadable", str(e), 422) from None
+        except RuntimeError as e:
+            raise IntakeError("wall_down", str(e), 503) from None
     try:
         r = run_probe(_PAGE_COUNT_CODE, str(Path(path).resolve()))   # absolute: the child starts in an empty working folder
     except subprocess.TimeoutExpired:
