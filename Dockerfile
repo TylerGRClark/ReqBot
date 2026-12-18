@@ -47,5 +47,10 @@ COPY --from=frontend /frontend/dist ./frontend/dist
 # The mcp extra rides along so `reqbot mcp --http` (the network door) works in the container; it is off unless started.
 RUN pip install --no-cache-dir ".[mcp]"
 
+# Docling's layout, table and OCR models, downloaded now and matched to the pinned Docling version, so nobody has to fetch or keep a models folder. The sealed reader and the
+# container wall have no network, and this is why they work out of the box. Adds about 1.3 GB. Rebuilding the image (which a Docling bump needs anyway) refreshes them.
+ENV DOCLING_ARTIFACTS_PATH=/opt/reqbot/docling-models
+RUN docling-tools models download -o /opt/reqbot/docling-models
+
 EXPOSE 8000
 CMD ["reqbot", "serve", "--host", "0.0.0.0", "--port", "8000"]

@@ -99,6 +99,13 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     if getattr(args, "progress_json", False):
         _progress.enable()
 
+    from pipeline import docling_models as _models
+    try:
+        _models.ensure()   # a one-time download on a source install; nothing to do in the Docker image
+    except RuntimeError as e:
+        log.error("%s", e)
+        return 1
+
     replace = bool(getattr(args, "replace", False))
     if replace and (getattr(args, "max_chunks", None) is not None or getattr(args, "no_index", False)):
         log.error("--replace needs the whole document indexed: it cannot be combined with --max-chunks or --no-index")
@@ -1836,6 +1843,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     host = getattr(args, "host", "127.0.0.1")
     port = getattr(args, "port", 8000)
+
+    def _prepare_models() -> None:  # Docling's models are fetched at first start, so the first PDF never waits for or needs a download
+        from pipeline import docling_models as _models
+        try:
+            _models.ensure()
+        except RuntimeError as e:
+            log.error("%s", e)
+
+    import threading as _threading
+    _threading.Thread(target=_prepare_models, name="docling-models", daemon=True).start()
     if not getattr(args, "no_runner", False):
         from services import job_service as _jobs
         _jobs.start_background_runner(_job_store())

@@ -12,7 +12,7 @@ User=reqbot-wall
 Group=reqbot
 # Group-writable files in the spool, so the app (a member of group "reqbot") and the runner can hand jobs back and forth.
 UMask=0002
-ExecStart=/usr/bin/python3 /opt/reqbot/deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest
+ExecStart=/usr/bin/python3 /opt/reqbot/deploy/wall_runner.py --spool /var/lib/reqbot/wall --image reqbot:latest
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

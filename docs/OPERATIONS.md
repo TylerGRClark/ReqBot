@@ -300,7 +300,6 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | Keep the wall runner running | Always | `systemctl status reqbot-wall-runner`; `docker ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
 | Patch the host kernel and Docker | Promptly: the wall depends on them | Your normal patch tooling | A container wall is only as strong as the kernel under it |
 | Rebuild the ReqBot image | When Docling, pypdfium2 or their libraries get a security fix, and after any ReqBot update (runner and app images must match) | They are pinned in `pyproject.toml`, so a fix is a deliberate version bump | Rebuild and restart both |
-| Keep the models folder | With the deployment; re-download when Docling is upgraded | `DOCLING_ARTIFACTS_PATH` points at it | Ingest fails with a message naming the fix |
 | Watch the logs | Weekly, or alert on it | Ingest log for `Held for review`, `Rejected`, `Removed N invisible character(s)`; failed jobs; disk under the processed folder | See the table below |
 | Plan capacity | When uploads queue | The sealed reader needs about 5 GB per running read; jobs run one at a time | Add memory, or accept the queue |
 
@@ -312,7 +311,8 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | `Rejected: This PDF contains text a reader cannot see: ...` | `REQBOT_HIDDEN_TEXT=drop`: no approval possible. | Tell the uploader why. |
 | `Hidden text found in <file>: ...` | The same finding, logged in every mode. | As above. |
 | `Removed N invisible character(s) from M text item(s) (U+XXXX xN, ...)` | Invisible characters were stripped from the text. | Normal in small numbers. Many tag characters (U+E00xx) or bidirectional overrides (U+202E) in a policy document is a strong sign of tampering. |
-| `the sealed reader has no network, and Docling's models are not on disk` | Models step skipped. | Download the models and set `DOCLING_ARTIFACTS_PATH`. |
+| `Docling's models could not be downloaded` | First start on a source install with no internet access. | Download them on a connected host, copy the folder over, set `DOCLING_ARTIFACTS_PATH` (the message gives the command). The Docker image never needs this. |
+| `the sealed reader has no network, and Docling's models are not on disk` | A custom setup without the models; the official image and a normal source install have them. | Run the download command in the message. |
 | `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the page count and the host's load; raise the timeout only for a trusted file. |
 | `the sealed reader's document is N MB, over the ... limit` or `did not validate` | The reader returned something unexpected. | Treat as suspicious: keep the file, do not retry in-process, read the job log. |
 | `The container wall is switched on but its runner is not running` (`wall_down`) | The runner is stopped or its heartbeat is over a minute old. | Start it, then read its log. The app never reads without the wall while it is on. |

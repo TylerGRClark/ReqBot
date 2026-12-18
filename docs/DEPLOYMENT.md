@@ -339,8 +339,8 @@ Only needed if PDFs reach ReqBot from sources you do not control; what the layer
 
 ### The sealed reader (`REQBOT_SEALED_READ=1`)
 
-1. Download Docling's models once, about 1.3 GB (the Docker image does not include them): `docling-tools models download -o /path/to/models`. On an air-gapped host, do this on the staging host and carry the folder across.
-2. Set, for the ingest process: `REQBOT_SEALED_READ=1` and `DOCLING_ARTIFACTS_PATH=/path/to/models` (a read-only mount is fine).
+1. **Models.** The sealed reader has no network, so Docling's models (about 1.3 GB) must already be on disk. You do nothing: **the Docker image includes them** (downloaded at build time, matched to the pinned Docling version), and on a source install ReqBot downloads them itself the first time it starts (`reqbot serve` or an ingest job), into `~/.cache/reqbot/docling-models-<version>`. Only an air-gapped host needs a step: run `docling-tools models download -o /path/to/models` on a connected host, carry the folder across, and set `DOCLING_ARTIFACTS_PATH=/path/to/models` (a read-only mount is fine).
+2. Set `REQBOT_SEALED_READ=1` for the ingest process.
 3. Give ingest at least 6 GB of memory (Docling used about 5 GB and four cores on a 3-page test). Do not set `REQBOT_SEALED_READ_MEMORY_MB` small.
 4. Ingest one known PDF and compare with an in-process run; the document and chunks should be identical.
 
@@ -348,10 +348,10 @@ Only needed if PDFs reach ReqBot from sources you do not control; what the layer
 
 Adds one small always-on process, the runner (a few megabytes idle; the 5 GB reader exists only while a PDF is being read). It implies the sealed reader.
 
-1. Do steps 1 and 3 above. The runner mounts the models folder read-only into each container.
+1. Do step 3 above. The runner's containers use the models inside the ReqBot image; only if you build an image without them, pass `--models <folder>` to the runner and it mounts that folder read-only.
 2. Create the spool folder and a shared group; the runner's user and the app's user must both be in it (or run both as one user). Mode `2770`, group-owned. The runner sets its own subfolder modes explicitly.
 3. Give **only the runner's user** access to Docker, never the app's: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.
-4. Start the runner on the host: `python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest`, or install `deploy/reqbot-wall-runner.service`. The image must hold the same ReqBot code as the app: rebuild both together.
+4. Start the runner on the host: `python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --image reqbot:latest`, or install `deploy/reqbot-wall-runner.service`. The image must hold the same ReqBot code as the app: rebuild both together.
 5. Set `REQBOT_SEALED_WALL_DIR=/var/lib/reqbot/wall` for the app. In Compose, uncomment the two wall lines in `docker-compose.example.yml` so the app and the runner share the folder.
 6. Ingest a known PDF. `docker ps` should show a `reqbot-wall-<id>` container while it runs and none afterward.
 

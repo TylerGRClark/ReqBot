@@ -74,11 +74,11 @@ Reading a PDF is the riskiest step for files from outside. With `REQBOT_SEALED_R
 ingest process. The child gets none of the app's environment (no keys, no service
 addresses), an empty working folder, no model-hub access (`HF_HUB_OFFLINE=1`), and only its
 document comes back, as JSON, checked against the document model and a size cap. Because the
-reader has no network, Docling's models must already be on disk. The Docker image does **not**
-contain them. Download them once (about 1.3 GB) with
-`docling-tools models download -o /path/to/models` and set `DOCLING_ARTIFACTS_PATH=/path/to/models`
-for the ingest process (a read-only mount is fine). Without them the job fails with a message
-that says exactly this. The reader also runs the hidden-text audit and logs a warning when a PDF
+reader has no network, Docling's models must already be on disk, and they are: the Docker image
+contains them (downloaded at build time; `DOCLING_ARTIFACTS_PATH` is already set inside it), and a
+source install downloads them (about 1.3 GB, once) the first time ReqBot starts, into
+`~/.cache/reqbot/docling-models-<version>`. Setting `DOCLING_ARTIFACTS_PATH=<folder>` yourself uses
+that folder instead and skips the download (the way to do it on an air-gapped host). The reader also runs the hidden-text audit and logs a warning when a PDF
 hides text (report only; the document is still read).
 Output is identical to the in-process read. Tuning, all environment-only:
 `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (default 3600), `REQBOT_SEALED_READ_MAX_JSON_MB`
