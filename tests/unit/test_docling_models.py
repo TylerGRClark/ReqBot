@@ -65,3 +65,12 @@ def test_an_earlier_unfinished_folder_without_the_marker_is_not_trusted(tmp_path
     calls = []
     monkeypatch.setattr(dm, "_download", _fake_download(calls))
     assert dm.ensure() == stale and len(calls) == 1 and not (stale / "partial.bin").exists()
+
+
+def test_staging_folders_left_by_an_interrupted_download_are_removed_on_the_next_start(tmp_path, monkeypatch):
+    dead = dm.default_dir().with_name(dm.default_dir().name + ".part-99999")
+    (dead / "layout").mkdir(parents=True)
+    (dead / "layout" / "model.bin").write_text("x" * 100)
+    monkeypatch.setattr(dm, "_download", _fake_download([]))
+    dm.ensure()
+    assert not dead.exists() and (dm.default_dir() / dm.MARKER).is_file()

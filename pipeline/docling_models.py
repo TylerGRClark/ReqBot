@@ -57,8 +57,10 @@ def ensure() -> Path | None:
         if (dest / MARKER).is_file():
             os.environ[ENV_PATH] = str(dest)
             return dest
+        # Every download holds this lock, so any staging folder still here belongs to an attempt that died (a restart, a cancelled job): about 1.3 GB each, never reused.
+        for abandoned in dest.parent.glob(dest.name + ".part-*"):
+            shutil.rmtree(abandoned, ignore_errors=True)
         part = dest.with_name(dest.name + f".part-{os.getpid()}")
-        shutil.rmtree(part, ignore_errors=True)
         log.info("Downloading Docling's models (about 1.3 GB, one time) to %s", dest)
         try:
             _download(part)
