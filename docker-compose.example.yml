@@ -27,6 +27,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      # REQBOT_SEALED_WALL_DIR: "/wall-spool"   # turns the container wall on (needs the runner and the spool volume below)
       REQBOT_QDRANT_URL: "http://qdrant:6333"
       # Default assumes Ollama runs on the Docker host itself (see extra_hosts below).
       # If you uncomment the "ollama" service further down instead, change this to
@@ -34,6 +35,9 @@ services:
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
       - ./documents/processed:/root/documents/processed
+      # Container wall for PDFs from outside (docs/UNTRUSTED_UPLOADS.md): uncomment both lines, and run deploy/wall_runner.py on the HOST
+      # (see deploy/reqbot-wall-runner.service). The app never gets the Docker socket; it only shares this folder with the runner.
+      # - ./wall-spool:/wall-spool
     depends_on:
       - qdrant
     extra_hosts:

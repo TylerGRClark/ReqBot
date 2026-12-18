@@ -40,7 +40,9 @@ CHILD_ENV_FORCE = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_D
 
 
 def enabled() -> bool:
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on")
+    """The sealed reader is on if the switch says so, or if the container wall is configured (the wall is a stronger form of it)."""
+    from pipeline import wall_client
+    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on") or wall_client.enabled()
 
 
 def _env_int(name: str, default: int) -> int:
@@ -71,7 +73,15 @@ def _limits_prelude() -> str:
 
 
 def _spawn(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
-    """Run the reader child. The seam a container-based wall replaces."""
+    """Run the reader: in the container wall if REQBOT_SEALED_WALL_DIR is set (pipeline/wall_client.py), otherwise as a local child process."""
+    from pipeline import wall_client
+    if wall_client.enabled():
+        return wall_client.run(pdf, out_json, max_pages, timeout)
+    return _spawn_local(pdf, out_json, max_pages, timeout)
+
+
+def _spawn_local(pdf: Path, out_json: Path, max_pages: Optional[int], timeout: float) -> subprocess.CompletedProcess:
+    """The reader as a separate local process (scrubbed environment, empty working folder)."""
     code = _limits_prelude() + "import sys\nfrom pipeline.sealed_read import _child_main\nsys.exit(_child_main(sys.argv[1:]))\n"
     args = [str(pdf), str(out_json)] + (["--max-pages", str(max_pages)] if max_pages else [])
     repo_root = str(Path(__file__).resolve().parent.parent)
@@ -162,12 +172,32 @@ def _write_frame(out, files: list[tuple[str, Path]]) -> None:
     out.flush()
 
 
+def _pages_only(pdf: Path) -> int:
+    """Count a PDF's pages inside the container and stream {"pages": N} as the frame's only file. Opens the PDF with PDFium and nothing else."""
+    import pypdfium2
+    stream = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    document = pypdfium2.PdfDocument(str(pdf))
+    try:
+        count = len(document)
+    finally:
+        document.close()
+    with tempfile.TemporaryDirectory(prefix="reqbot-pages-") as scratch:
+        out = Path(scratch) / "pages.json"
+        out.write_text(json.dumps({"pages": count}), encoding="utf-8")
+        _write_frame(stream, [("pages.json", out)])
+    return 0
+
+
 def _child_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Convert one PDF to a Docling document JSON (sealed child).")
     parser.add_argument("pdf", type=Path)
     parser.add_argument("out_json", help="where to write the document, or - to stream it (and the hidden-text report) on standard output for the container wall")
     parser.add_argument("--max-pages", type=int, default=None)
+    parser.add_argument("--pages-only", action="store_true", help="only count the pages and stream that (the upload check); no Docling")
     args = parser.parse_args(argv)
+    if args.pages_only:
+        return _pages_only(args.pdf)
     stream = None
     if args.out_json == "-":
         stream = os.fdopen(os.dup(1), "wb")

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -31,6 +32,8 @@ def submit(cfg, job_id=JOB, pdf=b"%PDF-1.4 fake", request=None):
     d.mkdir()
     (d / wr.INPUT_NAME).write_bytes(pdf)
     (d / wr.REQUEST_NAME).write_text(json.dumps(request if request is not None else {"version": 1, "max_pages": 3, "timeout_seconds": 60}))
+    (cfg.spool / wr.ALIVE_DIR).mkdir(exist_ok=True)
+    (cfg.spool / wr.ALIVE_DIR / job_id).touch()                    # the submitting app keeps this fresh while it waits
     return d
 
 
@@ -44,7 +47,7 @@ def frame(files):
     return wr.FRAME_MAGIC + header + b"".join(files.values())
 
 
-def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap):
+def ok_executor(cmd, timeout, kill, stdout_file, stdout_cap, should_abort=None):
     stdout_file.write_bytes(frame({"document.json": b"{}", "hidden_text.json": b'{"pages_checked": 1, "findings": []}'}))
     return 0, ""
 
@@ -128,7 +131,7 @@ def test_a_job_runs_and_the_two_named_outputs_come_back(cfg):
 def test_the_pdf_is_mounted_read_only_and_alone(cfg):
     seen = {}
 
-    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0, should_abort=None):
         in_dir = Path([cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"][1].split(":")[0])
         seen["files"] = sorted(p.name for p in in_dir.iterdir())
         seen["mode"] = oct(os.stat(in_dir / wr.INPUT_NAME).st_mode & 0o777)
@@ -164,7 +167,7 @@ def test_a_rejected_job_gets_a_result_so_the_app_does_not_wait_forever(cfg):
 def test_a_crash_inside_the_runner_still_publishes_a_result(cfg):
     submit(cfg)
 
-    def boom(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+    def boom(cmd, timeout, kill, stdout_file=None, stdout_cap=0, should_abort=None):
         raise RuntimeError("docker went away")
 
     wr.run_job(cfg, JOB, boom)
@@ -176,7 +179,7 @@ def test_the_timeout_is_capped_and_the_container_is_the_thing_that_gets_killed(c
     submit(cfg, request={"version": 1, "max_pages": None, "timeout_seconds": 10 ** 6})
     seen = {}
 
-    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0, should_abort=None):
         seen["timeout"] = timeout
         return 124, "ran too long"
 
@@ -255,7 +258,7 @@ def test_a_named_pipe_in_place_of_the_pdf_is_refused_not_waited_on(cfg):
 def test_the_container_only_ever_sees_a_runner_made_copy_and_it_is_cleaned_up(cfg):
     seen = {}
 
-    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0):
+    def spy(cmd, timeout, kill, stdout_file=None, stdout_cap=0, should_abort=None):
         mounts = [cmd[i + 1].split(":")[0] for i, a in enumerate(cmd) if a == "-v"]
         seen["in"], seen["spool_run"] = mounts[1], str(cfg.spool / "run")
         seen["work_exists"] = (cfg.spool / "work" / JOB).exists()
@@ -278,7 +281,7 @@ def test_a_copy_cannot_exceed_its_cap_even_if_the_file_grows(tmp_path):
 def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
     cfg.max_output_bytes = 10
     submit(cfg)
-    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"x" * 50})), (0, ""))[1])
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap, abort=None: (f.write_bytes(frame({"document.json": b"x" * 50})), (0, ""))[1])
     r = result(cfg)
     assert r["ok"] is False and "refused" in r["stderr_tail"] and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
 
@@ -300,14 +303,14 @@ def test_an_oversized_document_is_a_failure_not_a_success_with_nothing(cfg):
 ])
 def test_a_malformed_output_stream_is_refused_and_nothing_is_published(cfg, stream):
     submit(cfg)
-    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(stream), (0, ""))[1])
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap, abort=None: (f.write_bytes(stream), (0, ""))[1])
     r = result(cfg)
     assert r["ok"] is False and list((cfg.spool / "done" / JOB / "out").iterdir()) == []
 
 
 def test_a_good_stream_with_only_the_document_is_accepted(cfg):
     submit(cfg)
-    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap: (f.write_bytes(frame({"document.json": b"{}"})), (0, ""))[1])
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap, abort=None: (f.write_bytes(frame({"document.json": b"{}"})), (0, ""))[1])
     assert result(cfg)["ok"] is True and [p.name for p in (cfg.spool / "done" / JOB / "out").iterdir()] == ["document.json"]
 
 
@@ -361,3 +364,120 @@ def test_a_link_planted_where_the_result_goes_is_never_followed(cfg, tmp_path):
     wr.run_job(cfg, JOB, ok_executor)
     assert victim.read_text() == "keep me" and oct(victim.stat().st_mode & 0o777) == "0o600"
     assert result(cfg)["ok"] is True
+
+
+# --------------------------------------------------------------------------- pages mode, cancellation, modes
+
+def test_pages_mode_builds_a_pages_only_command_and_publishes_pages_json(cfg):
+    submit(cfg, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+    seen = {}
+
+    def pages_executor(cmd, timeout, kill, f, cap, abort=None):
+        seen["cmd"] = cmd
+        f.write_bytes(frame({"pages.json": b'{"pages": 12}'}))
+        return 0, ""
+
+    wr.run_job(cfg, JOB, pages_executor)
+    assert "--pages-only" in seen["cmd"] and "--max-pages" not in seen["cmd"]
+    assert result(cfg)["ok"] is True and (cfg.spool / "done" / JOB / "out" / "pages.json").read_text() == '{"pages": 12}'
+
+
+def test_a_pages_job_that_returns_no_pages_file_fails(cfg):
+    submit(cfg, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+    wr.run_job(cfg, JOB, lambda cmd, timeout, kill, f, cap, abort=None: (f.write_bytes(frame({"document.json": b"{}"})), (0, ""))[1])
+    assert result(cfg)["ok"] is False
+
+
+def test_an_unknown_mode_is_rejected(cfg):
+    assert wr.reject_reason(cfg, submit(cfg, request={"version": 1, "mode": "rm -rf", "max_pages": None, "timeout_seconds": 60})) is not None
+    with pytest.raises(ValueError):
+        wr.build_command(cfg, JOB, Path("/x"), None, "rm -rf")
+
+
+def test_a_job_whose_submitter_never_marked_itself_alive_is_not_run(cfg):
+    submit(cfg)
+    (cfg.spool / wr.ALIVE_DIR / JOB).unlink()
+    called = []
+    wr.run_job(cfg, JOB, lambda *a: called.append(1) or (0, ""))
+    assert called == [] and result(cfg)["returncode"] == 126
+
+
+def test_a_stale_liveness_mark_means_the_submitter_is_gone(cfg):
+    submit(cfg)
+    assert wr.submitter_alive(cfg, JOB)
+    old = time.time() - wr.ALIVE_MAX_AGE_SECONDS - 5
+    os.utime(cfg.spool / wr.ALIVE_DIR / JOB, (old, old))
+    assert not wr.submitter_alive(cfg, JOB)
+    assert not wr.submitter_alive(cfg, "e" * 32)
+
+
+def test_the_container_is_killed_when_the_submitter_goes_away_mid_read():
+    killed = []
+    t0 = time.monotonic()
+    rc, msg = wr.default_executor([sys.executable, "-c", "import time; time.sleep(60)"], 600, lambda: killed.append(1), Path(os.devnull), 1000, lambda: True)
+    assert rc == 126 and killed == [1] and "went away" in msg and time.monotonic() - t0 < 10
+
+
+def test_the_runner_sets_its_own_folder_modes_whatever_the_shell_umask(tmp_path):
+    old = os.umask(0o077)
+    try:
+        c = wr.Config(spool=tmp_path / "spool", models=tmp_path)
+        wr.serve(c, once=True)
+    finally:
+        os.umask(old)
+    mode = lambda sub: oct((c.spool / sub).stat().st_mode & 0o7777)   # noqa: E731
+    assert mode("incoming") == "0o2775" and mode("done") == "0o2775" and mode(wr.ALIVE_DIR) == "0o2775" and mode("work") == "0o700"
+
+
+def test_a_page_count_is_not_stuck_behind_a_long_conversion(cfg):
+    """serve() has two lanes: while a conversion is running, a pages job is still handled."""
+    release = threading.Event()
+    pages_done = threading.Event()
+
+    def executor(cmd, timeout, kill, f, cap, abort=None):
+        if "--pages-only" in cmd:
+            f.write_bytes(frame({"pages.json": b'{"pages": 3}'}))
+            pages_done.set()
+            return 0, ""
+        release.wait(20)                                         # the long conversion
+        f.write_bytes(frame({"document.json": b"{}"}))
+        return 0, ""
+
+    submit(cfg, "a" * 32)                                        # a read
+    t = threading.Thread(target=wr.serve, args=(cfg, 0.05, False, executor), daemon=True)
+    t.start()
+    try:
+        deadline = time.time() + 10
+        while not any((cfg.spool / "run").glob("a" * 32)) and time.time() < deadline:
+            time.sleep(0.05)                                     # the read is now running
+        submit(cfg, "b" * 32, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+        assert pages_done.wait(10), "the page count waited behind the conversion"
+        assert not (cfg.spool / "done" / ("a" * 32)).exists()    # the conversion is still going
+    finally:
+        release.set()
+
+
+def test_the_lanes_pick_up_only_their_own_jobs(cfg):
+    submit(cfg, "a" * 32)
+    submit(cfg, "b" * 32, request={"version": 1, "mode": "pages", "max_pages": None, "timeout_seconds": 60})
+    assert wr.pending_jobs(cfg, "read") == ["a" * 32] and wr.pending_jobs(cfg, "pages") == ["b" * 32]
+    assert sorted(wr.pending_jobs(cfg)) == ["a" * 32, "b" * 32]
+
+
+def test_leftover_wall_containers_from_a_dead_runner_are_stopped_at_startup(cfg):
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        return type("R", (), {"stdout": "abc123def456\nnot-an-id; rm -rf /\n0123456789ab\n"})()
+
+    assert wr.kill_orphans(cfg, fake) == 2
+    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and "name=^reqbot-wall-" in calls[0]
+    assert [c[-1] for c in calls[1:]] == ["abc123def456", "0123456789ab"]       # only well-formed container ids reach the kill command
+
+
+def test_a_missing_docker_does_not_stop_the_runner_from_starting(cfg):
+    def broken(cmd, **kw):
+        raise FileNotFoundError("docker")
+
+    assert wr.kill_orphans(cfg, broken) == 0
