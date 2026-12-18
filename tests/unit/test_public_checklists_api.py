@@ -86,7 +86,7 @@ def test_a_pdf_gets_a_ticket_and_is_kept_only_as_an_unnamed_upload_in_a_private_
     assert [p.name for p in (env.root / env.folders()[0]).iterdir()] == ["upload.pdf"]
     job = env.store.list_jobs()[0]
     assert job["kind"] == "checklist" and job["id"] != ticket and ticket not in json.dumps(job) and "alice" not in json.dumps(job)
-    assert env.c.get(body["status_url"], headers=env.h).json() == {"state": "queued"}
+    assert env.c.get(body["status_url"], headers=env.h).json() == {"state": "queued", "position": 1, "estimate_seconds": js.checklist_estimate_seconds(1)}
 
 
 @pytest.mark.parametrize("data, status, code", [(b"not a pdf at all", 415, "not_pdf"), (b"%PDF-1.4 but broken inside", 422, "unreadable")])
@@ -153,6 +153,20 @@ def test_a_ticket_works_only_with_its_own_key_and_a_job_id_is_not_a_ticket(env):
         assert env.c.get(f"/api/v1/checklists/{bad}", headers=env.h).status_code == 404
         assert env.c.get(f"/api/v1/checklists/{bad}/result", headers=env.h).status_code == 404
     assert env.c.get(f"/api/v1/checklists/{ticket}", headers=env.h).status_code == 200
+
+
+def test_the_status_of_a_running_checklist_says_what_step_it_is_on_and_how_long_is_left(env):
+    ticket = env.submit(tiny_pdf(2)).json()["ticket"]
+    job = env.store.list_jobs()[0]
+    assert job["params"]["pages"] == 2
+    with env.store._locked():
+        j = env.store.get(job["id"])
+        j.update(state="running", attempt=1, progress={"step": "finding", "done": 6, "total": 12})
+        env.store._write(j)
+    r = env.c.get(f"/api/v1/checklists/{ticket}", headers=env.h).json()
+    assert r["state"] == "running" and r["step"] == "Finding the requirements" and r["percent"] == 50
+    assert r["estimate_seconds_left"] == int(js.checklist_estimate_seconds(2) * 50 / 100)
+    assert set(r) == {"state", "step", "percent", "estimate_seconds_left"}          # nothing else leaks
 
 
 def test_a_finished_checklist_downloads_once_and_leaves_no_trace(env):

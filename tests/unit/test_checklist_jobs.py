@@ -109,7 +109,7 @@ def test_a_failure_without_a_reason_never_exposes_the_job_error_or_log(env):
 
 def test_the_status_of_waiting_cancelled_and_interrupted_jobs(env):
     job = _queue(env)
-    assert js.checklist_status(job) == {"state": "queued"}
+    assert js.checklist_status(job) == {"state": "queued"}               # without the store it cannot know who is ahead
     folder = Path(job["params"]["job_dir"])
     env.store.cancel(job["id"])
     assert not folder.exists()                                           # cancelling deletes the upload at once
@@ -198,3 +198,52 @@ def test_old_results_are_swept_on_their_own_timer_while_a_long_job_is_running(en
         stop.set()
         runner.shutdown()
         t.join(timeout=10)
+
+
+def _queue_pages(env, who, pages):
+    return js.enqueue_checklist(_upload(env), store=env.store, cfg=env.cfg, submitter=who, pages=pages)
+
+
+def test_a_waiting_checklist_is_told_its_place_and_a_rough_wait(env):
+    a, b, c = _queue_pages(env, "a", 10), _queue_pages(env, "b", 20), _queue_pages(env, "c", 5)
+    est = js.checklist_estimate_seconds
+    assert js.checklist_status(a, store=env.store) == {"state": "queued", "position": 1, "estimate_seconds": est(10)}
+    assert js.checklist_status(b, store=env.store) == {"state": "queued", "position": 2, "estimate_seconds": est(10) + est(20)}
+    assert js.checklist_status(c, store=env.store) == {"state": "queued", "position": 3, "estimate_seconds": est(10) + est(20) + est(5)}
+
+
+def test_a_running_job_ahead_counts_and_another_kind_of_job_ahead_removes_the_estimate_but_not_the_place(env):
+    ingest = env.store.enqueue("ingest", [sys.executable, "-c", "pass"], title="an admin's ingest")
+    job = _queue_pages(env, "a", 10)
+    out = js.checklist_status(job, store=env.store)
+    assert out == {"state": "queued", "position": 2}                      # no time can be promised behind an ingest of unknown length
+    with env.store._locked():
+        j = env.store.get(ingest["id"])
+        j.update(state="succeeded")
+        env.store._write(j)
+    assert js.checklist_status(job, store=env.store)["position"] == 1
+
+
+def test_the_estimate_is_a_fixed_start_up_plus_a_time_per_page_and_both_are_settings(monkeypatch):
+    monkeypatch.delenv("REQBOT_CHECKLIST_SECONDS_FIXED", raising=False)
+    monkeypatch.delenv("REQBOT_CHECKLIST_SECONDS_PER_PAGE", raising=False)
+    assert js.checklist_estimate_seconds(3) == 24 and js.checklist_estimate_seconds(22) == 91     # close to the measured 24 s and 89 s
+    assert js.checklist_estimate_seconds(0) == 14 and js.checklist_estimate_seconds(None) == 14
+    monkeypatch.setenv("REQBOT_CHECKLIST_SECONDS_FIXED", "30")
+    monkeypatch.setenv("REQBOT_CHECKLIST_SECONDS_PER_PAGE", "10")
+    assert js.checklist_estimate_seconds(5) == 80
+    monkeypatch.setenv("REQBOT_CHECKLIST_SECONDS_PER_PAGE", "junk")
+    assert js.checklist_estimate_seconds(5) == 48                                  # a junk value falls back to the default 3.5 s per page
+
+
+@pytest.mark.parametrize("progress, step, percent", [
+    (None, "Starting", 3), ({"step": "reading"}, "Reading the document", 5), ({"step": "chunking"}, "Splitting it into sections", 15),
+    ({"step": "finding"}, "Finding the requirements", 20), ({"step": "finding", "done": 0, "total": 10}, "Finding the requirements", 20),
+    ({"step": "finding", "done": 5, "total": 10}, "Finding the requirements", 50), ({"step": "finding", "done": 99, "total": 10}, "Finding the requirements", 80),
+    ({"step": "checking"}, "Checking the results", 85), ({"step": "totals"}, "Finishing up", 92), ({"step": "building"}, "Building the checklist", 96),
+    ({"step": "something-new"}, "Starting", 3),
+])
+def test_a_running_checklist_reports_plain_words_and_a_percent(env, progress, step, percent):
+    job = {**_queue_pages(env, "a", 10), "state": "running", "progress": progress}
+    out = js.checklist_status(job)
+    assert out["step"] == step and out["percent"] == percent and out["estimate_seconds_left"] == int(js.checklist_estimate_seconds(10) * (100 - percent) / 100)

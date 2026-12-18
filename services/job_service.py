@@ -759,7 +759,7 @@ def _digest(text: str) -> str:
 
 
 def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "", ticket: str = "", key_name: str = "",
-                      callback_url: str = "", callback_ref: str = "") -> dict:
+                      callback_url: str = "", callback_ref: str = "", pages: int = 0) -> dict:
     """Queue `reqbot checklist-run` for the PDF already stored as `upload.pdf` in a scratch job folder (made by core.scratch.make_job_dir). Raises JobQueueFull when the waiting
     limit is reached and JobAlreadyQueued when this submitter already has a checklist waiting or running. The submitter is kept only as a short digest, to apply that rule; the
     file's name is not kept at all."""
@@ -770,13 +770,13 @@ def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg
     if job_dir.parent != root or not job_dir.name.startswith("job-") or not (job_dir / "upload.pdf").is_file():
         raise ValueError("not a checklist job folder")
     digest = _digest(f"{key_name}\0{submitter}")[:16] if submitter else ""   # per calling key: two integrators may both have a user "123"
-    argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url]
+    argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url, "--progress-json"]
     if cfg.extraction_model:
         argv += ["--extraction-model", str(cfg.extraction_model)]
     requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model else [], "qdrant_url": ""}
     return store.enqueue(CHECKLIST_KIND, argv, title="Checklist from an uploaded PDF", run_dir="", requires=requires,
                          params={"job_dir": str(job_dir), "submitter": digest, "ticket_hash": _digest(ticket) if ticket else "", "key": key_name,
-                                 "callback_url": callback_url, "callback_ref": callback_ref}, requested_by=requested_by,
+                                 "callback_url": callback_url, "callback_ref": callback_ref, "pages": max(0, int(pages))}, requested_by=requested_by,
                          exclusive=("submitter", digest) if digest else None, max_queued=checklist_max_waiting())
 
 
@@ -871,15 +871,59 @@ def _notify_ended(job: dict) -> None:
     threading.Thread(target=run, name="checklist-callback", daemon=True).start()
 
 
-def checklist_status(job: dict, *, now: float | None = None) -> dict:
-    """What a caller may be told about a public checklist job: its state and, when it did not work, a plain reason. Never the job's error text, log or command (those can name
-    internal addresses). States: queued, running, ready, failed, expired."""
+# What a person is told while a checklist is being made. The step names come from the pipeline's own progress lines (names and counts, never text).
+_STEP_LABELS = {"reading": "Reading the document", "chunking": "Splitting it into sections", "finding": "Finding the requirements", "checking": "Checking the results",
+                "totals": "Finishing up", "building": "Building the checklist"}
+_STEP_PERCENT = {"reading": 5, "chunking": 15, "checking": 85, "totals": 92, "building": 96}
+
+
+def _seconds_setting(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def checklist_estimate_seconds(pages: int) -> int:
+    """A rough time for one checklist: a fixed start-up plus a time per page. The defaults (14 s and 3.5 s) were measured on a 16-core host with an 8-billion-parameter model (3 pages took
+    24 s, 22 pages 89 s); a slower machine or a bigger model needs `REQBOT_CHECKLIST_SECONDS_FIXED` and `REQBOT_CHECKLIST_SECONDS_PER_PAGE` raised."""
+    return int(round(_seconds_setting("REQBOT_CHECKLIST_SECONDS_FIXED", 14.0) + _seconds_setting("REQBOT_CHECKLIST_SECONDS_PER_PAGE", 3.5) * max(0, int(pages or 0))))
+
+
+def _progress_percent(progress: dict | None) -> int:
+    step = (progress or {}).get("step")
+    if step == "finding":
+        done, total = progress.get("done"), progress.get("total")
+        if isinstance(done, int) and isinstance(total, int) and total > 0:
+            return 20 + int(60 * min(done, total) / total)
+        return 20
+    return _STEP_PERCENT.get(step, 3)
+
+
+def checklist_status(job: dict, *, now: float | None = None, store: JobStore | None = None) -> dict:
+    """What a caller may be told about a public checklist job: its state, how it is going, and when it did not work a plain reason. Never the job's error text, log or command (those can
+    name internal addresses). States: queued, running, ready, failed, expired.
+    - queued: `position` (1 = next; counts everything waiting or running ahead of it) and, when only checklists are ahead, `estimate_seconds`.
+    - running: `step` (plain words), `percent`, `estimate_seconds_left`.
+    - ready: `expires_at`.   - failed / expired: `reason`."""
     now = time.time() if now is None else now
     params = job.get("params") or {}
     folder = Path(params.get("job_dir") or "")
     state = job.get("state")
-    if state in ("queued", "running"):
-        return {"state": state}
+    own = checklist_estimate_seconds(params.get("pages") or 0)
+    if state == "queued":
+        out = {"state": "queued"}
+        if store is not None:
+            ahead = [j for j in store.list_jobs() if j["state"] in ("queued", "running") and j["id"] != job["id"] and j.get("created_ts", 0) <= job.get("created_ts", 0)]
+            out["position"] = len(ahead) + 1
+            if all(j["kind"] == CHECKLIST_KIND for j in ahead):  # a job of another kind (an admin's ingest) has no estimate, so then there is none to give
+                out["estimate_seconds"] = own + sum(checklist_estimate_seconds((j.get("params") or {}).get("pages") or 0) for j in ahead)
+        return out
+    if state == "running":
+        progress = job.get("progress") or {}
+        percent = _progress_percent(progress)
+        return {"state": "running", "step": _STEP_LABELS.get(progress.get("step"), "Starting"), "percent": percent, "estimate_seconds_left": max(0, int(own * (100 - percent) / 100))}
     result = folder / "result.xlsx"
     if state == "succeeded":
         try:

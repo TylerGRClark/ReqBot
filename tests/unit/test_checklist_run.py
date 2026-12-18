@@ -1,4 +1,5 @@
 """The stateless checklist run and its scratch space (docs/PUBLIC_CHECKLIST_PLAN.md, step 1): a PDF in, a workbook out, nothing else kept."""
+import json
 import os
 import shutil
 import stat
@@ -144,6 +145,23 @@ def test_the_settings_the_run_changes_are_put_back_afterward(job, monkeypatch):
         assert cmd_checklist_run(_args(pdf, d)) == 0
     assert os.environ[sealed_read.ENV_HIDDEN_POLICY] == "report" and os.environ[sealed_read.ENV_HIDDEN_APPROVED] == "b" * 64
     assert sealed_read.ENV_SWITCH not in os.environ
+
+
+def test_progress_lines_are_printed_only_when_asked_for_and_never_carry_document_text(job, capsys):
+    d, pdf = job
+    args = _args(pdf, d)
+    args.progress_json = True
+    with patch("pipeline.run_pipeline.run", side_effect=_fake_run()):
+        assert cmd_checklist_run(args) == 0
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert {"step": "building"} in [{k: v for k, v in line.items() if k == "step"} for line in lines]
+    from pipeline import progress
+    assert not progress.enabled()                                                     # and it is switched off again afterward
+    d2 = scratch.make_job_dir(d.parent)
+    (d2 / "upload.pdf").write_bytes(b"%PDF-1.4")
+    with patch("pipeline.run_pipeline.run", side_effect=_fake_run()):
+        assert cmd_checklist_run(_args(d2 / "upload.pdf", d2)) == 0
+    assert capsys.readouterr().out == ""                                              # without the flag, nothing is printed
 
 
 def test_a_file_with_hidden_text_is_refused_with_a_plain_reason_and_leaves_nothing(job):
