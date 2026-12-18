@@ -161,3 +161,40 @@ def test_asking_for_the_result_of_a_job_that_is_not_a_checklist_gets_nothing(env
     other = env.store.enqueue("ingest", [sys.executable, "-c", "pass"], title="x")
     assert js.take_checklist_result(other["id"], store=env.store, cfg=env.cfg) is None
     assert js.take_checklist_result("not-a-job-id", store=env.store, cfg=env.cfg) is None
+
+
+def test_a_public_checklist_cannot_be_retried(env):
+    job = _queue(env)
+    done = _run_as(env, job, "raise SystemExit(1)")
+    with pytest.raises(ValueError, match="submit the file again"):
+        env.store.retry(done["id"])
+    queued = _queue(env, "other")
+    env.store.cancel(queued["id"])
+    with pytest.raises(ValueError, match="submit the file again"):
+        env.store.retry(queued["id"])
+
+
+def test_old_results_are_swept_on_their_own_timer_while_a_long_job_is_running(env, monkeypatch):
+    import threading
+    monkeypatch.setattr(js, "SWEEP_SECONDS", 0.2)
+    gone = _queue(env, "old-one")
+    _run_as(env, gone, "open('result.xlsx','wb').write(b'PK'); os.remove('upload.pdf')")
+    folder = Path(gone["params"]["job_dir"])
+    old = time.time() - 7200
+    for p in (folder / "result.xlsx", folder):
+        os.utime(p, (old, old))
+    long_job = env.store.enqueue("ingest", [sys.executable, "-c", "import time; time.sleep(4)"], title="long")
+    stop = threading.Event()
+    runner = js.JobRunner(env.store, cfg=env.cfg)
+    t = threading.Thread(target=runner.run_forever, args=(stop,), kwargs={"poll": 0.1}, daemon=True)
+    t.start()
+    try:
+        deadline = time.time() + 3
+        while time.time() < deadline and folder.exists():
+            time.sleep(0.1)
+        assert not folder.exists()                                                # swept, although the long job was still running
+        assert env.store.get(long_job["id"])["state"] == "running"
+    finally:
+        stop.set()
+        runner.shutdown()
+        t.join(timeout=10)

@@ -349,6 +349,8 @@ class JobStore:
         job = self.get(job_id)
         if job is None:
             raise ValueError(f"no such job: {job_id}")
+        if job["kind"] == CHECKLIST_KIND:  # its upload is deleted when it ends, by design: there is nothing left to run again
+            raise ValueError("a public checklist cannot be retried; submit the file again")
         if job["state"] not in RETRYABLE:
             raise ValueError(f"job {job_id} is {job['state']}; only a failed, cancelled or interrupted job can be retried")
         excl = job.get("exclusive")
@@ -632,14 +634,18 @@ class JobRunner:
 
     # -- a loop --
     def run_forever(self, stop: threading.Event, poll: float = POLL_SECONDS) -> None:
-        last_sweep = 0.0
-        while not stop.is_set() and not self._shutdown.is_set():
-            if time.monotonic() - last_sweep > SWEEP_SECONDS:  # public checklists nobody collected are deleted, at start and then every few minutes
-                last_sweep = time.monotonic()
+        # Public checklists nobody collected are deleted at start and then every few minutes, on a timer of their own: a job can run for an hour, and the retention time must hold
+        # while it does.
+        def sweeper() -> None:
+            while not stop.is_set() and not self._shutdown.is_set():
                 try:
                     sweep_checklists(self.store, self.cfg)
                 except Exception:
                     log.exception("Checklist sweep error")
+                stop.wait(SWEEP_SECONDS)
+
+        threading.Thread(target=sweeper, name="checklist-sweep", daemon=True).start()
+        while not stop.is_set() and not self._shutdown.is_set():
             try:
                 ran = self.run_pending_once()
             except Exception:
