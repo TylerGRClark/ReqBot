@@ -106,6 +106,17 @@ def test_nothing_the_pipeline_logs_reaches_a_log_handler_at_any_level(job, caplo
     assert logging.root.manager.disable == logging.NOTSET       # and normal logging is back afterward
 
 
+def test_the_settings_the_run_changes_are_put_back_afterward(job, monkeypatch):
+    d, pdf = job
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_POLICY, "report")
+    monkeypatch.setenv(sealed_read.ENV_HIDDEN_APPROVED, "b" * 64)
+    monkeypatch.delenv(sealed_read.ENV_SWITCH, raising=False)
+    with patch("pipeline.run_pipeline.run", side_effect=_fake_run()):
+        assert cmd_checklist_run(_args(pdf, d)) == 0
+    assert os.environ[sealed_read.ENV_HIDDEN_POLICY] == "report" and os.environ[sealed_read.ENV_HIDDEN_APPROVED] == "b" * 64
+    assert sealed_read.ENV_SWITCH not in os.environ
+
+
 def test_a_file_with_hidden_text_is_refused_with_a_plain_reason_and_leaves_nothing(job):
     d, pdf = job
     held = sealed_read.HiddenTextHeld("Rejected: This PDF contains text a reader cannot see: white on white (40 characters; page 3).", held=False)
@@ -175,6 +186,17 @@ def test_sweep_removes_old_entries_keeps_fresh_ones_and_never_follows_links(tmp_
     assert scratch.sweep(root) == 1
     assert not old.exists() and fresh.exists() and (outside / "precious").read_text() == "keep"
     assert scratch.sweep(tmp_path / "no-such-root") == 0
+
+
+def test_sweep_survives_a_link_loop_and_a_link_to_the_scratch_root(tmp_path):
+    root = tmp_path / "s"
+    job = scratch.make_job_dir(root)
+    (job / "loop").symlink_to(job)            # a folder linking to itself
+    (job / "up").symlink_to(root)             # and to the whole scratch root
+    then = time.time() - 7200
+    for p in (job / "loop", job / "up", job):
+        os.utime(p, (then, then), follow_symlinks=False)
+    assert scratch.sweep(root) == 1 and not job.exists() and root.is_dir()
 
 
 def test_the_result_time_and_the_root_are_settings(tmp_path, monkeypatch):

@@ -76,11 +76,12 @@ def sweep(scratch_root: Path, *, now: float | None = None, max_age: float | None
             continue
         newest = st.st_mtime
         if stat.S_ISDIR(st.st_mode):
-            for child in entry.rglob("*"):
-                try:
-                    newest = max(newest, child.lstat().st_mtime)
-                except OSError:
-                    pass
+            for here, dirs, files in os.walk(entry, followlinks=False):   # a link to a folder is looked at as a link, never entered
+                for name in dirs + files:
+                    try:
+                        newest = max(newest, os.lstat(os.path.join(here, name)).st_mtime)
+                    except OSError:
+                        pass
         if now - newest > limit and wipe(entry):
             removed += 1
     return removed

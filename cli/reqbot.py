@@ -120,6 +120,8 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
 
     # The pipeline logs titles and headings from the document at debug level, and a caller's log handlers are outside this folder, so nothing it logs may reach them.
     logging.disable(logging.CRITICAL)
+    # The settings this run changes are put back afterward, so running it inside a longer-lived process leaves that process as it was.
+    _saved = {k: _os.environ.get(k) for k in (_sealed.ENV_HIDDEN_POLICY, _sealed.ENV_HIDDEN_APPROVED, _sealed.ENV_SWITCH)}
     try:
         if not job.is_dir():
             say("job folder not found")
@@ -151,6 +153,11 @@ def cmd_checklist_run(args: argparse.Namespace) -> int:
         return fail("This PDF could not be turned into a checklist.")
     finally:
         logging.disable(logging.NOTSET)
+        for k, v in _saved.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v
         _scratch.wipe(work)
         if inside:
             _scratch.wipe(pdf)
