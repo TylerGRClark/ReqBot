@@ -13,6 +13,7 @@ import secrets
 import shutil
 import stat
 import time
+from collections.abc import Container
 from pathlib import Path
 
 ENV_DIR = "REQBOT_CHECKLIST_SCRATCH_DIR"
@@ -62,14 +63,16 @@ def wipe(path: Path | str) -> bool:
     return not os.path.lexists(p)
 
 
-def sweep(scratch_root: Path, *, now: float | None = None, max_age: float | None = None) -> int:
-    """Remove every entry under the scratch root that is older than `max_age` (default: the result time). Returns how many were removed."""
+def sweep(scratch_root: Path, *, now: float | None = None, max_age: float | None = None, keep: Container[str] = ()) -> int:
+    """Remove every entry under the scratch root that is older than `max_age` (default: the result time), except names in `keep` (jobs still waiting or running). Returns how many were removed."""
     if not scratch_root.is_dir():
         return 0
     now = time.time() if now is None else now
     limit = result_seconds() if max_age is None else max_age
     removed = 0
     for entry in scratch_root.iterdir():
+        if entry.name in keep:
+            continue
         try:
             st = entry.lstat()
         except OSError:

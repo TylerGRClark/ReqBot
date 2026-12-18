@@ -1,6 +1,6 @@
 # Public checklist from an uploaded PDF: plan
 
-*2026-12-18. Step 1 of section 5 is built (the stateless run and the scratch space: `reqbot checklist-run`, `core/scratch.py`); the rest is not.* The owner's idea: a person uploads a PDF, ReqBot runs its normal pipeline, and the person gets an Excel checklist back. **Nothing is kept**: no account, no profile, no search index, no copy of the file or of what was extracted. This builds on [the hostile-PDF intake work](HOSTILE_PDF_INTAKE_PLAN.md) (the sealed reader, container wall and hidden-text check are what make accepting a stranger's PDF safe) and on `ingest --no-index` and the checklist export, which already exist.
+*2026-12-18. Steps 1 and 2 of section 5 are built (the stateless run and scratch space: `reqbot checklist-run`, `core/scratch.py`; the job kind with limits, states, one-time download and expiry: `services/job_service.py`); the rest is not.* The owner's idea: a person uploads a PDF, ReqBot runs its normal pipeline, and the person gets an Excel checklist back. **Nothing is kept**: no account, no profile, no search index, no copy of the file or of what was extracted. This builds on [the hostile-PDF intake work](HOSTILE_PDF_INTAKE_PLAN.md) (the sealed reader, container wall and hidden-text check are what make accepting a stranger's PDF safe) and on `ingest --no-index` and the checklist export, which already exist.
 
 ## Scope and boundary
 
