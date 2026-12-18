@@ -46,6 +46,7 @@ from api.routes import (
     intake,
     jobs,
     library,
+    public_checklists,
     setup,
     status,
     trace,
@@ -96,6 +97,7 @@ app.include_router(setup.router, prefix="/api")  # first-run setup: is it set up
 app.include_router(jobs.router, prefix="/api")  # admin only: answers 403 until an admin access code is configured
 app.include_router(library.router, prefix="/api")  # admin only: remove a document (to the trash, with a confirmation)
 app.include_router(intake.router, prefix="/api")  # admin only: uploads, the inbox and starting an ingest
+app.include_router(public_checklists.router, prefix="/api")  # service key only: PDF in, Excel checklist out, nothing kept (docs/PUBLIC_CHECKLIST_PLAN.md)
 
 # SPA static file serving — only when the frontend build exists.
 # Registered after all /api/ routes so it never shadows an API endpoint.

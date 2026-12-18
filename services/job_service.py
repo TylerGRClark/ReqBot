@@ -19,6 +19,7 @@ The rules:
 import atexit
 import fcntl
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -750,7 +751,11 @@ def checklist_max_waiting() -> int:
     return value if value > 0 else DEFAULT_CHECKLIST_MAX_WAITING
 
 
-def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "") -> dict:
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "", ticket: str = "", key_name: str = "") -> dict:
     """Queue `reqbot checklist-run` for the PDF already stored as `upload.pdf` in a scratch job folder (made by core.scratch.make_job_dir). Raises JobQueueFull when the waiting
     limit is reached and JobAlreadyQueued when this submitter already has a checklist waiting or running. The submitter is kept only as a short digest, to apply that rule; the
     file's name is not kept at all."""
@@ -760,14 +765,29 @@ def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg
     job_dir = Path(job_dir).resolve()
     if job_dir.parent != root or not job_dir.name.startswith("job-") or not (job_dir / "upload.pdf").is_file():
         raise ValueError("not a checklist job folder")
-    digest = hashlib.sha256(submitter.encode("utf-8")).hexdigest()[:16] if submitter else ""
+    digest = _digest(f"{key_name}\0{submitter}")[:16] if submitter else ""   # per calling key: two integrators may both have a user "123"
     argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url]
     if cfg.extraction_model:
         argv += ["--extraction-model", str(cfg.extraction_model)]
     requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model else [], "qdrant_url": ""}
     return store.enqueue(CHECKLIST_KIND, argv, title="Checklist from an uploaded PDF", run_dir="", requires=requires,
-                         params={"job_dir": str(job_dir), "submitter": digest}, requested_by=requested_by,
+                         params={"job_dir": str(job_dir), "submitter": digest, "ticket_hash": _digest(ticket) if ticket else "", "key": key_name}, requested_by=requested_by,
                          exclusive=("submitter", digest) if digest else None, max_queued=checklist_max_waiting())
+
+
+def find_checklist(ticket: str, key_name: str, *, store: JobStore | None = None, cfg=None) -> dict | None:
+    """The checklist job a caller's ticket names, only if it was made with that caller's own key. Only a digest of the ticket is stored, so a ticket cannot be read back from the
+    records; the ticket is long and random (the job id is not), so it cannot be guessed."""
+    if not ticket or not key_name:
+        return None
+    cfg = cfg or _config.load()
+    store = store or default_store(cfg.processed_dir_path())
+    want = _digest(ticket)
+    for job in store.list_jobs():
+        params = job.get("params") or {}
+        if job["kind"] == CHECKLIST_KIND and hmac.compare_digest(str(params.get("ticket_hash") or "-"), want) and params.get("key") == key_name:
+            return job
+    return None
 
 
 def checklist_status(job: dict, *, now: float | None = None) -> dict:
