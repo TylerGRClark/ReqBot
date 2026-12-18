@@ -21,6 +21,9 @@ MODEL_CHAIN = [
 API_KEY_ENV_VARS = ["GEMINI_API_KEY", "GEMINI_API_KEY_2"]
 MAX_CALLS = 8
 CALL_TIMEOUT_SECONDS = 75
+LIST_TIMEOUT_SECONDS = 15
+MAX_LISTED_MODELS = 80
+LIST_MIN_REMAINING_SECONDS = 120   # no diagnostic once the budget is this low
 PROVIDER_BUDGET_SECONDS = 600
 MAX_DIFF_BYTES = 120_000
 MAX_CONTEXT_BYTES = 60_000
@@ -191,7 +194,23 @@ def generate_review(model, key, contents, timeout_seconds):
         }
 
 
-def get_review(contents, changed_paths, generate=None, attempt_log=None, is_current=None):
+def list_models(key):
+    """Names of the models this key may call generateContent on (public identifiers, safe to log). Used once per key after a 404, to show which models that key can use."""
+    from google import genai
+    from google.genai import types
+    # Short timeout, one try, and a cap on how much is read: this is a side diagnostic and must never take time the real review calls need.
+    options = types.HttpOptions(timeout=LIST_TIMEOUT_SECONDS * 1000, retry_options=types.HttpRetryOptions(attempts=1))
+    names = []
+    with genai.Client(api_key=key, http_options=options) as client:
+        for m in client.models.list():
+            if "generateContent" in (getattr(m, "supported_actions", None) or []):
+                names.append(m.name.removeprefix("models/"))
+            if len(names) >= MAX_LISTED_MODELS:
+                break
+    return sorted(names)
+
+
+def get_review(contents, changed_paths, generate=None, attempt_log=None, is_current=None, lister=None):
     generate = generate or generate_review
     keys = [os.environ[name] for name in API_KEY_ENV_VARS if os.environ.get(name)]
     if not keys:
@@ -200,6 +219,8 @@ def get_review(contents, changed_paths, generate=None, attempt_log=None, is_curr
     attempts = 0
     saw_invalid = False
     attempt_log = attempt_log if attempt_log is not None else []
+    lister = lister or list_models
+    listed = set()
 
     def exhausted(reason):
         if saw_invalid:
@@ -237,6 +258,12 @@ def get_review(contents, changed_paths, generate=None, attempt_log=None, is_curr
                     diagnostic["error_status"] = status
                 detail = " ".join(str(v) for v in (diagnostic.get("error_code"), diagnostic.get("error_status")) if v)
                 print(f"Provider attempt {attempts}: {model}: {type(err).__name__}{' ' + detail if detail else ''}", file=sys.stderr)
+                if code == 404 and key not in listed and deadline - time.monotonic() > LIST_MIN_REMAINING_SECONDS:   # NOT_FOUND: this key cannot use that model. Say which models it can use, once per key.
+                    listed.add(key)
+                    try:
+                        print(f"Models key #{keys.index(key) + 1} can call: {', '.join(lister(key))}", file=sys.stderr)
+                    except Exception as lerr:  # noqa: BLE001 - diagnostics only
+                        print(f"Models key #{keys.index(key) + 1}: could not be listed ({type(lerr).__name__})", file=sys.stderr)
                 continue
             diagnostic["status"] = "invalid"
             raw = response.get("text") if isinstance(response, dict) else None
