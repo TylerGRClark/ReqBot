@@ -18,6 +18,7 @@ The rules:
 """
 import atexit
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -40,6 +41,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import config as _config
+from core import scratch as _scratch
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ HEARTBEAT_SECONDS = 1.0
 TERM_GRACE_SECONDS = 15.0
 KILL_WAIT_SECONDS = 5.0
 POLL_SECONDS = 2.0
+SWEEP_SECONDS = 300.0
 LOG_TAIL_BYTES = 6000
 HELD_EXIT_CODE = 20  # `reqbot ingest` exits with this when it stopped for a person to decide (hidden text); pipeline.sealed_read.HELD_EXIT_CODE must match (a test checks)
 JOB_ENV_ALLOWED = frozenset({"REQBOT_EMBEDDING_MODEL", "REQBOT_HIDDEN_TEXT_APPROVED"})  # the only variables a job may set for its child
@@ -215,6 +218,10 @@ class JobAlreadyQueued(ValueError):
         self.job_id = job_id
 
 
+class JobQueueFull(ValueError):
+    """An enqueue found as many waiting jobs of its kind as the limit allows."""
+
+
 class JobStore:
     """Jobs as small JSON files in one directory. Every read-modify-write happens under an advisory lock on `.lock`; a write goes to a temporary file and is renamed."""
 
@@ -285,7 +292,7 @@ class JobStore:
     # -- queueing --
     def enqueue(self, kind: str, argv: list[str], *, title: str, run_dir: str = "", requires: dict | None = None,
                 params: dict | None = None, requested_by: str = "", retry_of: str | None = None, env: dict | None = None,
-                exclusive: tuple[str, str] | None = None) -> dict:
+                exclusive: tuple[str, str] | None = None, max_queued: int | None = None) -> dict:
         if any(not isinstance(a, (str, Path)) for a in argv):
             raise ValueError("a job's command line may hold only strings and paths")  # str(None) would become the argument "None"
         job_id = f"JOB-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
@@ -298,6 +305,8 @@ class JobStore:
             "cancel_requested": False, "exit_code": None, "error": "",
         }
         with self._locked():
+            if max_queued is not None and sum(1 for other in self._all() if other["kind"] == kind and other["state"] == "queued") >= max_queued:
+                raise JobQueueFull(f"{max_queued} {kind} jobs are already waiting")  # counted under the same lock that writes the job
             if exclusive:  # checked under the same lock that writes the job, so two requests at once cannot both pass
                 key, value = exclusive
                 for other in self._all():
@@ -320,10 +329,20 @@ class JobStore:
                         Path(job["run_dir"]).rmdir()  # only an empty folder: what was reserved and never used
                     except OSError:
                         pass
+                if job["kind"] == CHECKLIST_KIND and (job.get("params") or {}).get("job_dir"):
+                    _scratch.wipe(job["params"]["job_dir"])  # a cancelled public checklist keeps nothing: not even the upload
             elif job["state"] == "running" and not job.get("cancel_requested"):
                 job["cancel_requested"] = True
                 self._write(job)
             return job
+
+    def delete(self, job_id: str) -> None:
+        """Remove a job's record and its log (a public checklist leaves no trace once it is downloaded or has expired)."""
+        for path in (self._path(job_id), self.log_path(job_id)):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
 
     def retry(self, job_id: str, env_extra: dict | None = None) -> dict:
         """Queue a new job with the same command (and so the same run folder) as a failed, cancelled or interrupted one."""
@@ -613,7 +632,14 @@ class JobRunner:
 
     # -- a loop --
     def run_forever(self, stop: threading.Event, poll: float = POLL_SECONDS) -> None:
+        last_sweep = 0.0
         while not stop.is_set() and not self._shutdown.is_set():
+            if time.monotonic() - last_sweep > SWEEP_SECONDS:  # public checklists nobody collected are deleted, at start and then every few minutes
+                last_sweep = time.monotonic()
+                try:
+                    sweep_checklists(self.store, self.cfg)
+                except Exception:
+                    log.exception("Checklist sweep error")
             try:
                 ran = self.run_pending_once()
             except Exception:
@@ -703,6 +729,105 @@ def enqueue_ingest(pdf_path: str | Path, *, store: JobStore | None = None, cfg=N
         except OSError:
             pass
         raise
+
+
+# -- the public checklist: a PDF in, a workbook out, nothing kept (docs/PUBLIC_CHECKLIST_PLAN.md) --
+CHECKLIST_KIND = "checklist"
+DEFAULT_CHECKLIST_MAX_WAITING = 5
+
+
+def checklist_max_waiting() -> int:
+    try:
+        value = int(os.environ.get("REQBOT_CHECKLIST_MAX_WAITING", ""))
+    except ValueError:
+        return DEFAULT_CHECKLIST_MAX_WAITING
+    return value if value > 0 else DEFAULT_CHECKLIST_MAX_WAITING
+
+
+def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg=None, submitter: str = "", requested_by: str = "") -> dict:
+    """Queue `reqbot checklist-run` for the PDF already stored as `upload.pdf` in a scratch job folder (made by core.scratch.make_job_dir). Raises JobQueueFull when the waiting
+    limit is reached and JobAlreadyQueued when this submitter already has a checklist waiting or running. The submitter is kept only as a short digest, to apply that rule; the
+    file's name is not kept at all."""
+    cfg = cfg or _config.load()
+    store = store or default_store(cfg.processed_dir_path())
+    root = _scratch.root(cfg.processed_dir_path()).resolve()
+    job_dir = Path(job_dir).resolve()
+    if job_dir.parent != root or not job_dir.name.startswith("job-") or not (job_dir / "upload.pdf").is_file():
+        raise ValueError("not a checklist job folder")
+    digest = hashlib.sha256(submitter.encode("utf-8")).hexdigest()[:16] if submitter else ""
+    argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url]
+    if cfg.extraction_model:
+        argv += ["--extraction-model", str(cfg.extraction_model)]
+    requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model else [], "qdrant_url": ""}
+    return store.enqueue(CHECKLIST_KIND, argv, title="Checklist from an uploaded PDF", run_dir="", requires=requires,
+                         params={"job_dir": str(job_dir), "submitter": digest}, requested_by=requested_by,
+                         exclusive=("submitter", digest) if digest else None, max_queued=checklist_max_waiting())
+
+
+def checklist_status(job: dict, *, now: float | None = None) -> dict:
+    """What a caller may be told about a public checklist job: its state and, when it did not work, a plain reason. Never the job's error text, log or command (those can name
+    internal addresses). States: queued, running, ready, failed, expired."""
+    now = time.time() if now is None else now
+    params = job.get("params") or {}
+    folder = Path(params.get("job_dir") or "")
+    state = job.get("state")
+    if state in ("queued", "running"):
+        return {"state": state}
+    result = folder / "result.xlsx"
+    if state == "succeeded":
+        try:
+            expires = result.stat().st_mtime + _scratch.result_seconds()
+        except OSError:
+            return {"state": "expired", "reason": "This checklist is no longer available."}
+        if now > expires:
+            return {"state": "expired", "reason": "This checklist is no longer available."}
+        return {"state": "ready", "expires_at": int(expires)}
+    try:
+        reason = (folder / "reason.txt").read_text(encoding="utf-8").strip()[:400]
+    except OSError:
+        reason = ""
+    if not reason:
+        reason = {"cancelled": "This job was cancelled.", "interrupted": "The service restarted while this was running. Please submit the file again."}.get(
+            state, "The service could not make this checklist right now. Please try again later.")
+    return {"state": "failed", "reason": reason}
+
+
+def take_checklist_result(job_id: str, *, store: JobStore | None = None, cfg=None) -> bytes | None:
+    """The workbook of a finished checklist job, once. The folder and the job's record are deleted straight away, so a second request (or a request for any other job) gets None."""
+    cfg = cfg or _config.load()
+    store = store or default_store(cfg.processed_dir_path())
+    try:
+        job = store.get(job_id)
+    except ValueError:
+        return None
+    if not job or job["kind"] != CHECKLIST_KIND or job["state"] != "succeeded" or checklist_status(job)["state"] != "ready":
+        return None
+    folder = Path((job.get("params") or {}).get("job_dir") or "")
+    taken = folder / "result.taken"
+    try:
+        os.rename(folder / "result.xlsx", taken)  # only one of two simultaneous requests wins this
+        data = taken.read_bytes()
+    except OSError:
+        return None
+    _scratch.wipe(folder)
+    store.delete(job_id)
+    return data
+
+
+def sweep_checklists(store: JobStore | None = None, cfg=None, *, now: float | None = None) -> int:
+    """Delete public checklist jobs nobody collected: folders and records older than the result time, and records whose folder is already gone. Waiting and running jobs are left."""
+    cfg = cfg or _config.load()
+    store = store or default_store(cfg.processed_dir_path())
+    now = time.time() if now is None else now
+    jobs = [j for j in store.list_jobs() if j["kind"] == CHECKLIST_KIND]
+    live = {Path((j.get("params") or {}).get("job_dir") or "").name for j in jobs if j["state"] in ("queued", "running")}
+    removed = _scratch.sweep(_scratch.root(cfg.processed_dir_path()), now=now, keep=live)
+    for j in jobs:
+        if j["state"] in ("queued", "running"):
+            continue
+        if not os.path.lexists((j.get("params") or {}).get("job_dir") or "/nonexistent"):
+            store.delete(j["id"])
+    return removed
 
 
 QUESTIONS_MODEL = "qwen2.5:14b"  # the model `reqbot questions` writes with by default (services.audit_questions.MODEL); fixed in the job's command when it is queued
