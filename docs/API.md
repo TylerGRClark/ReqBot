@@ -423,8 +423,14 @@ the workbook is downloaded, or after `REQBOT_CHECKLIST_RESULT_SECONDS` (default 
    expired and `expires_at` (Unix time) when ready.
 3. `GET /api/v1/checklists/{ticket}/result` returns the `.xlsx` once. A second request, another key's ticket, an unknown ticket and an expired one are all `404 {"code": "not_found"}`.
 
+**Callbacks (optional).** Instead of polling, a caller may send `X-Callback-Url: https://host/path` and `X-Callback-Ref: <its own reference, up to 100 characters>` with the PDF. The host must be
+one an operator listed for that key (`reqbot service-key add NAME --callback-host HOST`); the address must be https on the default port, with no user name or password. When the job ends, ReqBot
+makes one `POST` with `{"ref": "<the reference>", "state": "ready" | "failed"}` (JSON, a five-second limit for the whole call, redirects never followed, one attempt, the answer ignored; at most eight in flight at once, the rest are skipped) however the job ended: finished, failed, cancelled, or settled after a crash and nothing else: no
+ticket (only its digest is stored), no reason, no content. Treat it as a prompt to ask for the status with your key, not as proof of anything. The key and its host list are checked again at the
+moment of sending, so revoking a key or removing a host stops callbacks at once.
+
 Errors are `{"detail": {"code", "message"}}`: `key_required` / `bad_key` (401), `no_keys` (403: no key has been created), `not_pdf` (415), `too_large` (413), `too_many_pages` (422),
-`unreadable` (422), `wall_down` (503: the container wall is on but its runner is not), `queue_full` and `already_active` (429), `switched_off` (503). A PDF with text a reader cannot see is
+`unreadable` (422), `wall_down` (503: the container wall is on but its runner is not), `queue_full` and `already_active` (429), `callbacks_not_allowed` and `bad_callback` (400), `switched_off` (503). A PDF with text a reader cannot see is
 accepted and then refused by the job: its status is `failed` with that reason. Responses carry `Cache-Control: no-store`. Limits and the off switch: [Configuration](CONFIGURATION.md).
 
 ## Errors and access
