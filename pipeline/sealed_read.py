@@ -142,7 +142,7 @@ def read_document(pdf_path: Path | str, max_pages: Optional[int] = None) -> tupl
         if r.returncode != 0:
             err = r.stderr or ""
             if "outgoing traffic has been disabled" in err or "artifacts_path" in err:
-                raise RuntimeError("Docling conversion failed: the sealed reader has no network, and Docling's models are not on disk. Download them once with "
+                raise RuntimeError("Docling conversion failed: the sealed reader has no network, and Docling's models are not on disk (the official Docker image includes them). Download them once with "
                                    "`docling-tools models download -o <folder>` and set DOCLING_ARTIFACTS_PATH=<folder> (see docs/CONFIGURATION.md).")
             tail = err.strip().splitlines()[-1:] or [""]
             raise RuntimeError(f"Docling conversion failed: the sealed reader exited with code {r.returncode}. {tail[0][:200]}")

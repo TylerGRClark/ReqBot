@@ -13,7 +13,7 @@ of a bounded size, the request is read as a few bounded integers, and the Docker
 container has no network, a read-only filesystem, no capabilities, no secrets, a memory/CPU/process cap, runs as an unprivileged user, and has **no writable host
 folder at all**: the reader streams its two named outputs over a pipe, which the runner reads with a hard byte cap, so nothing the reader does can fill the host's disk.
 
-    python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --models /var/lib/reqbot/models --image reqbot:latest
+    python3 deploy/wall_runner.py --spool /var/lib/reqbot/wall --image reqbot:latest
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ HEARTBEAT_SECONDS = 5.0
 @dataclass
 class Config:
     spool: Path
-    models: Path
+    models: Path | None = None   # a folder to mount read-only; None uses the models baked into the image (the Docker image has them)
     image: str = "reqbot:latest"
     memory: str = "8g"
     cpus: str = "4"
@@ -88,8 +88,8 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[in
         "--memory", cfg.memory, "--memory-swap", cfg.memory, "--cpus", cfg.cpus,
         "--user", "65534:65534",
         "-e", "HOME=/tmp", "-e", "HF_HOME=/tmp/hf", "-e", "HF_HUB_OFFLINE=1", "-e", "TRANSFORMERS_OFFLINE=1",
-        "-e", "HF_HUB_DISABLE_TELEMETRY=1", "-e", "DO_NOT_TRACK=1", "-e", "DOCLING_ARTIFACTS_PATH=/models",
-        "-v", f"{cfg.models}:/models:ro",
+        "-e", "HF_HUB_DISABLE_TELEMETRY=1", "-e", "DO_NOT_TRACK=1",
+        *(["-e", "DOCLING_ARTIFACTS_PATH=/models", "-v", f"{cfg.models}:/models:ro"] if cfg.models else []),   # otherwise the image's own DOCLING_ARTIFACTS_PATH applies
         "-v", f"{in_dir}:/in:ro",
         "--entrypoint", "python", cfg.image,
         "-m", "pipeline.sealed_read", f"/in/{INPUT_NAME}", "-",
@@ -489,7 +489,7 @@ def _loop(cfg: Config, interval: float, once: bool, executor: Callable, mode: Op
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description="Run untrusted PDFs through the sealed Docling reader, one container per file.")
     p.add_argument("--spool", type=Path, required=True)
-    p.add_argument("--models", type=Path, required=True, help="folder from `docling-tools models download -o <folder>`")
+    p.add_argument("--models", type=Path, default=None, help="optional: a folder from `docling-tools models download -o <folder>` to mount instead of the models inside the image")
     p.add_argument("--image", default="reqbot:latest")
     p.add_argument("--memory", default="8g")
     p.add_argument("--cpus", default="4")
@@ -497,8 +497,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     a = p.parse_args(argv)
-    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve(), image=a.image, memory=a.memory, cpus=a.cpus, pids=a.pids)
-    if not cfg.models.is_dir():
+    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=a.cpus, pids=a.pids)
+    if cfg.models is not None and not cfg.models.is_dir():
         print(f"models folder not found: {cfg.models}", file=sys.stderr)
         return 2
     print(f"wall runner watching {cfg.spool} (image {cfg.image}, memory {cfg.memory}, cpus {cfg.cpus})", flush=True)

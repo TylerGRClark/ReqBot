@@ -66,6 +66,13 @@ def test_the_container_command_is_a_fixed_sealed_template(cfg, tmp_path):
     assert "HF_HUB_OFFLINE=1" in cmd and "DOCLING_ARTIFACTS_PATH=/models" in cmd
 
 
+def test_without_a_models_folder_the_container_uses_the_models_inside_the_image_and_mounts_only_the_input(tmp_path):
+    cmd = wr.build_command(wr.Config(spool=tmp_path / "spool"), JOB, tmp_path / "in", None)
+    mounts = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"]
+    assert len(mounts) == 1 and mounts[0].endswith(":/in:ro")
+    assert not any(str(a).startswith("DOCLING_ARTIFACTS_PATH") for a in cmd)     # the image's own setting applies
+
+
 def test_nothing_from_a_request_can_reach_the_command_except_a_bounded_number(cfg, tmp_path):
     with pytest.raises(ValueError):
         wr.build_command(cfg, "../../etc; rm -rf /", tmp_path / "in", None)
