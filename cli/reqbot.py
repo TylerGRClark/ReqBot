@@ -2008,6 +2008,46 @@ def cmd_mcp_code(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_service_key(args: argparse.Namespace) -> int:
+    """Create, list or revoke the service keys of the public checklist interface (one per calling server)."""
+    from core import service_keys as _keys
+
+    action = args.service_key_command
+    if action == "add":
+        try:
+            key = _keys.add(args.name, args.callback_host or [])
+        except ValueError as e:
+            log.error("%s", e)
+            return 1
+        print(f"Service key for '{args.name}' (shown once, it cannot be looked up again):\n  {key}")
+        print("The calling server sends it on every request as 'Authorization: Bearer <key>'. Keep it on that server only: it is not for browsers.")
+        if args.callback_host:
+            print("It may be called back on: " + ", ".join(sorted({h.strip().lower() for h in args.callback_host})))
+        print("Cut this server off again with: reqbot service-key revoke " + args.name)
+        return 0
+    if action == "revoke":
+        try:
+            removed = _keys.revoke(args.name)
+        except ValueError as e:
+            log.error("%s", e)
+            return 1
+        if not removed:
+            log.error("No key named '%s'. See them with: reqbot service-key list", args.name)
+            return 1
+        print(f"Revoked '{args.name}'. It stops working on the next request; no restart is needed.")
+        return 0
+    rows = _keys.listing()
+    if not rows:
+        print("No service keys. Create one with: reqbot service-key add NAME")
+        return 0
+    print(f"{'NAME':<42} {'CREATED':<22} {'SOURCE':<12} CALLBACK HOSTS")
+    for r in rows:
+        print(f"{r['name']:<42} {r['created'] or '-':<22} {r['source']:<12} {', '.join(r['callback_hosts']) or '-'}")
+    for name in _keys.rejected_from_environment():
+        print(f"(ignored: '{name}' in {_keys.ENV_KEYS} has a bad name or a key under {_keys.MIN_ENV_KEY_LENGTH} characters)")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="reqbot",
@@ -2385,6 +2425,16 @@ def main() -> None:
     p_mcp_code_revoke = mcp_code_sub.add_parser("revoke", help="Cut one connected tool off")
     p_mcp_code_revoke.add_argument("name")
 
+    # service-key
+    p_svc = subparsers.add_parser("service-key", help="Create, list or revoke the service keys of the public checklist interface (one key per calling server)")
+    svc_sub = p_svc.add_subparsers(dest="service_key_command", required=True)
+    p_svc_add = svc_sub.add_parser("add", help="Create a key for a calling server and show it once")
+    p_svc_add.add_argument("name", help="A short name for the server, e.g. checklists-gateway")
+    p_svc_add.add_argument("--callback-host", action="append", default=[], metavar="HOST", help="A host name ReqBot may call back when a job finishes (repeat for more; none = no callbacks)")
+    svc_sub.add_parser("list", help="List the keys by name (never the keys themselves)")
+    p_svc_revoke = svc_sub.add_parser("revoke", help="Cut one calling server off")
+    p_svc_revoke.add_argument("name")
+
     args = parser.parse_args()
 
     if not args.command:
@@ -2416,6 +2466,7 @@ def main() -> None:
         "jobs": cmd_jobs,
         "mcp": cmd_mcp,
         "mcp-code": cmd_mcp_code,
+        "service-key": cmd_service_key,
     }
 
     rc = commands[args.command](args)

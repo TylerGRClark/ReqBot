@@ -36,6 +36,7 @@ Unless listed otherwise, service URL flags default to the effective
 | `reindex` | Rebuild indexes from processed artifacts without extraction. |
 | `index` | Index one requirement JSONL file directly. |
 | `index-context` | Index one source-chunk JSONL file directly. |
+| `service-key` | Create, list or revoke the service keys of the public checklist interface, one per calling server. |
 | `checklist-run` | Internal, for the public checklist service: one PDF in, one Excel checklist out, nothing else kept (see below). |
 | `jobs` | Long-running jobs: list, show, cancel, retry, add an ingest, or run the queue (`worker`). |
 | `token` | Create, show or replace the admin access code that lets a request start or manage jobs. |
@@ -312,6 +313,16 @@ reqbot checklist-run /path/to/job/upload.pdf --job-dir /path/to/job
 ```
 
 Runs the whole pipeline on one PDF **without indexing it**, builds the checklist from the result, writes `result.xlsx` into `--job-dir`, and deletes the PDF (when it is inside the job folder) and every working file. If the PDF cannot be turned into a checklist, `reason.txt` is written instead: a plain sentence that never contains document text. The command switches the sealed reader on for itself (the hidden-text check lives there, and an untrusted PDF is never read in this process); it refuses to run if the reader is switched off with `REQBOT_SEALED_READ=0`. A PDF with hidden text is refused (nobody is present to approve it). It prints only fixed words to its error output, and turns off all other logging for the run, because the pipeline logs headings from the document. Exit codes: 0 done, 1 refused or failed (see `reason.txt`), 2 the job folder is missing. The service that calls this makes the job folder (owner-only, unguessable name) and removes it after the result is downloaded or `REQBOT_CHECKLIST_RESULT_SECONDS` has passed ([Configuration](CONFIGURATION.md)). Plan: [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
+
+## service-key
+
+```bash
+reqbot service-key add checklists-gateway --callback-host results.example.mil
+reqbot service-key list
+reqbot service-key revoke checklists-gateway
+```
+
+A service key identifies the **calling server** of the public checklist interface (a customer's web site, or our own gateway), never an end user; the caller's own sign-in decides who a person is. `add` prints the key once (only a hash is saved, in `~/.config/reqbot/service_keys.json`, mode 600); the server sends it as `Authorization: Bearer <key>` and must keep it off browsers. `--callback-host` (repeatable, plain host names only) lists the hosts ReqBot may call back when a job finishes; a key with none gets no callbacks. `revoke` takes effect on the next request with no restart. Keys can also be supplied as `REQBOT_SERVICE_KEYS="name=key,name2=key2"` (each key at least 24 characters) for a container with no persistent config folder. Plan: [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
 
 ## jobs and token
 
