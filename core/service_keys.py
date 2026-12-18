@@ -49,7 +49,8 @@ def _read() -> list[dict]:
     out = []
     for e in entries if isinstance(entries, list) else []:
         if isinstance(e, dict) and isinstance(e.get("name"), str) and isinstance(e.get("hash"), str):
-            hosts = [h for h in (e.get("callback_hosts") or []) if isinstance(h, str) and valid_host(h)][:MAX_CALLBACK_HOSTS]
+            raw = e.get("callback_hosts")
+            hosts = [h for h in (raw if isinstance(raw, list) else []) if isinstance(h, str) and valid_host(h)][:MAX_CALLBACK_HOSTS]   # anything but a list means no hosts
             out.append({"name": e["name"], "hash": e["hash"], "created": str(e.get("created") or ""), "callback_hosts": hosts})
     return out
 

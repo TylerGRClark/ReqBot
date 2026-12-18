@@ -91,6 +91,17 @@ def test_a_damaged_keys_file_means_no_keys_not_a_crash(keys_file):
     assert [r["name"] for r in sk.listing()] == ["ok"] and sk.callback_hosts("ok") == ["ok.example.mil"]
 
 
+@pytest.mark.parametrize("junk", [42, True, "results.example.mil", {"a": 1}, 3.5])
+def test_a_malformed_host_list_in_one_entry_never_breaks_the_other_keys(keys_file, junk):
+    good = sk.add("good")
+    data = json.loads(keys_file.read_text())
+    data["keys"].append({"name": "odd", "hash": sk._hash("rbsvc_odd"), "callback_hosts": junk})
+    keys_file.write_text(json.dumps(data))
+    assert sk.verify(good) == "good" and sk.verify("rbsvc_odd") == "odd"
+    assert sk.callback_hosts("odd") == [] and {r["name"] for r in sk.listing()} == {"good", "odd"}
+    assert sk.revoke("odd") is True and sk.verify(good) == "good"
+
+
 def test_the_command_adds_lists_and_revokes_and_prints_the_key_once(capsys):
     from cli.reqbot import cmd_service_key
 
