@@ -83,7 +83,7 @@ admin access code once (`reqbot token` prints it) and remembers it in that brows
 with `reqbot token --open` it asks for nothing. A file whose name is already in the
 library with different content is not decided silently: the screen asks whether to
 replace it or keep both. Replace removes the old copy's stale rows from search only after the new copy is completely in and every row is verified present, so the document is never missing from search; if the new run had a chunk that failed or was cut off, the old rows are kept and the log says to run it again. While a job runs a strip across the top of the Library page shows its step (and how many
-wait), with **History** to open the panel's activity list. Each file you drop shows its own job's progress in the panel and clears itself a few seconds after it is done (a skipped file a little later; one that failed stays, with the reason, until you choose **Clear finished**). The activity list shows: the latest few jobs, **Show older** for more, Cancel and Retry, and the end of each log. A PDF that hides text from a reader shows as **Held for review** with an **Approve and continue** button (see docs/UNTRUSTED_UPLOADS.md); nothing is added to the library until you approve. The server runs the queue
+wait), with **History** to open the panel's activity list. Each file you drop shows its own job's progress in the panel and clears itself a few seconds after it is done (a skipped file a little later; one that failed stays, with the reason, until you choose **Clear finished**). The activity list shows: the latest few jobs, **Show older** for more, Cancel and Retry, and the end of each log. A PDF that hides text from a reader shows as **Held for review** with an **Approve and continue** button (see [Files from outside](#files-from-outside-what-you-own)); nothing is added to the library until you approve. The server runs the queue
 (`reqbot serve`). A tick box above the drop zone, "Also write draft audit questions", queues each document's draft-questions job as soon as its ingest has succeeded (the command line equivalent is `reqbot jobs add ingest FILE --questions`); it is off by default because the question writer is a second, larger model and the run takes longer, and the same job can always be started later from the document's checklist page.
 
 ### Draft questions and a library rebuild as jobs
@@ -279,6 +279,44 @@ can lose unmounted model caches or config.
 A code upgrade does not automatically regenerate old extraction artifacts.
 Reindex updates vectors/payloads from existing files; re-ingest only when you
 intend to refresh extraction or validation outputs.
+
+## Files from outside: what you own
+
+If PDFs reach ReqBot from sources you do not control, set up the sealed reader and the container wall ([Deployment](DEPLOYMENT.md#reading-pdfs-from-outside)); what they do is in [Architecture](ARCHITECTURE.md#files-from-outside).
+**Do not accept uploads from the open internet** until customer separation exists (it is not built).
+
+**Deciding on a held file.** By default (`REQBOT_HIDDEN_TEXT=hold`) a PDF that hides text stops its ingest job before anything is indexed. In the Jobs list it shows **Held for review**. Open the job's log
+to see the pages, the kind of hiding (white on white, tiny, off the page, invisible) and the character counts; the hidden words themselves are not shown. Open the PDF at those pages.
+- Harmless (a scanner's text layer, a watermark, form labels, dotted lines in a table of contents): press **Approve and continue** (or `POST /api/jobs/<id>/approve-hidden-text`). The job runs again and goes
+  through. The approval names the exact file that was held, so a file replaced in the meantime is held again.
+- Not harmless: leave it. A held job that is never approved is a rejected file. Remove the stored upload and tell the uploader why.
+Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no approval possible. `report` only logs.
+
+**Recurring duties.**
+
+| Duty | How often | Check | If it fails |
+|---|---|---|---|
+| Review held files | As they appear (they wait, unindexed, until someone decides) | Jobs list: **Held for review** | Approve or leave rejected, as above |
+| Keep the wall runner running | Always | `systemctl status reqbot-wall-runner`; `docker ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
+| Patch the host kernel and Docker | Promptly: the wall depends on them | Your normal patch tooling | A container wall is only as strong as the kernel under it |
+| Rebuild the ReqBot image | When Docling, pypdfium2 or their libraries get a security fix, and after any ReqBot update (runner and app images must match) | They are pinned in `pyproject.toml`, so a fix is a deliberate version bump | Rebuild and restart both |
+| Keep the models folder | With the deployment; re-download when Docling is upgraded | `DOCLING_ARTIFACTS_PATH` points at it | Ingest fails with a message naming the fix |
+| Watch the logs | Weekly, or alert on it | Ingest log for `Held for review`, `Rejected`, `Removed N invisible character(s)`; failed jobs; disk under the processed folder | See the table below |
+| Plan capacity | When uploads queue | The sealed reader needs about 5 GB per running read; jobs run one at a time | Add memory, or accept the queue |
+
+**What you will see.**
+
+| Log line or error | Meaning | Do this |
+|---|---|---|
+| `Held for review: This PDF contains text a reader cannot see: ...` | Hidden text; nothing indexed. | Decide, as above. |
+| `Rejected: This PDF contains text a reader cannot see: ...` | `REQBOT_HIDDEN_TEXT=drop`: no approval possible. | Tell the uploader why. |
+| `Hidden text found in <file>: ...` | The same finding, logged in every mode. | As above. |
+| `Removed N invisible character(s) from M text item(s) (U+XXXX xN, ...)` | Invisible characters were stripped from the text. | Normal in small numbers. Many tag characters (U+E00xx) or bidirectional overrides (U+202E) in a policy document is a strong sign of tampering. |
+| `the sealed reader has no network, and Docling's models are not on disk` | Models step skipped. | Download the models and set `DOCLING_ARTIFACTS_PATH`. |
+| `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the page count and the host's load; raise the timeout only for a trusted file. |
+| `the sealed reader's document is N MB, over the ... limit` or `did not validate` | The reader returned something unexpected. | Treat as suspicious: keep the file, do not retry in-process, read the job log. |
+| `The container wall is switched on but its runner is not running` (`wall_down`) | The runner is stopped or its heartbeat is over a minute old. | Start it, then read its log. The app never reads without the wall while it is on. |
+| Upload refused: `not_pdf`, `too_large`, `too_many_pages`, `unreadable` | Intake checks. | Expected for bad files; the message says why. |
 
 ## Troubleshooting
 

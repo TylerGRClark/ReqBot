@@ -15,11 +15,11 @@ differ.
 | [Logic diagrams](diagrams/README.md) | What the pipeline and the checklist do today, one diagram per stage, with the real rejection labels and thresholds. |
 | [Pipeline redesign plan](PIPELINE_REDESIGN_PLAN.md) | Where the pipeline is going: root, anchor and explained layers, steps named by job. Partly built; its status table says which steps. |
 | [Web UI parity plan](WEB_UI_PARITY_PLAN.md) | Who sees what (reader and admin), a network MCP service, and running ingest, draft questions and rebuild from the browser: roles, the job service, admin uploads, a runner on another machine. A plan; none of it is built. |
+| [Hostile PDF intake plan](HOSTILE_PDF_INTAKE_PLAN.md) | Defending against PDFs from outside: the design, decisions and build order. Built except customer separation; the finished behavior is in Architecture, Deployment and Operations. |
 | [Configuration](CONFIGURATION.md) | Defaults, precedence, environment variables, and model changes. |
 | [Connecting AI tools](AI_TOOLS.md) | MCP setup, subprocess configuration, tools, and troubleshooting. |
 | [CLI reference](CLI.md) | Every public subcommand and its options. |
 | [API reference](API.md) | HTTP endpoints, request fields, response envelopes, exports, and errors. |
-| [Files from outside](UNTRUSTED_UPLOADS.md) | What protects ReqBot from hostile PDFs today, what is not built yet, how to turn on the sealed reader, and the operator duties it adds. |
 | [Operations](OPERATIONS.md) | Health checks, resume, backup/restore, reindex, and troubleshooting. |
 | [Profiles](PROFILES.md) | Domain profile schema and current limitations. |
 | [Document styles](DOCUMENT_STYLES.md) | Per-document-type numbering rules: what each style does, how one is chosen automatically, how it is recorded, how to apply it. |

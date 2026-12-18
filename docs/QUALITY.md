@@ -34,6 +34,13 @@ Quote integrity: in these runs no row quoted text that was not in the document (
 
 [Document styles](DOCUMENT_STYLES.md) make this exact for outline-numbered documents. In the five DoD and CJCS documents they were applied to on 2026-11-05, rows with a blank citation fell from 117 to 1 (CJCSI 6510.02G), 78 to 0 (DoDI 5200.01), 143 to 0 (DoDI 8410.03) and 21 to 4 (DoDI 5200.48), and all 233 inferred citations in DoDI 5200.48 and 64 in DoDI 8551.01 became exact paragraphs. Of more than 600 labels checked against an independent method (and by reading the pages wherever the two disagreed), one was wrong: a form page where the PDF reader files the enclosure title after the form's first items. Control documents (NIST 800-53 and 800-171, CNSSI 1253 tables) have styles built and tested on the PDF reader's output (682 of 682 sampled control IDs agree with the PDF text order) but are not yet applied to a live library.
 
+## Hidden-text check
+
+Run on 2026-12-18 over the 97 PDFs in the library inbox (`python -m pipeline.hidden_text`, read only, inside a sealed container): 94 clean, 3 flagged, and all 3 look harmless on inspection: form labels placed
+just past the page edge (dafi36-2110, page 536), one stray white character (dafman36-3805, page 85), and rows of dotted lines on table-of-contents pages (dafman_32-7002). With the default hold
+policy those three would each need one approval. No size threshold is applied: a short injected phrase is only a few dozen characters, so a threshold would give an attacker a safe size to hide in.
+Nothing was found that was an attack, which is expected for public regulatory documents; the check's detection of real tricks is covered by hand-built test files, not by this library run.
+
 ## Not measured
 
 - Time saved in an audit. No timing study has been run.

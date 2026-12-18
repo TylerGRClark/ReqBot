@@ -18,6 +18,7 @@ This page maps implementation ownership and change dependencies for contributors
 | `core/doc_styles.py` | Document styles (`doc_styles/*.json`): loader and validation. A style says how one kind of document is laid out and numbered; see [Document styles](docs/DOCUMENT_STYLES.md). |
 | `core/style_detection.py` | Chooses a document style automatically (`--style auto`, the default) from the first page's text and the file name, using the families in `doc_styles/detection.json`; a style you name is never overridden, and an unrecognized type gets `general`. |
 | `core/reference_grammar.py` | The shared numbering rules (pure, no model): labels each item of a document with the paragraph or control reference it sits under (`Encl A, 5.k`, `AC-2(1)`, `IA-5(8)`), for the outline, control-ID, and table-of-controls families. |
+| `core/text_scrub.py` | Removes invisible characters (tag characters, bidirectional overrides, zero-width, stray controls) from text read out of an untrusted PDF; never changes visible wording. |
 | `core/access.py` | The admin access code: who may start jobs from the browser or the CLI. |
 | `core/mcp_codes.py` | Access codes for the network MCP door. |
 | `core/artifact_resolver.py` | Anchored artifact suffix parsing and latest-run/fresh-tier selection. |
@@ -61,6 +62,10 @@ This page maps implementation ownership and change dependencies for contributors
 |---|---|
 | `pipeline/run_pipeline.py` | In-process stage sequencing, resume boundaries, stage failure/fallback behavior. |
 | `pipeline/section_parser.py` | PDF reading: Docling PDF conversion and ancestry/page/parent metadata. |
+| `pipeline/sealed_read.py` | Reads the PDF in a separate locked-down child (or the container wall) and returns only a validated JSON document; applies the hidden-text policy (`hold` / `report` / `drop`) and hashes the one private copy the reader reads. |
+| `pipeline/hidden_text.py` | No-model audit for text a reader cannot see (render mode 3, page-colored, transparent, tiny, off-page); counts and reasons only. |
+| `pipeline/wall_client.py` | The app's side of the container wall: hands a PDF to the runner through the spool folder and collects the named result files; fails closed. |
+| `deploy/wall_runner.py` | The container wall's runner: standalone, the only thing that touches Docker; runs each read in a sealed container. See [Architecture](docs/ARCHITECTURE.md#files-from-outside). |
 | `pipeline/chunk_text.py` | Chunking: HybridChunker, breadcrumbs, section exclusions, and chunk artifacts. Under a document style with a reference grammar it also records `reference_spans` on each chunk. |
 | `pipeline/reference_labels.py` | Paragraph references under a document style: labels the reader's items, records where each sits in a chunk, and (as a command) adds references to an already-ingested document without a model run. |
 | `pipeline/clauses.py` | Requirement finding, part 1: cuts a chunk's raw text into clauses (sentences, list and table lines) with exact offsets, by rule. |

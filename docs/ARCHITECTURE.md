@@ -321,6 +321,30 @@ build. Requirements and context have separate swaps; the pair is not one
 transaction. Migrating a plain collection to an alias can require a brief
 availability gap. See [Operations](OPERATIONS.md#rebuild-the-search-indexes).
 
+## Files from outside
+
+A PDF from an unknown source can attack the software that reads it, or carry text a person cannot see that is meant for an AI model. Opening the PDF is the only step that touches
+its bytes; everything after (chunking, requirement finding, embedding, indexing) works on the document Docling returns. The defenses follow that split. Setup is in
+[Deployment](DEPLOYMENT.md#reading-pdfs-from-outside), the duties in [Operations](OPERATIONS.md#files-from-outside-what-you-own), the settings in [Configuration](CONFIGURATION.md), the design and its
+history in [the intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
+
+| Layer | What it does | State |
+|---|---|---|
+| Intake checks (`services/intake_service.py`) | Admin-only upload; plain file name, `%PDF-` at byte 0, 100 MB and 1,500-page caps. The page count is read in an isolated child (no keys or service addresses, empty working folder, no file writes, memory/CPU/open-file limits). | On |
+| Sealed reader (`pipeline/sealed_read.py`) | Docling runs in a separate child with a scrubbed environment and no model-hub access; only its JSON document comes back, validated against the document model, with a size cap. | Off by default (`REQBOT_SEALED_READ`) |
+| Container wall (`deploy/wall_runner.py`, `pipeline/wall_client.py`) | The read, and the upload's page count, happen in a throwaway container: no network, read-only filesystem, no capabilities, no secrets, unprivileged user, memory/CPU/process caps. A small separate runner is the only thing that touches Docker; the app exchanges files with it through a spool folder and never gets the Docker socket. Output is two or three named files, size-capped, framed on a pipe. If the wall is on and the runner is down, reads fail; they never fall back. | Off by default (`REQBOT_SEALED_WALL_DIR`); on in the enterprise setup |
+| Hidden-text check (`pipeline/hidden_text.py`) | No model. Runs inside the reader on the PDF's own page content and finds text that is invisible (render mode 3), the page's own color, transparent, under 2 pt, or off the page, with an exemption for the text layer of a full-page scan. Only counts, pages and reasons leave the reader, never document text. By default a file with hidden text is **held**: the ingest job stops before anything is indexed and an admin approves or leaves it rejected. An approval names the exact file (its digest), and the reader reads one private copy of the PDF, so a swapped file is held again. | On with the sealed reader; `REQBOT_HIDDEN_TEXT` = `hold` / `report` / `drop` |
+| Invisible-character scrub (`core/text_scrub.py`) | Removes Unicode tag characters, bidirectional overrides, zero-width and stray control characters from the text before chunking. Visible wording is never changed (no Unicode normalization). | Always on |
+| Adversarial tests | A decompression bomb, fake headers, encrypted, truncated and looping files must fail cleanly. | Test suite |
+
+**Not built.** Customer accounts, tagging each upload with its owner and keeping uploads in a separate collection from the curated library; a Qdrant API key and quotas; a signed, versioned
+runner image. Until the first of these exists, **do not accept uploads from the open internet**: the wall protects the machine, but nothing yet separates one uploader's text from another's in
+search.
+
+**Limits.** A full-page picture is trusted to carry a scan's text layer, so invisible text under a forged scan is not reported (the model-side defense is that document text is data and is never
+given tools). A reader that has been compromised can lie about its own audit result, so the check is a tripwire against ordinary hidden text, not a guarantee. The check was run over the 97 library
+PDFs on 2026-12-18 ([Measured quality](QUALITY.md#hidden-text-check)).
+
 ## Deployment boundaries
 
 The default API listener is loopback, with no application authentication.

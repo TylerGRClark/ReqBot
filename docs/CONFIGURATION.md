@@ -83,8 +83,8 @@ hides text (report only; the document is still read).
 Output is identical to the in-process read. Tuning, all environment-only:
 `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (default 3600), `REQBOT_SEALED_READ_MAX_JSON_MB`
 (default 300) and `REQBOT_SEALED_READ_MEMORY_MB` (default none; Docling used about
-5 GB on a 3-page test, so do not set a small cap). This is the first piece of
-[the hostile-PDF intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
+5 GB on a 3-page test, so do not set a small cap). Setup:
+[Deployment](DEPLOYMENT.md#reading-pdfs-from-outside); background: [the intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
 
 The stronger form is the container wall: set `REQBOT_SEALED_WALL_DIR=<spool folder>` and the read happens
 in a sealed container (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps,
@@ -92,8 +92,8 @@ unprivileged user) started by a separate small runner, `deploy/wall_runner.py`, 
 that touches Docker. The app only exchanges files through the spool folder. Setting it implies
 `REQBOT_SEALED_READ=1`. Unset it to turn the wall off (the sealed reader then runs as a separate process
 if `REQBOT_SEALED_READ=1`, or in-process if not). If the wall is on and the runner is not running, the
-read fails with a plain message; it never falls back to reading in the app. Setup and duties:
-[Files from outside](UNTRUSTED_UPLOADS.md).
+read fails with a plain message; it never falls back to reading in the app. Setup:
+[Deployment](DEPLOYMENT.md#reading-pdfs-from-outside); duties: [Operations](OPERATIONS.md#files-from-outside-what-you-own).
 
 The admin access code (job routes) is deliberately not a config setting: it is
 kept in `~/.config/reqbot/access.json` (created by `reqbot token`) or taken from
