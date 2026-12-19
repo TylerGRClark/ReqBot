@@ -30,6 +30,8 @@ services:
       # The container wall (on by default): every PDF is read inside a throwaway sealed container, started by the wall-runner service below. To turn it off, comment out this line and
       # the wall-runner service (the PDF is then read in a separate locked-down process instead).
       REQBOT_SEALED_WALL_DIR: "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"
+      # Always on: the PDF is read by a separate locked-down process with none of the app's environment (the wall implies it). It is what stays in force if the wall is turned off above.
+      REQBOT_SEALED_READ: "1"
       REQBOT_QDRANT_URL: "http://qdrant:6333"
       # Default assumes Ollama runs on the Docker host itself (see extra_hosts below).
       # If you uncomment the "ollama" service further down instead, change this to

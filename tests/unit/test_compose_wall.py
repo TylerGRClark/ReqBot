@@ -33,6 +33,10 @@ def test_the_app_and_the_runner_share_one_folder_at_the_same_path_and_the_app_po
     assert SERVICES["wall-runner"]["command"][:2] == ["--spool", spool]
 
 
+def test_the_sealed_reader_is_on_in_the_example_so_turning_the_wall_off_never_means_reading_in_the_app():
+    assert SERVICES["reqbot"]["environment"]["REQBOT_SEALED_READ"] == "1"
+
+
 def test_the_runner_starts_its_sealed_containers_from_the_same_image_the_app_runs():
     command = SERVICES["wall-runner"]["command"]
     image = "${REQBOT_IMAGE:-reqbot:latest}"
