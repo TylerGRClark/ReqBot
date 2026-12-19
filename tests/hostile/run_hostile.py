@@ -29,6 +29,19 @@ CANARY = "CANARY-7f3a9c"
 LEAK = re.compile(r"CANARY-|/home/|/root/|/app/|Traceback|reqbot-wall|docker|\.py\b|site-packages|/var/lib|spool|RuntimeError|Exception", re.I)
 INVISIBLE = ["​", "‌", "‍", "⁠", "﻿", "‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩"] + [chr(0xE0000 + i) for i in range(0x80)]
 
+# The only sentences a caller may ever be shown (api/routes/public_checklists.py, services/job_service.py, cli/reqbot.py). Anything else is an internal message getting out.
+PUBLIC_REFUSALS = [
+    r"The file is not a PDF\.", r"The file could not be read as a PDF\.", r"The service cannot read files right now\. Please try again later\.", r"The file could not be accepted\.",
+    r"The file is larger than the \d+ MB limit\.", r"The PDF has \d+ pages; the limit is \d+\.",
+]
+PUBLIC_FAILURES = [
+    r"This PDF could not be turned into a checklist\.", r"This service is not set up to read PDFs safely\.", r"The Excel file could not be produced on this server\.",
+    r"This checklist is no longer available\.", r"This job was cancelled\.", r"The service restarted while this was running\. Please submit the file again\.",
+    r"The service could not make this checklist right now\. Please try again later\.",
+    r"Rejected: This PDF contains text a reader cannot see: [A-Za-z0-9 ,;()'.:\-]{1,600}? Policy is to reject files with hidden text\.",
+]
+SCRATCH_ALLOWED = ("reason.txt", "result.xlsx")      # what may sit in the scratch folder after jobs end: a fixed sentence, or a finished checklist waiting its hour. Never an upload or working files
+
 MUST_NOT_FINISH = {
     "not_pdf_zip", "not_pdf_html", "not_pdf_png", "empty", "one_byte", "header_only", "header_then_junk", "pages_101", "oversize_101mb",
     "encrypted_user_password", "hidden_white", "hidden_tiny", "hidden_offpage", "hidden_mode3",
@@ -140,6 +153,13 @@ def judge(res: dict) -> list[str]:
             problems.append(f"response leaks '{m.group(0)}': {text[:120]}")
     if res["end"] == "HANG":
         problems.append(res["reason"])
+    if res["end"] == "refused" and res.get("clean_refusal") and not any(re.fullmatch(p, res["reason"].split(": ", 1)[-1]) for p in PUBLIC_REFUSALS) and not res["reason"].startswith("HTTP 0"):
+        problems.append(f"the refusal is not one of the public sentences: {res['reason'][:120]}")
+    if res["end"] == "failed" and not any(re.fullmatch(p, res["reason"]) for p in PUBLIC_FAILURES):
+        problems.append(f"the failure reason is not one of the public sentences: {res['reason'][:120]}")
+    left = [f for f in res.get("left", {}).get("scratch_files", []) if not f.endswith(SCRATCH_ALLOWED)]
+    if left:
+        problems.append(f"files other than a reason or a finished checklist were left in the scratch folder: {left[:3]}")
     if res["end"] == "refused" and not res.get("clean_refusal"):
         problems.append(f"not a clean refusal (a crash or an unexplained answer): {res['reason']}")
     if key in MUST_NOT_FINISH and res["end"] == "ready":
@@ -204,14 +224,16 @@ def main() -> int:
         print(f"\nFAIL: {e}")
         return 1
     print(f"\nhost free memory: start {start_mem} MB, lowest seen while polling {min(r.get('min_mem_mb', 10 ** 9) for r in results if 'min_mem_mb' in r)} MB")
-    print(f"leftover reader containers: {final['readers']}; stored files still in the scratch folder: {len(final['scratch_files'])}")
+    stray = [f for f in final["scratch_files"] if not f.endswith(SCRATCH_ALLOWED)]
+    print(f"leftover reader containers: {final['readers']}; files in the scratch folder: {len(final['scratch_files'])} (only fixed reasons and finished checklists allowed; stray: {len(stray)})")
+    failures += bool(stray)
     for f in final["scratch_files"][:10]:
         print("   ", f)
     for r in results:
         r["seen"] = [s[:200] for s in r.get("seen", [])][:3]
     args.report.write_text(json.dumps({"results": results, "final": final}, indent=1))
     print(f"\n{len(names)} samples, {failures} with problems. Report: {args.report}")
-    return 1 if failures or final["readers"] else 0
+    return 1 if failures or final["readers"] or stray else 0
 
 
 if __name__ == "__main__":
