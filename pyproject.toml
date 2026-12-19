@@ -22,12 +22,18 @@ dependencies = [
     # and pdfplumber pull it in) but only transitively; it is named here so it cannot disappear with a Docling change. Docling asks for >=4.30.0,!=4.30.1,<6.0.0; 5.5.0 is the version
     # in the known-good set. Decision: owner, 2026-10-12 ("good to pin the pypdfium2 dependency as long as it's written down").
     "pypdfium2==5.5.0",
-    "fastembed==0.7.4",
+    # 2026-12-19: named so it is held on purpose. 12.3.0 is the newest Pillow Docling 2.94.0 accepts (it requires <13); extraction of three library PDFs was byte-identical to 11.3.0 (reads
+    # only; 11.3.0 had 59 known flaws, 12.3.0 leaves the ones fixed only in 13, in image formats a PDF reader does not use). Moving to 13 waits for a Docling move.
+    # fastembed 0.7.4 capped Pillow below 12; 0.10.0 does not, and its keyword (BM25) vectors were byte-identical on a sample, so no re-index.
+    "pillow==12.3.0",
+    "fastembed==0.10.0",
     "qdrant-client==1.17.0",
     "ollama==0.6.1",
     "requests==2.34.2",
     "openpyxl==3.1.5",
-    "fastapi==0.115.12",
+    # 2026-12-19: web server libraries raised to clear the known flaws in starlette 0.46.2 (pip-audit); the full suite and the Docker smoke test pass on them.
+    "fastapi==0.168.3",
+    "starlette==1.11.1",
     "uvicorn==0.34.3",
     "aiofiles==25.1.0",
     "rapidfuzz>=3.0.0",
