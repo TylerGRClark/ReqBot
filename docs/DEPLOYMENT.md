@@ -369,7 +369,7 @@ The steps below are for installs without Compose (a source install, or a systemd
 
 At the edges: the upload's page count also runs inside the wall (about a second), so no PDF is opened by the app or by a child of the app. If an admin cancels an ingest or the app dies, the runner notices
 within about 20 seconds and kills the container. Page counts have their own lane and never wait behind a conversion; reads run one at a time (a waiting read is not timed out for up to
-`REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours). On startup the runner removes wall containers left by a crash. If the runner is down when a PDF arrives, the upload is refused with HTTP 503 `wall_down`.
+`REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours). On startup the runner removes wall containers left by a crash (it finds them by a label, `reqbot.wall-reader=1`, not by name). If the runner is down when a PDF arrives, the upload is refused with HTTP 503 `wall_down`.
 To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner.
 
 Verified on a development host with real Docker: a hostile PDF read in about 20 seconds; from inside the container, network and DNS access, writes to the app, input, models and system folders, running

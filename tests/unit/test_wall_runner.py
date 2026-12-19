@@ -480,7 +480,7 @@ def test_leftover_wall_containers_from_a_dead_runner_are_stopped_at_startup(cfg)
         return type("R", (), {"stdout": "abc123def456\nnot-an-id; rm -rf /\n0123456789ab\n"})()
 
     assert wr.kill_orphans(cfg, fake) == 2
-    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and "name=^reqbot-wall-" in calls[0]
+    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and f"label={wr.WALL_LABEL}" in calls[0]
     assert [c[-1] for c in calls[1:]] == ["abc123def456", "0123456789ab"]       # only well-formed container ids reach the kill command
 
 
@@ -546,3 +546,24 @@ def test_when_docker_cannot_say_how_many_cpus_the_host_has_the_local_count_is_us
     monkeypatch.setattr(wr.os, "cpu_count", lambda: None)
     assert wr.resolve_cpus("auto", runner=broken) == "1"
     assert wr.resolve_cpus("auto", runner=lambda *a, **k: types.SimpleNamespace(stdout="garbage", returncode=0)) == "1"
+
+
+def test_orphans_are_found_by_label_never_by_name_so_the_runner_cannot_kill_itself(tmp_path):
+    seen = []
+
+    def runner(cmd, **kw):
+        seen.append(cmd)
+        return types.SimpleNamespace(stdout="0123456789ab\n", returncode=0)
+
+    assert wr.kill_orphans(wr.Config(spool=tmp_path), runner=runner) == 1
+    listing = seen[0]
+    assert f"label={wr.WALL_LABEL}" in listing and not any(str(a).startswith("name=") for a in listing)
+    assert seen[1][:2] == ["docker", "kill"] and seen[1][2] == "0123456789ab"       # only what the label query returned
+
+
+def test_every_reader_container_is_labelled_and_under_compose_the_runner_s_own_name_is_not_a_reader():
+    cmd = wr.build_command(wr.Config(spool=Path("/s")), JOB, Path("/s/run/x"), None)
+    assert cmd[cmd.index("--label") + 1] == wr.WALL_LABEL
+    own_name = "reqbot-wall-runner-1"                      # what Compose calls the runner in a project named "reqbot"
+    assert own_name.startswith("reqbot-wall-")             # which is why a name match was the bug
+    assert wr.container_name(JOB).startswith("reqbot-wall-") and wr.WALL_LABEL not in own_name

@@ -70,6 +70,11 @@ class Config:
 
 # --------------------------------------------------------------------------- the container command
 
+# Every reader container carries this label, and the cleanup of a crashed run's leftovers finds them by it, never by name: under Compose the runner's own container is called
+# "reqbot-wall-runner-1" (project "reqbot"), which a name match on "reqbot-wall-" would have found and killed, so the runner killed itself the moment it started.
+WALL_LABEL = "reqbot.wall-reader=1"
+
+
 def container_name(job_id: str) -> str:
     return f"reqbot-wall-{job_id}"
 
@@ -79,7 +84,7 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[in
     if not ID_PATTERN.match(job_id):
         raise ValueError("bad job id")
     cmd = [
-        cfg.docker, "run", "--rm", "--name", container_name(job_id),
+        cfg.docker, "run", "--rm", "--name", container_name(job_id), "--label", WALL_LABEL,
         "--network", "none",
         "--log-driver", "none",                          # Docker's own log store has no size limit; the reader's output is read from the pipe instead
         "--read-only", "--tmpfs", f"/tmp:rw,noexec,nosuid,size={int(cfg.tmp_mb)}m",
@@ -443,7 +448,7 @@ def kill_orphans(cfg: Config, runner: Callable = subprocess.run) -> int:
     """Stop wall containers left over from a previous runner that crashed or was stopped mid-read (a container has no clock of its own). One runner per host is assumed.
     Returns how many were stopped."""
     try:
-        listed = runner([cfg.docker, "ps", "-q", "--filter", "name=^reqbot-wall-"], capture_output=True, text=True, timeout=30)
+        listed = runner([cfg.docker, "ps", "-q", "--filter", f"label={WALL_LABEL}"], capture_output=True, text=True, timeout=30)
         ids = [i for i in listed.stdout.split() if re.fullmatch(r"[0-9a-f]{6,64}", i)]
         for i in ids:
             runner([cfg.docker, "kill", i], capture_output=True, timeout=30)
