@@ -1,0 +1,22 @@
+# systemd unit for the ReqBot Docker guard (optional, strongest setup for installs without Compose). Copy to /etc/systemd/system/, adjust the paths, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now reqbot-docker-guard
+# It is the ONLY thing that holds the real Docker socket (it runs as root, or as a user in the "docker" group). It forwards nothing except creating and managing the sealed-reader
+# container shape. Then run the wall runner with DOCKER_HOST=unix:///run/reqbot-guard/docker.sock as a user with NO Docker rights of its own (add Environment=DOCKER_HOST=... to its unit).
+[Unit]
+Description=ReqBot Docker guard (a narrow gate in front of the Docker socket)
+After=docker.service
+Requires=docker.service
+
+[Service]
+User=root
+RuntimeDirectory=reqbot-guard
+RuntimeDirectoryMode=0750
+Group=reqbot
+ExecStart=/usr/bin/python3 /opt/reqbot/deploy/docker_guard.py --listen /run/reqbot-guard/docker.sock --image reqbot:latest --spool /var/lib/reqbot/wall
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateNetwork=true
+
+[Install]
+WantedBy=multi-user.target

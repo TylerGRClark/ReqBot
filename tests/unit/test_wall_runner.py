@@ -595,3 +595,18 @@ def test_giving_a_file_to_the_group_never_crashes_when_the_runner_is_not_allowed
     f = tmp_path / "x"
     f.write_text("x")
     wr._share(cfg, f)       # no exception
+
+
+def test_the_runner_waits_for_the_guards_socket_file_and_gives_up_after_the_deadline(tmp_path, monkeypatch):
+    sock = tmp_path / "docker.sock"
+    monkeypatch.setenv("DOCKER_HOST", f"unix://{sock}")
+    threading.Timer(0.3, sock.touch).start()
+    t0 = time.time()
+    wr.wait_for_docker(timeout=5)
+    assert sock.exists() and time.time() - t0 < 4
+    monkeypatch.setenv("DOCKER_HOST", f"unix://{tmp_path / 'never.sock'}")
+    t0 = time.time()
+    wr.wait_for_docker(timeout=0.5)
+    assert 0.4 < time.time() - t0 < 3
+    monkeypatch.delenv("DOCKER_HOST")
+    wr.wait_for_docker(timeout=5)       # no guard configured: no waiting

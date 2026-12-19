@@ -532,6 +532,17 @@ def resolve_cpus(requested: str, runner: Callable = subprocess.run, docker: str 
     return f"{min(wanted, host):g}"
 
 
+def wait_for_docker(timeout: float = 30.0) -> None:
+    """When Docker is reached through the guard's socket file, wait for that file: the guard starts alongside the runner and needs a moment."""
+    host = os.environ.get("DOCKER_HOST", "")
+    if not host.startswith("unix://"):
+        return
+    path = Path(host[len("unix://"):])
+    deadline = time.time() + timeout
+    while not path.exists() and time.time() < deadline:
+        time.sleep(0.25)
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description="Run untrusted PDFs through the sealed Docling reader, one container per file.")
     p.add_argument("--spool", type=Path, required=True)
@@ -544,6 +555,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     a = p.parse_args(argv)
+    wait_for_docker()
     cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=resolve_cpus(a.cpus), pids=a.pids, gid=a.app_gid if a.app_gid >= 0 else None)
     if cfg.models is not None and not cfg.models.is_dir():
         print(f"models folder not found: {cfg.models}", file=sys.stderr)
