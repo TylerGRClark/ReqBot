@@ -245,7 +245,7 @@ def main() -> int:
         print(f"{'FAIL' if problems else 'ok  '} {name:28s} {r['end']:8s} {r['seconds']:7.1f}s  {r['reason'][:90]}", flush=True)
         for pr in problems:
             print(f"       - {pr}", flush=True)
-        if (i + 1) % 6 == 0 or name in ORDER_LAST:     # is the service still healthy after that?
+        if (i + 1) % 6 == 0 or name in ORDER_LAST or i == len(names) - 1:     # is the service still healthy after that?
             h = run_one(args, "ok_baseline", baseline, 1000 + i)
             h_problems = judge(h)                              # the same full verdict as any sample: it must really deliver a normal checklist
             print(f"     health check after {name}: {'ok' if not h_problems else 'FAILED (' + '; '.join(h_problems) + ')'}", flush=True)
