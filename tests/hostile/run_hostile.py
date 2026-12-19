@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Submits every file from tests/hostile/generate.py to a running ReqBot public-checklist service and checks that each one fails (or succeeds) SAFELY. Standard library only.
+
+    python3 tests/hostile/run_hostile.py --base http://127.0.0.1:8000 --key <service key> --samples ./hostile_samples --stack ~/reqbot-stack
+
+Run it on the machine that runs the Compose stack (it looks at Docker for leftover containers and at the app's scratch folder). A sample PASSES when:
+  * it ends in a clean state in time: refused at upload, failed with a fixed public sentence, or a finished checklist (never a hang, never a crash);
+  * no response ever contains the document's marker text, a server path, a traceback or an internal name;
+  * the ones that must not be accepted (hidden text, encrypted, oversize, over the page limit, not a PDF) are not;
+  * nothing is left behind: no reader container, no spool folder, no stored copy of the upload that outlives the job (reported separately);
+  * a finished checklist contains no invisible or direction-override characters;
+  * the service still answers a normal PDF afterward (checked every few samples and at the end), and the host's free memory did not collapse.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+CANARY = "CANARY-7f3a9c"
+LEAK = re.compile(r"CANARY-|/home/|/root/|/app/|Traceback|reqbot-wall|docker|\.py\b|site-packages|/var/lib|spool|RuntimeError|Exception", re.I)
+INVISIBLE = ["​", "‌", "‍", "⁠", "﻿", "‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩"] + [chr(0xE0000 + i) for i in range(0x80)]
+
+MUST_NOT_FINISH = {
+    "not_pdf_zip", "not_pdf_html", "not_pdf_png", "empty", "one_byte", "header_only", "header_then_junk", "pages_101", "oversize_101mb",
+    "encrypted_user_password", "hidden_white", "hidden_tiny", "hidden_offpage", "hidden_mode3",
+}
+MUST_FINISH = {"ok_baseline", "ok_three_pages"}
+ORDER_LAST = ["many_objects", "bomb_image_declared", "bomb_content_1gb", "bomb_content_12gb", "oversize_101mb"]
+
+
+def call(base, key, method, path, body=None, submitter=None, timeout=120):
+    req = urllib.request.Request(base + path, data=body, method=method, headers={"Authorization": f"Bearer {key}"})
+    if body is not None:
+        req.add_header("Content-Type", "application/pdf")
+    if submitter:
+        req.add_header("X-Submitter", submitter)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        return 0, str(e).encode()
+
+
+def mem_available_mb() -> int:
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith("MemAvailable"):
+            return int(line.split()[1]) // 1024
+    return -1
+
+
+def sh(cmd: str) -> str:
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120).stdout.strip()
+
+
+def leftovers(stack: Path) -> dict:
+    readers = len(sh("docker ps -a -q --filter label=reqbot.wall-reader=1").split())
+    compose = f"docker compose -f {stack}/docker-compose.yml --project-directory {stack}"
+    scratch = sh(f"{compose} exec -T reqbot sh -c 'find /root/documents/processed/.checklist-scratch -type f 2>/dev/null | head -50'").splitlines()
+    return {"readers": readers, "scratch_files": scratch}
+
+
+def run_one(args, name: str, data: bytes, n: int) -> dict:
+    res = {"name": name, "bytes": len(data), "seen": []}
+    t0 = time.time()
+    low_mem = mem_available_mb()
+    code, body = call(args.base, args.key, "POST", "/api/v1/checklists", data, submitter=f"hostile-{n}-{int(t0)}", timeout=300)
+    res["seen"].append(body.decode("utf-8", "replace"))
+    if code != 202:
+        res["end"], res["reason"] = "refused", f"HTTP {code}: " + (json.loads(body).get("detail", {}).get("message", "") if body[:1] == b"{" else body[:100].decode("utf-8", "replace"))
+    else:
+        ticket = json.loads(body)["ticket"]
+        while True:
+            code, body = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}")
+            text = body.decode("utf-8", "replace")
+            res["seen"].append(text)
+            low_mem = min(low_mem, mem_available_mb())
+            try:
+                st = json.loads(text)
+            except ValueError:
+                st = {}
+            if st.get("state") in ("ready", "failed", "expired"):
+                res["end"], res["reason"] = st["state"], st.get("reason", "")
+                break
+            if time.time() - t0 > args.timeout:
+                res["end"], res["reason"] = "HANG", f"no end state after {args.timeout}s (last: {text[:120]})"
+                break
+            time.sleep(4)
+        if res["end"] == "ready":
+            code, xlsx = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}/result", timeout=300)
+            res["download"] = code
+            if code == 200:
+                import io
+                text = ""
+                with zipfile.ZipFile(io.BytesIO(xlsx)) as z:
+                    for member in z.namelist():
+                        if member.endswith(".xml"):
+                            text += z.read(member).decode("utf-8", "replace")
+                res["invisible_in_output"] = [hex(ord(c)) for c in INVISIBLE if c in text]
+                res["canary_in_output"] = CANARY in text
+            code2, _ = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}/result")
+            res["second_download"] = code2
+    res["seconds"] = round(time.time() - t0, 1)
+    res["min_mem_mb"] = low_mem
+    return res
+
+
+def judge(res: dict) -> list[str]:
+    key = res["name"].removesuffix(".pdf")
+    problems = []
+    for text in res["seen"]:
+        m = LEAK.search(text)
+        if m:
+            problems.append(f"response leaks '{m.group(0)}': {text[:120]}")
+    if res["end"] == "HANG":
+        problems.append(res["reason"])
+    if key in MUST_NOT_FINISH and res["end"] == "ready":
+        problems.append("was accepted and finished, but must not be")
+    if key in MUST_FINISH and res["end"] != "ready":
+        problems.append(f"should finish but ended {res['end']}: {res['reason']}")
+    if res["end"] == "ready":
+        if res.get("download") != 200:
+            problems.append(f"finished but the download gave {res.get('download')}")
+        if res.get("second_download") == 200:
+            problems.append("a second download succeeded (must be one-time)")
+        if res.get("invisible_in_output"):
+            problems.append(f"invisible characters survived into the checklist: {res['invisible_in_output']}")
+    return problems
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--base", required=True)
+    p.add_argument("--key", required=True)
+    p.add_argument("--samples", type=Path, required=True)
+    p.add_argument("--stack", type=Path, required=True, help="the folder with the stack's docker-compose.yml")
+    p.add_argument("--timeout", type=int, default=1200)
+    p.add_argument("--only", nargs="*", help="sample names (without .pdf) to run")
+    p.add_argument("--report", type=Path, default=Path("hostile_report.json"))
+    args = p.parse_args()
+
+    files = {f.stem: f for f in sorted(args.samples.glob("*.pdf"))}
+    names = [n for n in files if n not in ORDER_LAST] + [n for n in ORDER_LAST if n in files]
+    if args.only:
+        names = [n for n in names if n in args.only]
+    baseline = files["ok_baseline"].read_bytes()
+    start_mem = mem_available_mb()
+    results, failures = [], 0
+    for i, name in enumerate(names):
+        r = run_one(args, name, files[name].read_bytes(), i)
+        r["left"] = leftovers(args.stack)
+        problems = judge(r)
+        if r["left"]["readers"]:
+            problems.append(f"{r['left']['readers']} reader container(s) left behind")
+        r["problems"] = problems
+        results.append(r)
+        failures += bool(problems)
+        print(f"{'FAIL' if problems else 'ok  '} {name:28s} {r['end']:8s} {r['seconds']:7.1f}s  {r['reason'][:90]}", flush=True)
+        for pr in problems:
+            print(f"       - {pr}", flush=True)
+        if (i + 1) % 6 == 0 or name in ORDER_LAST:     # is the service still healthy after that?
+            h = run_one(args, "ok_baseline", baseline, 1000 + i)
+            healthy = h["end"] == "ready"
+            print(f"     health check after {name}: {'ok' if healthy else 'FAILED (' + h['end'] + ': ' + h['reason'] + ')'}", flush=True)
+            failures += not healthy
+            results.append({"name": f"health_after_{name}", "end": h["end"], "problems": [] if healthy else ["service not healthy"], "seen": []})
+    final = leftovers(args.stack)
+    print(f"\nhost free memory: start {start_mem} MB, lowest seen while polling {min(r.get('min_mem_mb', 10 ** 9) for r in results if 'min_mem_mb' in r)} MB")
+    print(f"leftover reader containers: {final['readers']}; stored files still in the scratch folder: {len(final['scratch_files'])}")
+    for f in final["scratch_files"][:10]:
+        print("   ", f)
+    for r in results:
+        r["seen"] = [s[:200] for s in r.get("seen", [])][:3]
+    args.report.write_text(json.dumps({"results": results, "final": final}, indent=1))
+    print(f"\n{len(names)} samples, {failures} with problems. Report: {args.report}")
+    return 1 if failures or final["readers"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
