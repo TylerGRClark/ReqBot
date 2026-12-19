@@ -456,12 +456,13 @@ def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Call
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
     for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
         os.chmod(cfg.spool / sub, mode)
+    stop = threading.Event()
+    # The heartbeat starts first, so a job sent in the first moments after the runner starts is queued rather than refused; no job is picked up until the cleanup below is done.
+    threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     if not once:
         stopped = kill_orphans(cfg)
         if stopped:
             print(f"stopped {stopped} wall container(s) left over from a previous run", flush=True)
-    stop = threading.Event()
-    threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     try:
         if once:
             _loop(cfg, interval, True, executor, None, stop)

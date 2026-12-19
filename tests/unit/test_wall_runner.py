@@ -488,3 +488,20 @@ def test_a_missing_docker_does_not_stop_the_runner_from_starting(cfg):
         raise FileNotFoundError("docker")
 
     assert wr.kill_orphans(cfg, broken) == 0
+
+
+def test_the_heartbeat_starts_before_the_cleanup_of_a_previous_runs_containers(tmp_path, monkeypatch):
+    seen = {}
+
+    def cleanup(cfg):
+        deadline = time.time() + 3
+        while time.time() < deadline and not (cfg.spool / wr.HEARTBEAT_NAME).exists():
+            time.sleep(0.05)
+        seen["beating"] = (cfg.spool / wr.HEARTBEAT_NAME).exists()
+        raise SystemExit                         # enough: the point is what was already true when the cleanup began
+
+    monkeypatch.setattr(wr, "kill_orphans", cleanup)
+    cfg = wr.Config(spool=tmp_path / "spool")
+    with pytest.raises(SystemExit):
+        wr.serve(cfg, interval=0.05)
+    assert seen["beating"] is True

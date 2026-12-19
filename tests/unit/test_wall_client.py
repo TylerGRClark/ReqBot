@@ -18,6 +18,11 @@ sys.modules["wall_runner"] = wr
 _spec.loader.exec_module(wr)
 
 
+@pytest.fixture(autouse=True)
+def _short_startup_grace(monkeypatch):
+    monkeypatch.setattr(wall_client, "STARTUP_GRACE_SECONDS", 0.05)   # a runner that is not there is found out at once; the grace period itself is tested directly
+
+
 @pytest.fixture
 def spool(tmp_path, monkeypatch):
     s = tmp_path / "spool"
@@ -311,3 +316,41 @@ def test_the_intake_reports_that_as_a_service_problem(spool, pdf, monkeypatch):
     with pytest.raises(intake_service.IntakeError) as e:
         intake_service.page_count(pdf)
     assert e.value.code == "wall_down" and e.value.status == 503
+
+
+# -- a stack that has only just started ----------------------------------------------------------------------
+
+def test_a_runner_that_has_never_reported_gets_a_short_grace_period_and_is_then_found(tmp_path, monkeypatch):
+    import threading
+
+    from pipeline import wall_client as wc
+    spool = tmp_path / "wall"
+    spool.mkdir()
+    threading.Timer(0.6, lambda: (spool / wc.HEARTBEAT_NAME).write_text("")).start()
+    t0 = time.time()
+    assert wc._wait_for_first_heartbeat(spool, 5.0) is True
+    assert 0.4 < time.time() - t0 < 3
+
+
+def test_a_runner_that_never_comes_is_given_up_on_after_the_grace_period(tmp_path):
+    from pipeline import wall_client as wc
+    spool = tmp_path / "wall"
+    spool.mkdir()
+    t0 = time.time()
+    assert wc._wait_for_first_heartbeat(spool, 0.6) is False
+    assert 0.5 < time.time() - t0 < 3
+
+
+def test_a_runner_that_reported_and_went_quiet_fails_closed_at_once(tmp_path):
+    import os
+
+    from pipeline import wall_client as wc
+    spool = tmp_path / "wall"
+    spool.mkdir()
+    beat = spool / wc.HEARTBEAT_NAME
+    beat.write_text("")
+    old = time.time() - 600
+    os.utime(beat, (old, old))
+    t0 = time.time()
+    assert wc._wait_for_first_heartbeat(spool, 10.0) is False
+    assert time.time() - t0 < 1                    # no waiting: it was alive once and is not now

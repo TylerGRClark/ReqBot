@@ -32,6 +32,7 @@ ALIVE_DIR = "alive"
 ALIVE_TOUCH_SECONDS = 2.0
 HEARTBEAT_NAME = "runner.heartbeat"
 HEARTBEAT_MAX_AGE_SECONDS = 60
+STARTUP_GRACE_SECONDS = 15.0   # a runner that has never reported (the stack just started) gets this long to; one that reported and then went quiet is down
 POLL_SECONDS = 0.5
 RESULT_GRACE_SECONDS = 90                 # the runner's own timeout plus time to publish
 ENV_QUEUE_SECONDS = "REQBOT_SEALED_WALL_QUEUE_SECONDS"
@@ -64,6 +65,17 @@ def runner_alive(spool: Path, now: Optional[float] = None) -> bool:
         return False
 
 
+def _wait_for_first_heartbeat(spool: Path, grace: float) -> bool:
+    """True when the runner is alive, waiting up to `grace` seconds only if it has never written a heartbeat here (a stack that has only just come up)."""
+    deadline = time.monotonic() + grace
+    while True:
+        if runner_alive(spool):
+            return True
+        if (spool / HEARTBEAT_NAME).exists() or time.monotonic() >= deadline:
+            return False                       # it reported before and has gone quiet, or it never came: fail closed
+        time.sleep(0.25)
+
+
 def _result(spool: Path, job_id: str) -> Optional[dict]:
     path = spool / "done" / job_id / RESULT_NAME
     try:
@@ -88,7 +100,7 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
     spool = wall_dir()
     if spool is None:
         raise RuntimeError("The container wall is not configured.")
-    if not runner_alive(spool):
+    if not _wait_for_first_heartbeat(spool, STARTUP_GRACE_SECONDS):
         raise RuntimeError(f"The container wall is switched on but its runner is not running (no recent heartbeat in {spool}). Start the wall runner, "
                            f"or unset {ENV_WALL_DIR} to read without it.")
     job_id = uuid.uuid4().hex

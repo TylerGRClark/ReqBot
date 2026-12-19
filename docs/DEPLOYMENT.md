@@ -355,7 +355,7 @@ its own small container (`deploy/Dockerfile.wall-runner`: Python plus the Docker
 on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no capabilities and no new privileges, and starts each sealed container from a fixed command
 that nothing in a request can change. The app and the runner share one folder, `/var/lib/reqbot/wall` on the host unless you set `REQBOT_WALL_SPOOL` (in the shell or a `.env` file next to the compose file); it is
 mounted at the same path in both containers and is created on first start. The sealed containers use the same image the app runs (`REQBOT_IMAGE`, default `reqbot:latest`), so rebuild once (`docker compose build`) after updating and both
-move together. To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead. Checked on a real host: a
+move together. The runner announces itself the moment it starts, and a freshly started stack gives it up to 15 seconds before a read is refused, so the first seconds after `docker compose up` are safe (a runner that has reported and then gone quiet is treated as down at once). To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead. Checked on a real host: a
 PDF went through a `reqbot-wall-…` container that appeared while it ran and was gone afterward, with none left over.
 
 The steps below are for installs without Compose (a source install, or a systemd service):
