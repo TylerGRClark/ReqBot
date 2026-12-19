@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -94,7 +95,13 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
     res = {"name": name, "bytes": len(data), "seen": []}
     t0 = time.time()
     mem_before = low_mem = mem_available_mb()
-    code, body = call(args.base, args.key, "POST", "/api/v1/checklists", data, submitter=f"hostile-{n}-{int(t0)}", timeout=300)
+    box: dict = {}
+    poster = threading.Thread(target=lambda: box.update(r=call(args.base, args.key, "POST", "/api/v1/checklists", data, submitter=f"hostile-{n}-{int(t0)}", timeout=300)))
+    poster.start()
+    while poster.is_alive():             # the upload is itself work (the page count is read before the answer), so memory is watched during it too
+        low_mem = min(low_mem, mem_available_mb())
+        poster.join(0.25)
+    code, body = box["r"]
     res["seen"].append(body.decode("utf-8", "replace"))
     if code != 202:
         detail = ""
@@ -111,6 +118,8 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
         while True:
             code, body = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}")
             text = body.decode("utf-8", "replace")
+            if code != 200:              # a status check that errors is a crash even if the next one recovers
+                res.setdefault("poll_errors", []).append(f"HTTP {code}")
             res["seen"].append(text)
             low_mem = min(low_mem, mem_available_mb())
             try:
@@ -156,6 +165,8 @@ def judge(res: dict) -> list[str]:
             problems.append(f"response leaks '{m.group(0)}': {text[:120]}")
     if res["end"] == "HANG":
         problems.append(res["reason"])
+    if res.get("poll_errors"):
+        problems.append(f"a status check failed while this ran: {res['poll_errors'][:3]}")
     if res.get("mem_drop_mb", 0) > MAX_MEMORY_DROP_MB:
         problems.append(f"the host lost {res['mem_drop_mb']} MB of free memory while this ran (limit {MAX_MEMORY_DROP_MB} MB): the reader's memory cap is not holding")
     if res["end"] == "refused" and res.get("clean_refusal") and not any(re.fullmatch(p, res["reason"].split(": ", 1)[-1]) for p in PUBLIC_REFUSALS) and not res["reason"].startswith("HTTP 0"):
