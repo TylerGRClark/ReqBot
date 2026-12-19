@@ -1,0 +1,20 @@
+# Keeps the pinned base images (by digest) and the CI actions current, one small pull request at a time.
+# Python and npm libraries are not listed here on purpose: Docling is pinned to a measured version, and a bump needs an extraction-quality check, not an automatic merge.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: "/"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+  - package-ecosystem: docker
+    directory: "/deploy"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+  - package-ecosystem: docker
+    directory: "/rerank_server"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3

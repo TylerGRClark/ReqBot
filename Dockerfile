@@ -12,14 +12,14 @@
 # existing instances via REQBOT_QDRANT_URL / REQBOT_OLLAMA_URL (see
 # docker-compose.example.yml).
 
-FROM node:20-bookworm-slim AS frontend
+FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 WORKDIR /app
 
 # Docling's OCR (rapidocr) depends on the non-headless opencv-python, which loads libGL, libxcb
