@@ -86,10 +86,20 @@ def sh(cmd: str) -> str:
 
 
 def leftovers(stack: Path) -> dict:
+    """What a finished job must not leave: reader containers, uploads or working files in the app's scratch folder (found the way the app finds it, from its own configuration), and any
+    job folder in the wall's shared folder. A failure to look is an error, never an empty answer."""
     readers = len(sh("docker ps -a -q --filter label=reqbot.wall-reader=1").split())
     compose = f"docker compose -f {stack}/docker-compose.yml --project-directory {stack}"
-    scratch = sh(f"{compose} exec -T reqbot sh -c 'find /root/documents/processed/.checklist-scratch -type f 2>/dev/null | head -50'").splitlines()
-    return {"readers": readers, "scratch_files": scratch}
+    find_scratch = ("from core import config, scratch; print(scratch.root(config.load().processed_dir_path()))")
+    scratch_dir = sh(f"{compose} exec -T reqbot python -c '{find_scratch}'").splitlines()[-1].strip()
+    if not scratch_dir.startswith("/"):
+        raise RuntimeError(f"could not find the app's scratch folder (got {scratch_dir[:80]!r})")
+    scratch = sh(f"{compose} exec -T reqbot sh -c 'test -d {scratch_dir} && find {scratch_dir} -type f | head -50 || true'").splitlines()
+    spool_dir = sh(f"{compose} exec -T reqbot sh -c 'echo $REQBOT_SEALED_WALL_DIR'").strip()
+    spool = []
+    if spool_dir:       # the wall is on: nothing may remain of a finished job in incoming, work, run, done or alive (the runner's own folders are read where it runs)
+        spool = sh(f"{compose} exec -T wall-runner sh -c 'for d in incoming work run done alive; do find {spool_dir}/$d -mindepth 1 2>/dev/null; done | head -50'").splitlines()
+    return {"readers": readers, "scratch_files": scratch, "spool_leftovers": spool}
 
 
 def run_one(args, name: str, data: bytes, n: int) -> dict:
@@ -220,11 +230,13 @@ def main() -> int:
         try:
             r["left"] = leftovers(args.stack)
         except RuntimeError as e:
-            r["left"] = {"readers": 0, "scratch_files": []}
+            r["left"] = {"readers": 0, "scratch_files": [], "spool_leftovers": []}
             r["inspect_error"] = str(e)
         problems = judge(r)
         if r.get("inspect_error"):
             problems.append(r["inspect_error"])
+        if r["left"].get("spool_leftovers"):
+            problems.append(f"job folders left in the wall's shared folder: {r['left']['spool_leftovers'][:3]}")
         if r["left"]["readers"]:
             problems.append(f"{r['left']['readers']} reader container(s) left behind")
         r["problems"] = problems
@@ -248,6 +260,9 @@ def main() -> int:
     stray = [f for f in final["scratch_files"] if not f.endswith(SCRATCH_ALLOWED)]
     print(f"leftover reader containers: {final['readers']}; files in the scratch folder: {len(final['scratch_files'])} (only fixed reasons and finished checklists allowed; stray: {len(stray)})")
     failures += bool(stray)
+    if final["spool_leftovers"]:
+        print(f"FAIL: job folders left in the wall's shared folder: {final['spool_leftovers'][:5]}")
+        failures += 1
     for f in final["scratch_files"][:10]:
         print("   ", f)
     for r in results:
