@@ -77,28 +77,30 @@ def mem_available_mb() -> int:
     return -1
 
 
-def sh(cmd: str) -> str:
-    """Run a shell command and return its output; a failure is an error, never an empty answer (an empty list must mean 'nothing there', not 'could not look')."""
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+def run(*argv: str) -> str:
+    """Run a command (an argument list, never a shell string) and return its output; a failure is an error, never an empty answer (an empty list must mean 'nothing there', not 'could not look')."""
+    r = subprocess.run(list(argv), capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        raise RuntimeError(f"could not inspect the stack ({cmd.split()[0]} {cmd.split()[1] if len(cmd.split()) > 1 else ''} exited {r.returncode}): {r.stderr.strip()[:200]}")
+        raise RuntimeError(f"could not inspect the stack ({' '.join(argv[:3])} exited {r.returncode}): {r.stderr.strip()[:200]}")
     return r.stdout.strip()
 
 
 def leftovers(stack: Path) -> dict:
     """What a finished job must not leave: reader containers, uploads or working files in the app's scratch folder (found the way the app finds it, from its own configuration), and any
     job folder in the wall's shared folder. A failure to look is an error, never an empty answer."""
-    readers = len(sh("docker ps -a -q --filter label=reqbot.wall-reader=1").split())
-    compose = f"docker compose -f {stack}/docker-compose.yml --project-directory {stack}"
-    find_scratch = ("from core import config, scratch; print(scratch.root(config.load().processed_dir_path()))")
-    scratch_dir = sh(f"{compose} exec -T reqbot python -c '{find_scratch}'").splitlines()[-1].strip()
+    readers = len(run("docker", "ps", "-a", "-q", "--filter", "label=reqbot.wall-reader=1").split())
+
+    def inside(service: str, *cmd: str) -> str:
+        return run("docker", "compose", "-f", str(stack / "docker-compose.yml"), "--project-directory", str(stack), "exec", "-T", service, *cmd)
+
+    scratch_dir = inside("reqbot", "python", "-c", "from core import config, scratch; print(scratch.root(config.load().processed_dir_path()))").splitlines()[-1].strip()
     if not scratch_dir.startswith("/"):
         raise RuntimeError(f"could not find the app's scratch folder (got {scratch_dir[:80]!r})")
-    scratch = sh(f"{compose} exec -T reqbot sh -c 'test -d {scratch_dir} && find {scratch_dir} -type f | head -50 || true'").splitlines()
-    spool_dir = sh(f"{compose} exec -T reqbot sh -c 'echo $REQBOT_SEALED_WALL_DIR'").strip()
+    scratch = inside("reqbot", "sh", "-c", 'test -d "$1" && find "$1" -type f | head -50 || true', "sh", scratch_dir).splitlines()
+    spool_dir = inside("reqbot", "sh", "-c", "echo $REQBOT_SEALED_WALL_DIR").strip()
     spool = []
     if spool_dir:       # the wall is on: nothing may remain of a finished job in incoming, work, run, done or alive (the runner's own folders are read where it runs)
-        spool = sh(f"{compose} exec -T wall-runner sh -c 'for d in incoming work run done alive; do find {spool_dir}/$d -mindepth 1 2>/dev/null; done | head -50'").splitlines()
+        spool = inside("wall-runner", "sh", "-c", 'for d in incoming work run done alive; do find "$1/$d" -mindepth 1 2>/dev/null; done | head -50', "sh", spool_dir).splitlines()
     return {"readers": readers, "scratch_files": scratch, "spool_leftovers": spool}
 
 
