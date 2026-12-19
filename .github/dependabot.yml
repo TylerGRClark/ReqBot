@@ -1,4 +1,5 @@
 # Keeps the pinned base images (by digest) and the CI actions current, one small pull request at a time.
+# Base images: refreshed within the same version tag only; a new Python, Node or Docker version needs its own tested change (ReqBot is measured on Python 3.12), and Qdrant moves together with the pinned qdrant-client.
 # Python and npm libraries are not listed here on purpose: Docling is pinned to a measured version, and a bump needs an extraction-quality check, not an automatic merge.
 version: 2
 updates:
@@ -6,14 +7,35 @@ updates:
     directory: "/"
     schedule: {interval: weekly}
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        versions: [">=3.13"]
+      - dependency-name: qdrant/qdrant
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: docker
     directory: "/deploy"
     schedule: {interval: weekly}
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        versions: [">=3.13"]
+      - dependency-name: qdrant/qdrant
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: docker
     directory: "/rerank_server"
     schedule: {interval: weekly}
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        versions: [">=3.13"]
+      - dependency-name: qdrant/qdrant
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule: {interval: weekly}
