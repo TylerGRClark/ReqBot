@@ -75,7 +75,7 @@ services:
   qdrant:
     # Pinned to match this repo's qdrant-client==1.17.0 pin (pyproject.toml) — bump both
     # together rather than floating on :latest.
-    image: qdrant/qdrant:v1.17.1
+    image: qdrant/qdrant:v1.17.1@sha256:94728574965d17c6485dd361aa3c0818b325b9016dac5ea6afec7b4b2700865f
     ports:
       - "127.0.0.1:6333:6333"
     volumes:
