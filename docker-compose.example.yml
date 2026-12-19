@@ -58,7 +58,7 @@ services:
       dockerfile: deploy/Dockerfile.wall-runner
     image: reqbot-wall-runner:latest
     restart: unless-stopped
-    command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "${REQBOT_IMAGE:-reqbot:latest}"]
+    command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--app-gid", "10001"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
@@ -67,6 +67,11 @@ services:
       - /tmp
     cap_drop:
       - ALL
+    # Only what handing the shared folder to the app's (non-root) user needs: give files to its group, and clear away the app's finished folders.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     security_opt:
       - no-new-privileges:true
     depends_on:

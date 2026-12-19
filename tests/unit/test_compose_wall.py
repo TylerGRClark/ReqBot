@@ -69,3 +69,13 @@ def test_the_runner_script_uses_only_the_standard_library():
     imported = {n.names[0].name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)}
     imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0}
     assert imported and imported <= set(sys.stdlib_module_names) | {"__future__"}, imported - set(sys.stdlib_module_names)
+
+
+def test_the_app_image_drops_to_an_unprivileged_user_and_the_runner_hands_it_the_shared_folders():
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    entry = (ROOT / "deploy" / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "ENTRYPOINT" in docker and "reqbot-entrypoint" in docker and "useradd --uid 10001" in docker
+    assert "setpriv --reuid=reqbot" in entry and "--no-new-privs" in entry and "--bounding-set=-all" in entry   # no root, and nothing to climb back with
+    assert ["--app-gid", "10001"] == SERVICES["wall-runner"]["command"][-2:]
+    runner = SERVICES["wall-runner"]
+    assert runner["cap_drop"] == ["ALL"] and sorted(runner["cap_add"]) == ["CHOWN", "DAC_OVERRIDE", "FOWNER"]   # exactly these, nothing more

@@ -52,5 +52,12 @@ RUN pip install --no-cache-dir ".[mcp]"
 ENV DOCLING_ARTIFACTS_PATH=/opt/reqbot/docling-models
 RUN docling-tools models download -o /opt/reqbot/docling-models
 
+# The app does not run as root: the entrypoint hands the data folder to an unprivileged user (uid 10001, home /root so existing Compose mounts keep working) and drops every
+# privilege before starting ReqBot. See docs/DEPLOYMENT.md, "The app runs as an unprivileged user".
+RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /usr/sbin/nologin reqbot \
+    && mkdir -p /root/documents/processed && chown -R reqbot:reqbot /root && chmod 700 /root   # everything the build left under /root (caches included) belongs to the app user
+COPY deploy/docker-entrypoint.sh /usr/local/bin/reqbot-entrypoint
+ENTRYPOINT ["/usr/local/bin/reqbot-entrypoint"]
+
 EXPOSE 8000
 CMD ["reqbot", "serve", "--host", "0.0.0.0", "--port", "8000"]

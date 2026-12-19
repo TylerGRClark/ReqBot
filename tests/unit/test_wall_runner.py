@@ -567,3 +567,31 @@ def test_every_reader_container_is_labelled_and_under_compose_the_runner_s_own_n
     own_name = "reqbot-wall-runner-1"                      # what Compose calls the runner in a project named "reqbot"
     assert own_name.startswith("reqbot-wall-")             # which is why a name match was the bug
     assert wr.container_name(JOB).startswith("reqbot-wall-") and wr.WALL_LABEL not in own_name
+
+
+def test_published_results_are_handed_to_the_apps_group(cfg, monkeypatch):
+    """The app image runs as an unprivileged user; the runner gives it the shared folders and the finished result by group (best effort, never fatal)."""
+    cfg.gid = os.getgid()
+    calls = []
+    real = os.chown
+    monkeypatch.setattr(wr.os, "chown", lambda p, u, g, **kw: (calls.append((Path(p), g)), real(p, u, g, **kw))[1])
+    wr.serve(cfg, once=True)
+    shared = {p.name for p, g in calls if g == cfg.gid}
+    assert {"incoming", "done", wr.ALIVE_DIR} <= shared and "work" not in shared    # work/ stays the runner's own
+    calls.clear()
+    submit(cfg)
+    wr.run_job(cfg, JOB, ok_executor)
+    names = {p.name for p, g in calls if g == cfg.gid}
+    assert {"result.json", "document.json", "hidden_text.json"} <= names
+
+
+def test_giving_a_file_to_the_group_never_crashes_when_the_runner_is_not_allowed(cfg, tmp_path, monkeypatch):
+    cfg.gid = 54321
+
+    def deny(*a, **k):
+        raise PermissionError
+
+    monkeypatch.setattr(wr.os, "chown", deny)
+    f = tmp_path / "x"
+    f.write_text("x")
+    wr._share(cfg, f)       # no exception
