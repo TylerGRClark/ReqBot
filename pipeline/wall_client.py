@@ -32,6 +32,7 @@ ALIVE_DIR = "alive"
 ALIVE_TOUCH_SECONDS = 2.0
 HEARTBEAT_NAME = "runner.heartbeat"
 HEARTBEAT_MAX_AGE_SECONDS = 60
+STARTUP_GRACE_SECONDS = 15.0   # a runner whose heartbeat is missing or old (the stack just started or restarted) gets this long to report before it is called down
 POLL_SECONDS = 0.5
 RESULT_GRACE_SECONDS = 90                 # the runner's own timeout plus time to publish
 ENV_QUEUE_SECONDS = "REQBOT_SEALED_WALL_QUEUE_SECONDS"
@@ -64,6 +65,22 @@ def runner_alive(spool: Path, now: Optional[float] = None) -> bool:
         return False
 
 
+def _wait_for_first_heartbeat(spool: Path, grace: float) -> bool:
+    """True when the runner is alive. A heartbeat that is missing (the stack has only just come up) or old (a restart: the file of the previous run is still there) is given up to `grace`
+    seconds to appear or be refreshed; one that is still missing or old after that means the runner is down. Existence and age come from one look at the file each time."""
+    deadline = time.monotonic() + grace
+    while True:
+        try:
+            alive = (time.time() - (spool / HEARTBEAT_NAME).stat().st_mtime) <= HEARTBEAT_MAX_AGE_SECONDS
+        except OSError:
+            alive = False
+        if alive:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 def _result(spool: Path, job_id: str) -> Optional[dict]:
     path = spool / "done" / job_id / RESULT_NAME
     try:
@@ -88,7 +105,7 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
     spool = wall_dir()
     if spool is None:
         raise RuntimeError("The container wall is not configured.")
-    if not runner_alive(spool):
+    if not _wait_for_first_heartbeat(spool, STARTUP_GRACE_SECONDS):
         raise RuntimeError(f"The container wall is switched on but its runner is not running (no recent heartbeat in {spool}). Start the wall runner, "
                            f"or unset {ENV_WALL_DIR} to read without it.")
     job_id = uuid.uuid4().hex

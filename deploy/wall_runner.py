@@ -70,6 +70,11 @@ class Config:
 
 # --------------------------------------------------------------------------- the container command
 
+# Every reader container carries this label, and the cleanup of a crashed run's leftovers finds them by it, never by name: under Compose the runner's own container is called
+# "reqbot-wall-runner-1" (project "reqbot"), which a name match on "reqbot-wall-" would have found and killed, so the runner killed itself the moment it started.
+WALL_LABEL = "reqbot.wall-reader=1"
+
+
 def container_name(job_id: str) -> str:
     return f"reqbot-wall-{job_id}"
 
@@ -79,7 +84,7 @@ def build_command(cfg: Config, job_id: str, in_dir: Path, max_pages: Optional[in
     if not ID_PATTERN.match(job_id):
         raise ValueError("bad job id")
     cmd = [
-        cfg.docker, "run", "--rm", "--name", container_name(job_id),
+        cfg.docker, "run", "--rm", "--name", container_name(job_id), "--label", WALL_LABEL,
         "--network", "none",
         "--log-driver", "none",                          # Docker's own log store has no size limit; the reader's output is read from the pipe instead
         "--read-only", "--tmpfs", f"/tmp:rw,noexec,nosuid,size={int(cfg.tmp_mb)}m",
@@ -428,11 +433,14 @@ def pending_jobs(cfg: Config, mode: Optional[str] = None) -> list[str]:
 def _beat(cfg: Config, stop: threading.Event) -> None:
     """Touch a file every few seconds so the app can tell the runner is alive even while one long container run blocks the main loop."""
     path = cfg.spool / HEARTBEAT_NAME
+    said = False
     while not stop.is_set():
         try:
             path.touch()
-        except OSError:
-            pass
+        except OSError as e:
+            if not said:  # once, so a heartbeat that cannot be written is visible in the runner's log instead of looking like a dead runner
+                print(f"could not write the heartbeat {path}: {e}", file=sys.stderr, flush=True)
+                said = True
         stop.wait(HEARTBEAT_SECONDS)
 
 
@@ -440,7 +448,7 @@ def kill_orphans(cfg: Config, runner: Callable = subprocess.run) -> int:
     """Stop wall containers left over from a previous runner that crashed or was stopped mid-read (a container has no clock of its own). One runner per host is assumed.
     Returns how many were stopped."""
     try:
-        listed = runner([cfg.docker, "ps", "-q", "--filter", "name=^reqbot-wall-"], capture_output=True, text=True, timeout=30)
+        listed = runner([cfg.docker, "ps", "-q", "--filter", f"label={WALL_LABEL}"], capture_output=True, text=True, timeout=30)
         ids = [i for i in listed.stdout.split() if re.fullmatch(r"[0-9a-f]{6,64}", i)]
         for i in ids:
             runner([cfg.docker, "kill", i], capture_output=True, timeout=30)
@@ -456,12 +464,13 @@ def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Call
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
     for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
         os.chmod(cfg.spool / sub, mode)
+    stop = threading.Event()
+    # The heartbeat starts first, so a job sent in the first moments after the runner starts is queued rather than refused; no job is picked up until the cleanup below is done.
+    threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     if not once:
         stopped = kill_orphans(cfg)
         if stopped:
             print(f"stopped {stopped} wall container(s) left over from a previous run", flush=True)
-    stop = threading.Event()
-    threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
     try:
         if once:
             _loop(cfg, interval, True, executor, None, stop)
@@ -486,18 +495,39 @@ def _loop(cfg: Config, interval: float, once: bool, executor: Callable, mode: Op
         stop.wait(interval)
 
 
+def resolve_cpus(requested: str, runner: Callable = subprocess.run, docker: str = "docker") -> str:
+    """The CPU limit for each reader container. "auto" (the default) is 4, or fewer on a host with fewer CPUs: Docker refuses a limit above the CPUs its host has, so a fixed 4 would
+    stop every read on a small server. A number given by the operator is used as given, but never above what the host has either."""
+    host = None
+    try:
+        out = runner([docker, "info", "--format", "{{.NCPU}}"], capture_output=True, text=True, timeout=15).stdout.strip()
+        host = int(out) if out.isdigit() and int(out) > 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    host = host or os.cpu_count() or 1
+    if requested.strip().lower() == "auto":
+        return str(min(4, host))
+    try:
+        wanted = float(requested)
+    except ValueError:
+        return str(min(4, host))
+    if wanted <= 0:
+        return str(min(4, host))
+    return f"{min(wanted, host):g}"
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description="Run untrusted PDFs through the sealed Docling reader, one container per file.")
     p.add_argument("--spool", type=Path, required=True)
     p.add_argument("--models", type=Path, default=None, help="optional: a folder from `docling-tools models download -o <folder>` to mount instead of the models inside the image")
     p.add_argument("--image", default="reqbot:latest")
     p.add_argument("--memory", default="8g")
-    p.add_argument("--cpus", default="4")
+    p.add_argument("--cpus", default="auto", help="CPUs for each reader container: a number, or auto (4, or fewer on a host with fewer CPUs)")
     p.add_argument("--pids", type=int, default=512)
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     a = p.parse_args(argv)
-    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=a.cpus, pids=a.pids)
+    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=resolve_cpus(a.cpus), pids=a.pids)
     if cfg.models is not None and not cfg.models.is_dir():
         print(f"models folder not found: {cfg.models}", file=sys.stderr)
         return 2

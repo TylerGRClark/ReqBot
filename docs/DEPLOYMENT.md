@@ -294,13 +294,15 @@ Use additional samples to exercise required OCR/table paths. If deploying
 optional extras, prepare their packages/resources/models and exercise them
 as well; the stock Dockerfile installs base dependencies only.
 
-Stop the ReqBot service and capture its warmed writable layer:
+Stop the ReqBot service and capture its warmed writable layer. The Compose example also starts the container wall's runner (`reqbot-wall-runner:latest`, built by `docker compose up`), which the
+offline host needs too:
 
 ```bash
 REQBOT_STAGE_CONTAINER=$(docker compose ps -q reqbot)
 docker compose stop reqbot
 docker commit "$REQBOT_STAGE_CONTAINER" reqbot:offline
 docker save reqbot:offline | gzip > reqbot-offline.tar.gz
+docker save reqbot-wall-runner:latest | gzip > wall-runner-image.tar.gz
 docker pull qdrant/qdrant:v1.17.1
 docker save qdrant/qdrant:v1.17.1 | gzip > qdrant-image.tar.gz
 ```
@@ -314,12 +316,12 @@ same model names exist at the destination with `ollama list`.
 
 ### Load and start on the offline host
 
-Transfer both image archives and the prepared Compose file. In that file, set
-the ReqBot service image to `reqbot:offline`, set service URLs for the destination,
-and retain the persistent storage mounts. Then:
+Transfer the three image archives and the prepared Compose file. Set `REQBOT_IMAGE=reqbot:offline` (in the shell or a `.env` file next to the Compose file): that one setting points both the
+ReqBot service and the wall runner's sealed containers at the transferred image. Set service URLs for the destination and retain the persistent storage mounts. Then:
 
 ```bash
 gunzip -c reqbot-offline.tar.gz | docker load
+gunzip -c wall-runner-image.tar.gz | docker load
 gunzip -c qdrant-image.tar.gz | docker load
 docker compose config
 docker compose up -d --no-build --pull never
@@ -348,6 +350,16 @@ Only needed if PDFs reach ReqBot from sources you do not control; what the layer
 
 Adds one small always-on process, the runner (a few megabytes idle; the 5 GB reader exists only while a PDF is being read). It implies the sealed reader.
 
+**With Docker Compose it is already on.** `docker-compose.example.yml` starts a `wall-runner` service next to the app, and the app is pointed at it: `docker compose up -d` is all there is. The runner is
+its own small container (`deploy/Dockerfile.wall-runner`: Python plus the Docker client, nothing else) and is the **only** container with the Docker socket; the app never has it. Treat that socket as root
+on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no capabilities and no new privileges, and starts each sealed container from a fixed command
+that nothing in a request can change. The app and the runner share one folder, `/var/lib/reqbot/wall` on the host unless you set `REQBOT_WALL_SPOOL` (in the shell or a `.env` file next to the compose file); it is
+mounted at the same path in both containers and is created on first start. The sealed containers use the same image the app runs (`REQBOT_IMAGE`, default `reqbot:latest`), so rebuild once (`docker compose build`) after updating and both
+move together. Each reader container gets 4 CPUs and 8 GB of memory by default (`--cpus` and `--memory` on the runner; the CPU limit is lowered to the host's CPU count automatically, because Docker refuses more). The runner announces itself the moment it starts, and a freshly started or restarted stack gives it up to 15 seconds to report before a read is refused, so the first seconds after `docker compose up` are safe (a runner whose heartbeat stays missing or old past that is treated as down, and while a read is waiting a runner that goes quiet fails it at once). To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead (the example sets `REQBOT_SEALED_READ=1` for exactly this). Checked on a real host: a
+PDF went through a `reqbot-wall-…` container that appeared while it ran and was gone afterward, with none left over.
+
+The steps below are for installs without Compose (a source install, or a systemd service):
+
 1. Do step 3 above. The runner's containers use the models inside the ReqBot image; only if you build an image without them, pass `--models <folder>` to the runner and it mounts that folder read-only.
 2. Create the spool folder and a shared group; the runner's user and the app's user must both be in it (or run both as one user). Mode `2770`, group-owned. The runner sets its own subfolder modes explicitly.
 3. Give **only the runner's user** access to Docker, never the app's: Docker access is root on the host, and keeping it away from the app is the reason the runner exists.
@@ -357,7 +369,7 @@ Adds one small always-on process, the runner (a few megabytes idle; the 5 GB rea
 
 At the edges: the upload's page count also runs inside the wall (about a second), so no PDF is opened by the app or by a child of the app. If an admin cancels an ingest or the app dies, the runner notices
 within about 20 seconds and kills the container. Page counts have their own lane and never wait behind a conversion; reads run one at a time (a waiting read is not timed out for up to
-`REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours). On startup the runner removes wall containers left by a crash. If the runner is down when a PDF arrives, the upload is refused with HTTP 503 `wall_down`.
+`REQBOT_SEALED_WALL_QUEUE_SECONDS`, default 6 hours). On startup the runner removes wall containers left by a crash (it finds them by a label, `reqbot.wall-reader=1`, not by name). If the runner is down when a PDF arrives, the upload is refused with HTTP 503 `wall_down`.
 To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner.
 
 Verified on a development host with real Docker: a hostile PDF read in about 20 seconds; from inside the container, network and DNS access, writes to the app, input, models and system folders, running

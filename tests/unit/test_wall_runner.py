@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -479,7 +480,7 @@ def test_leftover_wall_containers_from_a_dead_runner_are_stopped_at_startup(cfg)
         return type("R", (), {"stdout": "abc123def456\nnot-an-id; rm -rf /\n0123456789ab\n"})()
 
     assert wr.kill_orphans(cfg, fake) == 2
-    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and "name=^reqbot-wall-" in calls[0]
+    assert calls[0][:4] == ["docker", "ps", "-q", "--filter"] and f"label={wr.WALL_LABEL}" in calls[0]
     assert [c[-1] for c in calls[1:]] == ["abc123def456", "0123456789ab"]       # only well-formed container ids reach the kill command
 
 
@@ -488,3 +489,81 @@ def test_a_missing_docker_does_not_stop_the_runner_from_starting(cfg):
         raise FileNotFoundError("docker")
 
     assert wr.kill_orphans(cfg, broken) == 0
+
+
+def test_the_heartbeat_starts_before_the_cleanup_of_a_previous_runs_containers(tmp_path, monkeypatch):
+    seen = {}
+
+    def cleanup(cfg):
+        deadline = time.time() + 3
+        while time.time() < deadline and not (cfg.spool / wr.HEARTBEAT_NAME).exists():
+            time.sleep(0.05)
+        seen["beating"] = (cfg.spool / wr.HEARTBEAT_NAME).exists()
+        raise SystemExit                         # enough: the point is what was already true when the cleanup began
+
+    monkeypatch.setattr(wr, "kill_orphans", cleanup)
+    cfg = wr.Config(spool=tmp_path / "spool")
+    with pytest.raises(SystemExit):
+        wr.serve(cfg, interval=0.05)
+    assert seen["beating"] is True
+
+
+def test_a_heartbeat_that_cannot_be_written_is_reported_once_not_hidden(tmp_path, capsys):
+    cfg = wr.Config(spool=tmp_path / "no-such-folder" / "spool")           # touching a file in a folder that does not exist fails
+    stop = threading.Event()
+    t = threading.Thread(target=wr._beat, args=(cfg, stop), daemon=True)
+    monkeypatch_interval = wr.HEARTBEAT_SECONDS
+    try:
+        wr.HEARTBEAT_SECONDS = 0.05
+        t.start()
+        time.sleep(0.4)
+    finally:
+        stop.set()
+        t.join(timeout=2)
+        wr.HEARTBEAT_SECONDS = monkeypatch_interval
+    err = capsys.readouterr().err
+    assert err.count("could not write the heartbeat") == 1               # said once, however many times it fails
+
+
+def _docker_says(n):
+    return lambda *a, **k: types.SimpleNamespace(stdout=f"{n}\n", returncode=0)
+
+
+@pytest.mark.parametrize("host, requested, expected", [
+    (16, "auto", "4"), (4, "auto", "4"), (2, "auto", "2"), (1, "auto", "1"),     # a small host gets what it has: Docker refuses more
+    (16, "8", "8"), (2, "8", "2"), (16, "1.5", "1.5"), (2, "0", "2"), (2, "-3", "2"), (16, "junk", "4"), (2, "junk", "2"),
+])
+def test_the_reader_cpu_limit_never_exceeds_what_the_host_has(host, requested, expected):
+    assert wr.resolve_cpus(requested, runner=_docker_says(host)) == expected
+
+
+def test_when_docker_cannot_say_how_many_cpus_the_host_has_the_local_count_is_used(monkeypatch):
+    def broken(*a, **k):
+        raise OSError("no docker")
+
+    monkeypatch.setattr(wr.os, "cpu_count", lambda: 2)
+    assert wr.resolve_cpus("auto", runner=broken) == "2"
+    monkeypatch.setattr(wr.os, "cpu_count", lambda: None)
+    assert wr.resolve_cpus("auto", runner=broken) == "1"
+    assert wr.resolve_cpus("auto", runner=lambda *a, **k: types.SimpleNamespace(stdout="garbage", returncode=0)) == "1"
+
+
+def test_orphans_are_found_by_label_never_by_name_so_the_runner_cannot_kill_itself(tmp_path):
+    seen = []
+
+    def runner(cmd, **kw):
+        seen.append(cmd)
+        return types.SimpleNamespace(stdout="0123456789ab\n", returncode=0)
+
+    assert wr.kill_orphans(wr.Config(spool=tmp_path), runner=runner) == 1
+    listing = seen[0]
+    assert f"label={wr.WALL_LABEL}" in listing and not any(str(a).startswith("name=") for a in listing)
+    assert seen[1][:2] == ["docker", "kill"] and seen[1][2] == "0123456789ab"       # only what the label query returned
+
+
+def test_every_reader_container_is_labelled_and_under_compose_the_runner_s_own_name_is_not_a_reader():
+    cmd = wr.build_command(wr.Config(spool=Path("/s")), JOB, Path("/s/run/x"), None)
+    assert cmd[cmd.index("--label") + 1] == wr.WALL_LABEL
+    own_name = "reqbot-wall-runner-1"                      # what Compose calls the runner in a project named "reqbot"
+    assert own_name.startswith("reqbot-wall-")             # which is why a name match was the bug
+    assert wr.container_name(JOB).startswith("reqbot-wall-") and wr.WALL_LABEL not in own_name

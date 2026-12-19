@@ -94,7 +94,7 @@ Output is identical to the in-process read. Tuning, all environment-only:
 5 GB on a 3-page test, so do not set a small cap). Setup:
 [Deployment](DEPLOYMENT.md#reading-pdfs-from-outside); background: [the intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
 
-The stronger form is the container wall: set `REQBOT_SEALED_WALL_DIR=<spool folder>` and the read happens
+The stronger form is the container wall (on by default in the Docker Compose example, which sets this and runs the runner for you; `REQBOT_WALL_SPOOL` there picks the shared folder, default `/var/lib/reqbot/wall`): set `REQBOT_SEALED_WALL_DIR=<spool folder>` and the read happens
 in a sealed container (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps,
 unprivileged user) started by a separate small runner, `deploy/wall_runner.py`, which is the only thing
 that touches Docker. The app only exchanges files through the spool folder. Setting it implies
