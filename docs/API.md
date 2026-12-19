@@ -19,7 +19,7 @@ documents the envelopes returned by the routes and shared services.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/status` | Service health and models. |
-| GET | `/api/docs` | Processed-document inventory. |
+| GET | `/api/docs` | Processed-document inventory: for each document `doc_key`, `title` (from its cover page, or null), `source_pdf`, `count`, `run_date` and more. |
 | POST | `/api/ask` | Requirement retrieval and optional answer synthesis. |
 | GET | `/api/trace/{req_id}` | Requirement provenance and citation matches. |
 | POST | `/api/compare` | Compare two documents on a topic/control. |

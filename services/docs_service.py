@@ -12,6 +12,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core import doc_titles
 from core.artifact_resolver import doc_key_from_requirements_path, find_run_files
 
 log = logging.getLogger(__name__)
@@ -21,7 +22,7 @@ def list_docs(processed_dir: Path) -> dict:
     """Scan the processed directory and return document listing.
 
     Returns a dict with keys:
-      docs: list of {doc_key, path, count, mode, run_date}
+      docs: list of {doc_key, title, path, count, mode, run_date}
       total_reqs: int
       total_docs: int
     """
@@ -120,6 +121,7 @@ def list_docs(processed_dir: Path) -> dict:
 
         docs.append({
             "doc_key": doc_key,
+            "title": doc_titles.read_title(path.parent, doc_key),   # None until one is found (`reqbot titles`)
             "source_pdf": source_pdf,
             "path": str(path),
             "count": count,
