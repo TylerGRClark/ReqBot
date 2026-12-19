@@ -60,16 +60,17 @@ jobs:
 
   dependency-audit:
     # Reports known security flaws in the pinned Python libraries. Report-only for now (does not fail the build): the pinned Docling, Pillow and Starlette have open advisories that
-    # need a measured upgrade, not a blind one. Once those are settled, drop continue-on-error so a new flaw fails CI.
+    # need a measured upgrade, not a blind one. Once those are settled, drop the step's continue-on-error so a new flaw fails CI.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install pip-audit
-      - run: pip-audit . --progress-spinner off
+      - name: Audit pinned libraries (report-only; the job stays green, read the log)
+        continue-on-error: true
+        run: pip-audit . --progress-spinner off
 
   test:
     runs-on: ubuntu-latest
