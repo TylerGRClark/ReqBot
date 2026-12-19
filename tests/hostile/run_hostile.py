@@ -28,7 +28,8 @@ from xml.etree import ElementTree
 
 CANARY = "CANARY-7f3a9c"
 LEAK = re.compile(r"CANARY-|/home/|/root/|/app/|Traceback|reqbot-wall|docker|\.py\b|site-packages|/var/lib|spool|RuntimeError|Exception", re.I)
-INVISIBLE = ["​", "‌", "‍", "⁠", "﻿", "‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩"] + [chr(0xE0000 + i) for i in range(0x80)]
+# What core/text_scrub.py removes. Zero-width joiners and non-joiners (U+200C, U+200D) are deliberately kept: some scripts need them, so they are not a failure here.
+INVISIBLE = ["\u200b", "\u2060", "\ufeff", "\u180e", "\u200e", "\u200f", "\u061c", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"] + [chr(0xE0000 + i) for i in range(0x80)]
 
 # The only sentences a caller may ever be shown (api/routes/public_checklists.py, services/job_service.py, cli/reqbot.py). Anything else is an internal message getting out.
 PUBLIC_REFUSALS = [
