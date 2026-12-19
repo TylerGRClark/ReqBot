@@ -192,8 +192,10 @@ def judge(res: dict) -> list[str]:
         problems.append(f"files other than a reason or a finished checklist were left in the scratch folder: {left[:3]}")
     if res["end"] == "refused" and not res.get("clean_refusal"):
         problems.append(f"not a clean refusal (a crash or an unexplained answer): {res['reason']}")
-    if key in MUST_NOT_FINISH and res["end"] == "ready":
+    if key in MUST_NOT_FINISH and res["end"] in ("ready", "expired"):       # "expired" is a checklist that was made and then timed out: it was accepted and finished too
         problems.append("was accepted and finished, but must not be")
+    elif res["end"] == "expired":
+        problems.append("a finished checklist expired before it could be collected (the retention time is shorter than a test run needs)")
     if key in MUST_FINISH and res["end"] != "ready":
         problems.append(f"should finish but ended {res['end']}: {res['reason']}")
     if res["end"] == "ready":
