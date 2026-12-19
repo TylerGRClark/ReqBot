@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -522,3 +523,26 @@ def test_a_heartbeat_that_cannot_be_written_is_reported_once_not_hidden(tmp_path
         wr.HEARTBEAT_SECONDS = monkeypatch_interval
     err = capsys.readouterr().err
     assert err.count("could not write the heartbeat") == 1               # said once, however many times it fails
+
+
+def _docker_says(n):
+    return lambda *a, **k: types.SimpleNamespace(stdout=f"{n}\n", returncode=0)
+
+
+@pytest.mark.parametrize("host, requested, expected", [
+    (16, "auto", "4"), (4, "auto", "4"), (2, "auto", "2"), (1, "auto", "1"),     # a small host gets what it has: Docker refuses more
+    (16, "8", "8"), (2, "8", "2"), (16, "1.5", "1.5"), (2, "0", "2"), (2, "-3", "2"), (16, "junk", "4"), (2, "junk", "2"),
+])
+def test_the_reader_cpu_limit_never_exceeds_what_the_host_has(host, requested, expected):
+    assert wr.resolve_cpus(requested, runner=_docker_says(host)) == expected
+
+
+def test_when_docker_cannot_say_how_many_cpus_the_host_has_the_local_count_is_used(monkeypatch):
+    def broken(*a, **k):
+        raise OSError("no docker")
+
+    monkeypatch.setattr(wr.os, "cpu_count", lambda: 2)
+    assert wr.resolve_cpus("auto", runner=broken) == "2"
+    monkeypatch.setattr(wr.os, "cpu_count", lambda: None)
+    assert wr.resolve_cpus("auto", runner=broken) == "1"
+    assert wr.resolve_cpus("auto", runner=lambda *a, **k: types.SimpleNamespace(stdout="garbage", returncode=0)) == "1"

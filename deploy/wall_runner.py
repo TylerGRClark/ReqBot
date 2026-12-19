@@ -490,18 +490,39 @@ def _loop(cfg: Config, interval: float, once: bool, executor: Callable, mode: Op
         stop.wait(interval)
 
 
+def resolve_cpus(requested: str, runner: Callable = subprocess.run, docker: str = "docker") -> str:
+    """The CPU limit for each reader container. "auto" (the default) is 4, or fewer on a host with fewer CPUs: Docker refuses a limit above the CPUs its host has, so a fixed 4 would
+    stop every read on a small server. A number given by the operator is used as given, but never above what the host has either."""
+    host = None
+    try:
+        out = runner([docker, "info", "--format", "{{.NCPU}}"], capture_output=True, text=True, timeout=15).stdout.strip()
+        host = int(out) if out.isdigit() and int(out) > 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    host = host or os.cpu_count() or 1
+    if requested.strip().lower() == "auto":
+        return str(min(4, host))
+    try:
+        wanted = float(requested)
+    except ValueError:
+        return str(min(4, host))
+    if wanted <= 0:
+        return str(min(4, host))
+    return f"{min(wanted, host):g}"
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description="Run untrusted PDFs through the sealed Docling reader, one container per file.")
     p.add_argument("--spool", type=Path, required=True)
     p.add_argument("--models", type=Path, default=None, help="optional: a folder from `docling-tools models download -o <folder>` to mount instead of the models inside the image")
     p.add_argument("--image", default="reqbot:latest")
     p.add_argument("--memory", default="8g")
-    p.add_argument("--cpus", default="4")
+    p.add_argument("--cpus", default="auto", help="CPUs for each reader container: a number, or auto (4, or fewer on a host with fewer CPUs)")
     p.add_argument("--pids", type=int, default=512)
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     a = p.parse_args(argv)
-    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=a.cpus, pids=a.pids)
+    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=resolve_cpus(a.cpus), pids=a.pids)
     if cfg.models is not None and not cfg.models.is_dir():
         print(f"models folder not found: {cfg.models}", file=sys.stderr)
         return 2
