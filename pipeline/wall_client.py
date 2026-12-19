@@ -32,7 +32,7 @@ ALIVE_DIR = "alive"
 ALIVE_TOUCH_SECONDS = 2.0
 HEARTBEAT_NAME = "runner.heartbeat"
 HEARTBEAT_MAX_AGE_SECONDS = 60
-STARTUP_GRACE_SECONDS = 15.0   # a runner that has never reported (the stack just started) gets this long to; one that reported and then went quiet is down
+STARTUP_GRACE_SECONDS = 15.0   # a runner whose heartbeat is missing or old (the stack just started or restarted) gets this long to report before it is called down
 POLL_SECONDS = 0.5
 RESULT_GRACE_SECONDS = 90                 # the runner's own timeout plus time to publish
 ENV_QUEUE_SECONDS = "REQBOT_SEALED_WALL_QUEUE_SECONDS"
@@ -66,16 +66,16 @@ def runner_alive(spool: Path, now: Optional[float] = None) -> bool:
 
 
 def _wait_for_first_heartbeat(spool: Path, grace: float) -> bool:
-    """True when the runner is alive, waiting up to `grace` seconds only if it has never written a heartbeat here (a stack that has only just come up). Whether the file exists and
-    how old it is come from one look at it, so a heartbeat that appears while this runs is never taken for an old one."""
+    """True when the runner is alive. A heartbeat that is missing (the stack has only just come up) or old (a restart: the file of the previous run is still there) is given up to `grace`
+    seconds to appear or be refreshed; one that is still missing or old after that means the runner is down. Existence and age come from one look at the file each time."""
     deadline = time.monotonic() + grace
     while True:
         try:
-            age = time.time() - (spool / HEARTBEAT_NAME).stat().st_mtime
+            alive = (time.time() - (spool / HEARTBEAT_NAME).stat().st_mtime) <= HEARTBEAT_MAX_AGE_SECONDS
         except OSError:
-            age = None                         # no heartbeat yet
-        if age is not None:
-            return age <= HEARTBEAT_MAX_AGE_SECONDS    # it exists: fresh means alive, old means it reported once and has gone quiet (fail closed, no waiting)
+            alive = False
+        if alive:
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.25)

@@ -341,7 +341,22 @@ def test_a_runner_that_never_comes_is_given_up_on_after_the_grace_period(tmp_pat
     assert 0.5 < time.time() - t0 < 3
 
 
-def test_a_runner_that_reported_and_went_quiet_fails_closed_at_once(tmp_path):
+def test_an_old_heartbeat_left_by_the_previous_run_is_given_the_grace_period_to_be_refreshed(tmp_path):
+    import os
+    import threading
+
+    from pipeline import wall_client as wc
+    spool = tmp_path / "wall"
+    spool.mkdir()
+    beat = spool / wc.HEARTBEAT_NAME
+    beat.write_text("")
+    old = time.time() - 600
+    os.utime(beat, (old, old))                                   # the file of a run that stopped ten minutes ago, still on the shared folder after a restart
+    threading.Timer(0.6, lambda: beat.touch()).start()           # the restarted runner reports in
+    assert wc._wait_for_first_heartbeat(spool, 5.0) is True
+
+
+def test_a_heartbeat_that_stays_old_past_the_grace_period_means_the_runner_is_down(tmp_path):
     import os
 
     from pipeline import wall_client as wc
@@ -352,8 +367,8 @@ def test_a_runner_that_reported_and_went_quiet_fails_closed_at_once(tmp_path):
     old = time.time() - 600
     os.utime(beat, (old, old))
     t0 = time.time()
-    assert wc._wait_for_first_heartbeat(spool, 10.0) is False
-    assert time.time() - t0 < 1                    # no waiting: it was alive once and is not now
+    assert wc._wait_for_first_heartbeat(spool, 0.6) is False
+    assert 0.5 < time.time() - t0 < 3
 
 
 def test_a_heartbeat_that_appears_while_checking_is_judged_by_its_own_age_not_as_a_quiet_runner(tmp_path, monkeypatch):
