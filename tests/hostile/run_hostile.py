@@ -42,6 +42,8 @@ PUBLIC_FAILURES = [
 ]
 SCRATCH_ALLOWED = ("reason.txt", "result.xlsx")      # what may sit in the scratch folder after jobs end: a fixed sentence, or a finished checklist waiting its hour. Never an upload or working files
 
+MAX_MEMORY_DROP_MB = 12 * 1024   # set by --max-memory-drop-mb
+
 MUST_NOT_FINISH = {
     "not_pdf_zip", "not_pdf_html", "not_pdf_png", "empty", "one_byte", "header_only", "header_then_junk", "pages_101", "oversize_101mb",
     "encrypted_user_password", "hidden_white", "hidden_tiny", "hidden_offpage", "hidden_mode3",
@@ -91,7 +93,7 @@ def leftovers(stack: Path) -> dict:
 def run_one(args, name: str, data: bytes, n: int) -> dict:
     res = {"name": name, "bytes": len(data), "seen": []}
     t0 = time.time()
-    low_mem = mem_available_mb()
+    mem_before = low_mem = mem_available_mb()
     code, body = call(args.base, args.key, "POST", "/api/v1/checklists", data, submitter=f"hostile-{n}-{int(t0)}", timeout=300)
     res["seen"].append(body.decode("utf-8", "replace"))
     if code != 202:
@@ -141,6 +143,7 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
             res["second_download"] = code2
     res["seconds"] = round(time.time() - t0, 1)
     res["min_mem_mb"] = low_mem
+    res["mem_drop_mb"] = max(0, mem_before - low_mem)
     return res
 
 
@@ -153,6 +156,8 @@ def judge(res: dict) -> list[str]:
             problems.append(f"response leaks '{m.group(0)}': {text[:120]}")
     if res["end"] == "HANG":
         problems.append(res["reason"])
+    if res.get("mem_drop_mb", 0) > MAX_MEMORY_DROP_MB:
+        problems.append(f"the host lost {res['mem_drop_mb']} MB of free memory while this ran (limit {MAX_MEMORY_DROP_MB} MB): the reader's memory cap is not holding")
     if res["end"] == "refused" and res.get("clean_refusal") and not any(re.fullmatch(p, res["reason"].split(": ", 1)[-1]) for p in PUBLIC_REFUSALS) and not res["reason"].startswith("HTTP 0"):
         problems.append(f"the refusal is not one of the public sentences: {res['reason'][:120]}")
     if res["end"] == "failed" and not any(re.fullmatch(p, res["reason"]) for p in PUBLIC_FAILURES):
@@ -183,9 +188,12 @@ def main() -> int:
     p.add_argument("--samples", type=Path, required=True)
     p.add_argument("--stack", type=Path, required=True, help="the folder with the stack's docker-compose.yml")
     p.add_argument("--timeout", type=int, default=1200)
+    p.add_argument("--max-memory-drop-mb", type=int, default=12 * 1024, help="fail a sample if the host's free memory fell by more than this while it ran (the reader's own cap is 8 GB)")
     p.add_argument("--only", nargs="*", help="sample names (without .pdf) to run")
     p.add_argument("--report", type=Path, default=Path("hostile_report.json"))
     args = p.parse_args()
+    global MAX_MEMORY_DROP_MB
+    MAX_MEMORY_DROP_MB = args.max_memory_drop_mb
 
     files = {f.stem: f for f in sorted(args.samples.glob("*.pdf"))}
     names = [n for n in files if n not in ORDER_LAST] + [n for n in ORDER_LAST if n in files]
