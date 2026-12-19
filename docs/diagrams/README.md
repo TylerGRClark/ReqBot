@@ -1,7 +1,7 @@
 # Logic diagrams
 
 What ReqBot does today, from PDF to checklist, drawn from the code. One diagram per stage; the overview comes first.
-Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4).
+Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4); the reading page and the public checklist page were updated on 2026-12-19.
 
 ## How to read them
 
@@ -30,6 +30,7 @@ Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4
 | [Kind labels](11_kind_labels.md) | How each row is labelled by what sort of statement it is. |
 | [Delivery](12_delivery.md) | How the checklist reaches an assessor. |
 | [Network MCP door](13_network_mcp.md) | How a call from an AI tool on another machine is let in, run and written down. |
+| [Public checklist service](14_public_checklist.md) | How a PDF from a calling server becomes an Excel checklist, with nothing kept. |
 | [Roadmap: planned or switched off](90_roadmap_not_built.md) | What is planned or switched off, kept apart from what runs. |
 
 Not drawn: Ask, Evidence, Trace and Compare (search and answers), the web app's upload and job path, and the screens of the web app.

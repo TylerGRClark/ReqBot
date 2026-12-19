@@ -22,9 +22,9 @@ Quote integrity: in these runs no row quoted text that was not in the document (
 
 **Limits.** The truth in these tests comes from two AI labeler families plus 31 rulings by the owner, not a full human audit. Precision is measured against the agreed lists, so it is a lower bound. Units were paragraph-sized; whole-document behavior was tested once (one document, 59% of the added rows were real, just under the bar). Tables of controls are the weak spot (CNSSI 1253: 10 agreed requirements, precision 57.7%).
 
-## Citations (live library, counted 2026-11-13)
+## Citations (counted 2026-11-13; not re-counted since)
 
-23 documents, 6,773 requirement rows. A row's citation is read from the document's own numbering when the sentence carries a number, or worked out from the numbered text before it and marked "(inferred)":
+The library then held 23 documents and 6,773 requirement rows; it is much larger now (more than 100 documents), and these percentages have not been measured again. A row's citation is read from the document's own numbering when the sentence carries a number, or worked out from the numbered text before it and marked "(inferred)":
 
 | | rows | cited directly | marked "(inferred)" | blank |
 |---|---|---|---|---|
