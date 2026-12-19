@@ -66,13 +66,18 @@ def runner_alive(spool: Path, now: Optional[float] = None) -> bool:
 
 
 def _wait_for_first_heartbeat(spool: Path, grace: float) -> bool:
-    """True when the runner is alive, waiting up to `grace` seconds only if it has never written a heartbeat here (a stack that has only just come up)."""
+    """True when the runner is alive, waiting up to `grace` seconds only if it has never written a heartbeat here (a stack that has only just come up). Whether the file exists and
+    how old it is come from one look at it, so a heartbeat that appears while this runs is never taken for an old one."""
     deadline = time.monotonic() + grace
     while True:
-        if runner_alive(spool):
-            return True
-        if (spool / HEARTBEAT_NAME).exists() or time.monotonic() >= deadline:
-            return False                       # it reported before and has gone quiet, or it never came: fail closed
+        try:
+            age = time.time() - (spool / HEARTBEAT_NAME).stat().st_mtime
+        except OSError:
+            age = None                         # no heartbeat yet
+        if age is not None:
+            return age <= HEARTBEAT_MAX_AGE_SECONDS    # it exists: fresh means alive, old means it reported once and has gone quiet (fail closed, no waiting)
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.25)
 
 

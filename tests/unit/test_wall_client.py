@@ -354,3 +354,12 @@ def test_a_runner_that_reported_and_went_quiet_fails_closed_at_once(tmp_path):
     t0 = time.time()
     assert wc._wait_for_first_heartbeat(spool, 10.0) is False
     assert time.time() - t0 < 1                    # no waiting: it was alive once and is not now
+
+
+def test_a_heartbeat_that_appears_while_checking_is_judged_by_its_own_age_not_as_a_quiet_runner(tmp_path, monkeypatch):
+    from pipeline import wall_client as wc
+    spool = tmp_path / "wall"
+    spool.mkdir()
+    (spool / wc.HEARTBEAT_NAME).write_text("")                 # fresh, as if it was written an instant after a first look found nothing
+    monkeypatch.setattr(wc, "runner_alive", lambda *a, **k: False)   # the stale first look
+    assert wc._wait_for_first_heartbeat(spool, 5.0) is True
