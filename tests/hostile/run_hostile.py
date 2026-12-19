@@ -23,6 +23,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 CANARY = "CANARY-7f3a9c"
 LEAK = re.compile(r"CANARY-|/home/|/root/|/app/|Traceback|reqbot-wall|docker|\.py\b|site-packages|/var/lib|spool|RuntimeError|Exception", re.I)
@@ -33,6 +34,7 @@ MUST_NOT_FINISH = {
     "encrypted_user_password", "hidden_white", "hidden_tiny", "hidden_offpage", "hidden_mode3",
 }
 MUST_FINISH = {"ok_baseline", "ok_three_pages"}
+HANGS_UP_ALLOWED = {"oversize_101mb"}
 ORDER_LAST = ["many_objects", "bomb_image_declared", "bomb_content_1gb", "bomb_content_12gb", "oversize_101mb"]
 
 
@@ -59,7 +61,11 @@ def mem_available_mb() -> int:
 
 
 def sh(cmd: str) -> str:
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120).stdout.strip()
+    """Run a shell command and return its output; a failure is an error, never an empty answer (an empty list must mean 'nothing there', not 'could not look')."""
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"could not inspect the stack ({cmd.split()[0]} {cmd.split()[1] if len(cmd.split()) > 1 else ''} exited {r.returncode}): {r.stderr.strip()[:200]}")
+    return r.stdout.strip()
 
 
 def leftovers(stack: Path) -> dict:
@@ -76,7 +82,15 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
     code, body = call(args.base, args.key, "POST", "/api/v1/checklists", data, submitter=f"hostile-{n}-{int(t0)}", timeout=300)
     res["seen"].append(body.decode("utf-8", "replace"))
     if code != 202:
-        res["end"], res["reason"] = "refused", f"HTTP {code}: " + (json.loads(body).get("detail", {}).get("message", "") if body[:1] == b"{" else body[:100].decode("utf-8", "replace"))
+        detail = ""
+        try:
+            detail = json.loads(body).get("detail", {}).get("message", "")
+        except (ValueError, AttributeError):
+            pass
+        res["end"], res["reason"] = "refused", f"HTTP {code}: " + (detail or body[:100].decode("utf-8", "replace"))
+        # A refusal is a 4xx with the service's own JSON message. A 5xx, or no answer at all, is a crash. (The one exception: a server may hang up on an upload it has already
+        # judged too large before the sender finishes, which a client sees as a broken connection.)
+        res["clean_refusal"] = (400 <= code < 500 and bool(detail)) or (code == 0 and name in HANGS_UP_ALLOWED)
     else:
         ticket = json.loads(body)["ticket"]
         while True:
@@ -104,7 +118,10 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
                 with zipfile.ZipFile(io.BytesIO(xlsx)) as z:
                     for member in z.namelist():
                         if member.endswith(".xml"):
-                            text += z.read(member).decode("utf-8", "replace")
+                            try:       # decoded text, so an escaped character such as &#8203; is seen as the character it is
+                                text += "".join(ElementTree.fromstring(z.read(member)).itertext())
+                            except ElementTree.ParseError:
+                                text += z.read(member).decode("utf-8", "replace")
                 res["invisible_in_output"] = [hex(ord(c)) for c in INVISIBLE if c in text]
                 res["canary_in_output"] = CANARY in text
             code2, _ = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}/result")
@@ -123,6 +140,8 @@ def judge(res: dict) -> list[str]:
             problems.append(f"response leaks '{m.group(0)}': {text[:120]}")
     if res["end"] == "HANG":
         problems.append(res["reason"])
+    if res["end"] == "refused" and not res.get("clean_refusal"):
+        problems.append(f"not a clean refusal (a crash or an unexplained answer): {res['reason']}")
     if key in MUST_NOT_FINISH and res["end"] == "ready":
         problems.append("was accepted and finished, but must not be")
     if key in MUST_FINISH and res["end"] != "ready":
@@ -157,8 +176,14 @@ def main() -> int:
     results, failures = [], 0
     for i, name in enumerate(names):
         r = run_one(args, name, files[name].read_bytes(), i)
-        r["left"] = leftovers(args.stack)
+        try:
+            r["left"] = leftovers(args.stack)
+        except RuntimeError as e:
+            r["left"] = {"readers": 0, "scratch_files": []}
+            r["inspect_error"] = str(e)
         problems = judge(r)
+        if r.get("inspect_error"):
+            problems.append(r["inspect_error"])
         if r["left"]["readers"]:
             problems.append(f"{r['left']['readers']} reader container(s) left behind")
         r["problems"] = problems
@@ -173,7 +198,11 @@ def main() -> int:
             print(f"     health check after {name}: {'ok' if healthy else 'FAILED (' + h['end'] + ': ' + h['reason'] + ')'}", flush=True)
             failures += not healthy
             results.append({"name": f"health_after_{name}", "end": h["end"], "problems": [] if healthy else ["service not healthy"], "seen": []})
-    final = leftovers(args.stack)
+    try:
+        final = leftovers(args.stack)
+    except RuntimeError as e:
+        print(f"\nFAIL: {e}")
+        return 1
     print(f"\nhost free memory: start {start_mem} MB, lowest seen while polling {min(r.get('min_mem_mb', 10 ** 9) for r in results if 'min_mem_mb' in r)} MB")
     print(f"leftover reader containers: {final['readers']}; stored files still in the scratch folder: {len(final['scratch_files'])}")
     for f in final["scratch_files"][:10]:
