@@ -148,8 +148,9 @@ def run_one(args, name: str, data: bytes, n: int) -> dict:
                                 text += z.read(member).decode("utf-8", "replace")
                 res["invisible_in_output"] = [hex(ord(c)) for c in INVISIBLE if c in text]
                 res["canary_in_output"] = CANARY in text
-            code2, _ = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}/result")
+            code2, body2 = call(args.base, args.key, "GET", f"/api/v1/checklists/{ticket}/result")
             res["second_download"] = code2
+            res["seen"].append(body2.decode("utf-8", "replace"))
     res["seconds"] = round(time.time() - t0, 1)
     res["min_mem_mb"] = low_mem
     res["mem_drop_mb"] = max(0, mem_before - low_mem)
@@ -185,8 +186,8 @@ def judge(res: dict) -> list[str]:
     if res["end"] == "ready":
         if res.get("download") != 200:
             problems.append(f"finished but the download gave {res.get('download')}")
-        if res.get("second_download") == 200:
-            problems.append("a second download succeeded (must be one-time)")
+        if res.get("second_download") != 404:
+            problems.append(f"a second download gave {res.get('second_download')} (must be 404: one-time)")
         if res.get("invisible_in_output"):
             problems.append(f"invisible characters survived into the checklist: {res['invisible_in_output']}")
     return problems
@@ -233,10 +234,10 @@ def main() -> int:
             print(f"       - {pr}", flush=True)
         if (i + 1) % 6 == 0 or name in ORDER_LAST:     # is the service still healthy after that?
             h = run_one(args, "ok_baseline", baseline, 1000 + i)
-            healthy = h["end"] == "ready"
-            print(f"     health check after {name}: {'ok' if healthy else 'FAILED (' + h['end'] + ': ' + h['reason'] + ')'}", flush=True)
-            failures += not healthy
-            results.append({"name": f"health_after_{name}", "end": h["end"], "problems": [] if healthy else ["service not healthy"], "seen": []})
+            h_problems = judge(h)                              # the same full verdict as any sample: it must really deliver a normal checklist
+            print(f"     health check after {name}: {'ok' if not h_problems else 'FAILED (' + '; '.join(h_problems) + ')'}", flush=True)
+            failures += bool(h_problems)
+            results.append({"name": f"health_after_{name}", "end": h["end"], "problems": h_problems, "seen": []})
     try:
         final = leftovers(args.stack)
     except RuntimeError as e:
