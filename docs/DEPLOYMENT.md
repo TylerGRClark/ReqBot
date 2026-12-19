@@ -352,7 +352,7 @@ Adds one small always-on process, the runner (a few megabytes idle; the 5 GB rea
 
 **With Docker Compose it is already on.** `docker-compose.example.yml` starts a `wall-runner` service next to the app, and the app is pointed at it: `docker compose up -d` is all there is. The runner is
 its own small container (`deploy/Dockerfile.wall-runner`: Python plus the Docker client, nothing else) and is the **only** container with the Docker socket; the app never has it. Treat that socket as root
-on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no capabilities and no new privileges, and starts each sealed container from a fixed command
+on the host: the runner does nothing but run the small `deploy/wall_runner.py`, has a read-only filesystem, no new privileges and only three capabilities (to give the shared folder's files to the app's group and clear away the app's finished folders), and starts each sealed container from a fixed command
 that nothing in a request can change. The app and the runner share one folder, `/var/lib/reqbot/wall` on the host unless you set `REQBOT_WALL_SPOOL` (in the shell or a `.env` file next to the compose file); it is
 mounted at the same path in both containers and is created on first start. The sealed containers use the same image the app runs (`REQBOT_IMAGE`, default `reqbot:latest`), so rebuild once (`docker compose build`) after updating and both
 move together. Each reader container gets 4 CPUs and 8 GB of memory by default (`--cpus` and `--memory` on the runner; the CPU limit is lowered to the host's CPU count automatically, because Docker refuses more). The runner announces itself the moment it starts, and a freshly started or restarted stack gives it up to 15 seconds to report before a read is refused, so the first seconds after `docker compose up` are safe (a runner whose heartbeat stays missing or old past that is treated as down, and while a read is waiting a runner that goes quiet fails it at once). To run without the wall, comment out the `REQBOT_SEALED_WALL_DIR` line and the `wall-runner` service; the PDF is then read in a separate locked-down process instead (the example sets `REQBOT_SEALED_READ=1` for exactly this). Checked on a real host: a
@@ -374,6 +374,10 @@ To turn the wall off, unset `REQBOT_SEALED_WALL_DIR` and stop the runner.
 
 Verified on a development host with real Docker: a hostile PDF read in about 20 seconds; from inside the container, network and DNS access, writes to the app, input, models and system folders, running
 programs from temp space, reaching the Docker socket or the host's files, and raising privileges were all blocked. Only the output folder was writable.
+
+### The app runs as an unprivileged user
+
+The ReqBot container does not run as root. Its entrypoint starts as root for a moment, hands `/root/documents/processed` to an unprivileged user (`reqbot`, uid 10001; the home stays `/root` so existing Compose mounts keep working), drops every privilege (no capabilities, no new privileges) and starts ReqBot. **Nothing to do when updating:** on the first start of the new image the data folder is given to that user automatically (a folder on the host that was owned by root becomes owned by uid 10001, so a host user who edits those files directly needs `sudo` or group access afterward), and the runner (`--app-gid 10001` in the example) hands the shared wall folder to the same group. Rebuild both images together (`docker compose up -d --build`). If you run the app image with your own bind mounts, they must be writable by uid 10001. `docker compose exec reqbot ...` still opens as root unless you add `-u reqbot`; use `-u reqbot` for `reqbot service-key add` and similar, so files it creates belong to the app. The sealed reader containers were already unprivileged (user 65534) and are unchanged.
 
 ### Serving the public checklist interface
 

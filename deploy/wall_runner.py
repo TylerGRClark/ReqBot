@@ -66,6 +66,7 @@ class Config:
     max_timeout: int = 7200
     retention_seconds: int = 6 * 3600
     docker: str = "docker"
+    gid: Optional[int] = None    # the group the app runs as; the shared folders and published results are handed to it (the app image runs as a non-root user)
 
 
 # --------------------------------------------------------------------------- the container command
@@ -310,6 +311,17 @@ def extract_frame(frame_file: Path, dest_dir: Path, cap_each: int) -> list[str]:
     return names
 
 
+def _share(cfg: Config, path: Path) -> None:
+    """Hand a folder or file to the app's group, so the non-root app can read, write and delete it. A failure (the runner is not allowed to) is not fatal: the app simply
+    will not be able to use that item, which shows up as a plain job error rather than a crash."""
+    if cfg.gid is None:
+        return
+    try:
+        os.chown(path, -1, cfg.gid, follow_symlinks=False)
+    except OSError:
+        pass
+
+
 def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, frame_file: Optional[Path], required: str = "document.json") -> None:
     """Publish the result: done/<id>/result.json, plus only the named output files taken from the reader's stream, each size-capped.
 
@@ -336,6 +348,8 @@ def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, f
         os.chmod(f, 0o664)                               # group-readable and -deletable once published, so the app (another user in the same group) can collect it
     os.chmod(stage / "out", 0o775)
     os.chmod(stage, 0o775)
+    for f in [stage, stage / "out", stage / RESULT_NAME, *(stage / "out").iterdir()]:
+        _share(cfg, f)
     shutil.rmtree(done, ignore_errors=True)
     os.rename(stage, done)
 
@@ -464,6 +478,8 @@ def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Call
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
     for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
         os.chmod(cfg.spool / sub, mode)
+        if sub != "work":
+            _share(cfg, cfg.spool / sub)
     stop = threading.Event()
     # The heartbeat starts first, so a job sent in the first moments after the runner starts is queued rather than refused; no job is picked up until the cleanup below is done.
     threading.Thread(target=_beat, args=(cfg, stop), daemon=True).start()
@@ -524,10 +540,11 @@ def main(argv: list[str]) -> int:
     p.add_argument("--memory", default="8g")
     p.add_argument("--cpus", default="auto", help="CPUs for each reader container: a number, or auto (4, or fewer on a host with fewer CPUs)")
     p.add_argument("--pids", type=int, default=512)
+    p.add_argument("--app-gid", type=int, default=-1, help="the group id the app runs as (the Docker image uses 10001); shared folders and results are handed to it. -1 leaves them alone")
     p.add_argument("--interval", type=float, default=1.0)
     p.add_argument("--once", action="store_true", help="handle what is waiting, then exit")
     a = p.parse_args(argv)
-    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=resolve_cpus(a.cpus), pids=a.pids)
+    cfg = Config(spool=a.spool.resolve(), models=a.models.resolve() if a.models else None, image=a.image, memory=a.memory, cpus=resolve_cpus(a.cpus), pids=a.pids, gid=a.app_gid if a.app_gid >= 0 else None)
     if cfg.models is not None and not cfg.models.is_dir():
         print(f"models folder not found: {cfg.models}", file=sys.stderr)
         return 2
