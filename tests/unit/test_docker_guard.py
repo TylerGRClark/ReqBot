@@ -257,10 +257,16 @@ class FakeDocker:
                     else:
                         code, payload = 404, b'{"message":"no such container"}'
                 elif path_only.endswith("/containers/json"):
-                    payload = json.dumps([{"Id": "a"}] * fake.listed).encode()
+                    payload = json.dumps(fake.listing).encode()
+                elif path_only.endswith("/attach") and fake.attach == "upgrade":
+                    self.wfile.write(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\nhello")
+                    return
+                elif path_only.endswith("/attach"):
+                    code, payload = 400, b'{"message":"unsupported"}'
                 self.wfile.write(f"HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\nConnection: close\r\n\r\n".encode() + payload)
 
-        self.listed = 0
+        self.listing = []
+        self.attach = "error"
         self.server = socketserver.ThreadingUnixStreamServer(path, H)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -365,11 +371,11 @@ def test_listing_asks_docker_for_the_wall_label_only(stack):
     assert "reqbot.wall-reader" in target and "all=1" not in target
 
 
-def test_create_forwards_the_body_unchanged_and_only_when_it_is_a_reader(stack):
+def test_create_forwards_a_rebuilt_body_and_only_when_it_is_a_reader(stack):
     cfg, fake = stack
     body = json.dumps(good_body()).encode()
     out = talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", body))
-    assert out.startswith(b"HTTP/1.1 200") and fake.seen[-1][3] == body
+    assert out.startswith(b"HTTP/1.1 200") and json.loads(fake.seen[-1][3]) == dg.canonical_create(good_body(), cfg)    # Docker gets the rebuilt body, never the caller's own text
     n = len(fake.seen)
     evil = good_body()
     evil["HostConfig"]["Privileged"] = True
@@ -379,7 +385,7 @@ def test_create_forwards_the_body_unchanged_and_only_when_it_is_a_reader(stack):
 
 def test_too_many_readers_at_once_are_refused(stack):
     cfg, fake = stack
-    fake.listed = cfg.max_readers
+    fake.listing = [{"Id": "a" * 64, "State": "running", "Created": 0}] * (cfg.max_readers - 1) + [{"Id": "b" * 64, "State": "created", "Created": 2 ** 40}]   # a created-but-not-started one counts too
     body = json.dumps(good_body()).encode()
     out = talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", body))
     assert out.startswith(b"HTTP/1.1 429")
@@ -395,3 +401,95 @@ def test_headers_the_client_adds_are_not_passed_on(stack):
 def test_the_socket_file_is_not_open_to_everyone(stack):
     cfg, _ = stack
     assert (cfg.listen.stat().st_mode & 0o007) == 0
+
+
+def test_a_lower_case_alias_cannot_undo_a_checked_setting_because_only_a_rebuilt_body_is_forwarded(stack):
+    """Docker matches JSON field names without regard to case and takes the last: an alias like "readonlyrootfs": false after the real field must never reach it."""
+    cfg, fake = stack
+    evil = good_body()
+    evil["HostConfig"].update({"readonlyrootfs": False, "networkmode": "", "memory": 0, "privileged": True, "capadd": [], "binds": ["/:/host"], "restartpolicy": {"Name": "always"}})
+    evil["HostConfig"]["RestartPolicy"] = {"Name": "no", "name": "always"}
+    evil.update({"user": "0", "image": "alpine", "cmd": ["sh"]})
+    out = talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", json.dumps(evil).encode()))
+    assert out.startswith(b"HTTP/1.1 403")          # the loud aliases are refused outright (a truthy one is a widened reader)
+    assert not any("/containers/create" in t for _, t, *_ in fake.seen)
+    sent = [b for m, t, h, b in fake.seen if "/containers/create" in t]
+    for body in sent:
+        doc = json.loads(body)
+        lowered = [k.lower() for k in doc] + [k.lower() for k in doc["HostConfig"]]
+        assert len(lowered) == len(set(lowered))                       # no two names that differ only by case
+        assert doc["HostConfig"]["ReadonlyRootfs"] is True and doc["HostConfig"]["NetworkMode"] == "none" and doc["HostConfig"]["Privileged"] is False
+        assert "RestartPolicy" not in doc["HostConfig"] and doc["User"] == "65534:65534" and doc["Image"] == "reqbot:latest"
+    # the same body without the loud aliases (only quiet, empty ones) is accepted, and what Docker gets is rebuilt
+    quiet = good_body()
+    quiet["HostConfig"]["readonlyrootfs"] = False
+    quiet["HostConfig"]["RestartPolicy"] = {"Name": "no", "name": "always"}
+    out = talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", json.dumps(quiet).encode()))
+    assert out.startswith(b"HTTP/1.1 200")
+    doc = json.loads([b for m, t, h, b in fake.seen if "/containers/create" in t][-1])
+    assert "readonlyrootfs" not in doc["HostConfig"] and "RestartPolicy" not in doc["HostConfig"] and doc["HostConfig"]["ReadonlyRootfs"] is True
+    assert "Content-Length" not in doc and sorted(doc) == sorted(dg.canonical_create(quiet, cfg))
+
+
+def test_the_forwarded_query_is_rebuilt_and_a_repeated_parameter_is_refused():
+    assert not D("POST", f"/v1.56/containers/{ID}/kill?signal=KILL&signal=STOP").allow
+    assert not D("POST", f"/v1.56/containers/{ID}/wait?condition=removed&condition=evil").allow
+    v = D("POST", f"/v1.56/containers/{ID}/wait?condition=removed")
+    assert v.query == "condition=removed"
+    assert D("POST", f"/v1.56/containers/{ID}/start").query == ""
+    assert not D("POST", f"/v1.56/containers/{ID}/start", b"{}").allow
+    assert not D("POST", f"/v1.56/containers/{ID}/attach?stdout=1", b"x").allow
+
+
+def test_a_refused_attach_never_leaves_an_unchecked_connection(stack):
+    """If Docker does not switch to a raw stream (for example an API version it rejects), the connection is closed, so nothing sent next can skip the checks."""
+    cfg, fake = stack
+    fake.attach = "error"
+    out = talk(cfg, req("POST", f"/v99.99/containers/{'a' * 64}/attach?stdout=1&stream=1"), req("GET", "/v1.56/images/json"))
+    assert b"HTTP/1.1 400" in out
+    assert not any("/images/json" in t for _, t, *_ in fake.seen)
+
+
+def test_a_real_attach_becomes_a_raw_stream(stack):
+    cfg, fake = stack
+    fake.attach = "upgrade"
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(5)
+    s.connect(str(cfg.listen))
+    s.sendall(req("POST", f"/v1.56/containers/{'a' * 64}/attach?stdout=1&stream=1", extra="Connection: Upgrade\r\nUpgrade: tcp\r\n"))
+    got = b""
+    while b"hello" not in got:
+        part = s.recv(4096)
+        if not part:
+            break
+        got += part
+    s.close()
+    assert got.startswith(b"HTTP/1.1 101") and got.endswith(b"hello")
+
+
+def test_readers_that_were_created_and_never_started_are_cleared_and_do_not_fill_the_limit(stack):
+    cfg, fake = stack
+    old = {"Id": "d" * 64, "State": "created", "Created": 1}
+    fake.listing = [old] * 10
+    assert dg.reader_count(cfg, now=10_000) == 0
+    assert sum(1 for m, *_ in fake.seen if m == "DELETE") == 10
+    fake.listing = [{"Id": "a" * 64, "State": "running", "Created": 1}, {"Id": "e" * 64, "State": "created", "Created": 9_990}, {"Id": "f" * 64, "State": "exited", "Created": 1}]
+    assert dg.reader_count(cfg, now=10_000) == 2          # running plus freshly created; exited is not counted
+
+
+def test_two_creates_at_the_same_time_cannot_both_take_the_last_slot(stack):
+    cfg, fake = stack
+    fake.listing = [{"Id": "a" * 64, "State": "running", "Created": 0}] * (cfg.max_readers - 1)
+    body = json.dumps(good_body()).encode()
+    results = []
+
+    def one():
+        results.append(talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", body))[:12])
+        fake.listing = fake.listing + [{"Id": "b" * 64, "State": "created", "Created": 2 ** 40}]    # the first create now exists
+
+    threads = [threading.Thread(target=one) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == [b"HTTP/1.1 200", b"HTTP/1.1 429"]

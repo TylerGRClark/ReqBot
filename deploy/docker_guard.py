@@ -29,7 +29,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 WALL_LABEL_KEY, WALL_LABEL_VALUE = "reqbot.wall-reader", "1"
 NAME_PATTERN = re.compile(r"reqbot-wall-[0-9a-f]{32}")
@@ -154,6 +154,22 @@ def validate_create(body: object, cfg: Config) -> Optional[str]:
     return None
 
 
+def canonical_create(doc: dict, cfg: Config) -> dict:
+    """The body that is actually sent to Docker, rebuilt from the values just validated and nothing else. Docker's decoder matches field names without regard to case and takes the last of a
+    repeated name, so forwarding the caller's own text could let a lower-case duplicate such as "readonlyrootfs" undo a setting that was checked; a body built here has no such room."""
+    host = doc["HostConfig"]
+    return {
+        "User": "65534:65534", "Image": cfg.image, "Entrypoint": ["python"], "Labels": {WALL_LABEL_KEY: WALL_LABEL_VALUE},
+        "AttachStdin": False, "AttachStdout": True, "AttachStderr": True, "Tty": False, "OpenStdin": False, "StdinOnce": False,
+        "Env": list(doc["Env"]), "Cmd": list(doc["Cmd"]),
+        "HostConfig": {
+            "Binds": list(host["Binds"]), "LogConfig": {"Type": "none", "Config": {}}, "NetworkMode": "none", "AutoRemove": True, "CapDrop": ["ALL"], "Privileged": False,
+            "ReadonlyRootfs": True, "SecurityOpt": ["no-new-privileges"], "Tmpfs": {"/tmp": host["Tmpfs"]["/tmp"]},
+            "Memory": host["Memory"], "MemorySwap": host["Memory"], "NanoCpus": host["NanoCpus"], "PidsLimit": host["PidsLimit"],
+        },
+    }
+
+
 # --------------------------------------------------------------------------- what may be asked
 
 @dataclass
@@ -180,12 +196,12 @@ def decide(method: str, target: str, body: bytes, cfg: Config) -> Verdict:
         return Verdict(False, why)
 
     def only(*names: str) -> bool:
-        return set(q) <= set(names)
+        return set(q) <= set(names) and all(len(v) == 1 for v in q.values())   # a parameter given twice is read differently by different parsers: refuse it
 
     if path == "/_ping" and method in ("GET", "HEAD"):
-        return Verdict(True) if not q else deny("query")
+        return Verdict(True, query="") if not q else deny("query")
     if path in ("/version", "/info") and method == "GET":
-        return Verdict(True) if not q else deny("query")
+        return Verdict(True, query="") if not q else deny("query")
     if path == "/containers/json" and method == "GET":
         # Whatever the client asked for, only labelled containers are listed.
         return Verdict(True, query=label_filter_query())
@@ -200,7 +216,7 @@ def decide(method: str, target: str, body: bytes, cfg: Config) -> Verdict:
         except (ValueError, UnicodeDecodeError):
             return deny("body")
         why = validate_create(doc, cfg)
-        return deny(f"create refused: {why}") if why else Verdict(True, create_body=doc)
+        return deny(f"create refused: {why}") if why else Verdict(True, create_body=canonical_create(doc, cfg), query=urlencode({"name": names[0]}))
     m = re.fullmatch(r"/containers/([^/]+)/(start|attach|wait|kill|resize|json)", path)
     if m and REF_PATTERN.fullmatch(m.group(1)):
         ref, action = m.groups()
@@ -221,16 +237,16 @@ def decide(method: str, target: str, body: bytes, cfg: Config) -> Verdict:
                 return deny("resize options")
         elif q:
             return deny("query")
-        if action == "start" and q:
-            return deny("query")
-        if body and action != "attach":
+        if body:
             return deny("body")
-        return Verdict(True, container=ref, upgrade=(action == "attach"))
+        return Verdict(True, container=ref, upgrade=(action == "attach"), query=urlencode({k: v[0] for k, v in q.items()}))
     m = re.fullmatch(r"/containers/([^/]+)", path)
     if m and method == "DELETE" and REF_PATTERN.fullmatch(m.group(1)):
         if not only("force", "v") or any(v not in (["1"], ["0"], ["true"], ["false"]) for v in q.values()):
             return deny("delete options")
-        return Verdict(True, container=m.group(1))
+        if body:
+            return deny("body")
+        return Verdict(True, container=m.group(1), query=urlencode({k: v[0] for k, v in q.items()}))
     return deny("not allowed")
 
 
@@ -269,11 +285,30 @@ def is_wall_container(cfg: Config, ref: str) -> bool:
         return False
 
 
-def reader_count(cfg: Config) -> int:
+STALE_CREATED_SECONDS = 120
+_slots = threading.Lock()      # held from the count to the end of the create, so two creates cannot both see a free slot
+
+
+def reader_count(cfg: Config, now: Optional[float] = None) -> int:
+    """How many wall containers exist and could be using the machine: running, and created but not started yet (a compromised runner could otherwise create a pile and start them all
+    at once). A container created and never started for a couple of minutes is a leftover of a runner that died between the two steps; it is removed so it cannot fill the limit."""
+    import time
     try:
-        status, data = _ask(cfg, "GET", "/containers/json?" + label_filter_query())
-        return len(json.loads(data)) if status == 200 else 10 ** 6
-    except (OSError, ValueError, http.client.HTTPException):
+        status, data = _ask(cfg, "GET", "/containers/json?all=1&" + label_filter_query())
+        if status != 200:
+            return 10 ** 6
+        count = 0
+        for c in json.loads(data):
+            state = c.get("State")
+            if state == "created" and (now or time.time()) - int(c.get("Created", 0)) > STALE_CREATED_SECONDS:
+                cid = str(c.get("Id", ""))
+                if ID_PATTERN.fullmatch(cid):
+                    _ask(cfg, "DELETE", f"/containers/{cid}?force=1")
+                continue
+            if state in ("created", "running", "paused", "restarting"):
+                count += 1
+        return count
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
         return 10 ** 6
 
 
@@ -359,20 +394,31 @@ class Handler(socketserver.StreamRequestHandler):
             verdict = decide(method, target, body, cfg)
             if verdict.allow and verdict.container and not is_wall_container(cfg, verdict.container):
                 verdict = Verdict(False, "not a sealed reader")
-            if verdict.allow and verdict.create_body is not None and reader_count(cfg) >= cfg.max_readers:
-                _refuse(self.request, 429, "too many readers at once")
-                return
             if not verdict.allow:
                 print(f"docker guard: refused {method} {urlsplit(target).path[:80]} ({verdict.reason})", file=sys.stderr, flush=True)
                 _refuse(self.request, 403, verdict.reason)
                 return
-            if not self._forward(method, target, headers, body, verdict):
+            if verdict.create_body is not None:
+                with _slots:        # count and create as one step
+                    if reader_count(cfg) >= cfg.max_readers:
+                        _refuse(self.request, 429, "too many readers at once")
+                        return
+                    keep = self._forward(method, target, headers, body, verdict)
+            else:
+                keep = self._forward(method, target, headers, body, verdict)
+            if not keep:
                 return
 
     def _forward(self, method: str, target: str, headers: dict[str, str], body: bytes, verdict: Verdict) -> bool:
-        """Send one checked request to Docker and relay the answer. True if the connection can carry another request."""
-        parts = urlsplit(target)
-        out_target = parts.path + ("?" + (verdict.query if verdict.query is not None else parts.query) if (verdict.query is not None or parts.query) else "")
+        """Send one checked request to Docker and relay the answer. True if the connection can carry another request. What is sent is rebuilt from the checked request: the
+        path as matched, the query as parsed, the create body as validated (never the caller's own bytes), and a short list of headers."""
+        path = urlsplit(target).path
+        out_target = path + ("?" + verdict.query if verdict.query else "")
+        headers = dict(headers)
+        if verdict.create_body is not None:
+            body = json.dumps(verdict.create_body, separators=(",", ":")).encode()
+            headers["content-length"] = str(len(body))
+            headers["content-type"] = "application/json"
         lines = [f"{method} {out_target} HTTP/1.1", "Host: docker"]
         lines += [f"{k.title()}: {headers[k]}" for k in HEADERS_FORWARDED if k in headers]
         if verdict.upgrade:
@@ -381,18 +427,16 @@ class Handler(socketserver.StreamRequestHandler):
             lines += ["Connection: close"]
         try:
             up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            up.settimeout(UPSTREAM_TIMEOUT)
             up.connect(self.cfg.upstream)
         except OSError:
             _refuse(self.request, 502, "docker is not reachable")
             return False
         try:
             up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode() + body)
-            if verdict.upgrade:   # a raw stream both ways until either side hangs up; the connection ends with it
-                t = threading.Thread(target=_pump, args=(self.request, up), daemon=True)
-                t.start()
-                _pump(up, self.request)
-                t.join(timeout=5)
-                return False
+            if verdict.upgrade:
+                return self._tunnel(up)
+            up.settimeout(None)
             while True:       # the answer, until Docker closes (it was told to)
                 data = up.recv(65536)
                 if not data:
@@ -402,6 +446,25 @@ class Handler(socketserver.StreamRequestHandler):
             return False
         finally:
             up.close()
+
+    def _tunnel(self, up: socket.socket) -> bool:
+        """An attach: only if Docker really switched to a raw stream (101) does the connection become one. Any other answer is passed on and the connection is closed, so a refused
+        attach can never leave the caller holding an ordinary connection that skips the checks."""
+        head = b""
+        while b"\r\n\r\n" not in head and len(head) < MAX_HEAD_BYTES:
+            part = up.recv(4096)
+            if not part:
+                break
+            head += part
+        self.request.sendall(head)
+        if not head.startswith((b"HTTP/1.1 101", b"HTTP/1.0 101")):
+            return False
+        up.settimeout(None)
+        t = threading.Thread(target=_pump, args=(self.request, up), daemon=True)
+        t.start()
+        _pump(up, self.request)
+        t.join(timeout=5)
+        return False
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
