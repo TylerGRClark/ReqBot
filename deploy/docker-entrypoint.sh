@@ -6,11 +6,12 @@
 # files (the data folder is still /root/documents/processed); the user owns it, and nothing else on the system is writable by it.
 set -e
 if [ "$(id -u)" = "0" ]; then
-    data=/root/documents/processed
-    mkdir -p "$data"
-    if [ "$(stat -c %u "$data")" != "10001" ]; then
-        chown -R reqbot:reqbot "$data" 2>/dev/null || echo "reqbot: could not give $data to the reqbot user (uid 10001); fix the folder's ownership on the host" >&2
-    fi
+    for dir in /root/documents/processed /root/.config/reqbot; do      # the data folder, and the settings folder (a fresh named volume is owned by root)
+        mkdir -p "$dir"
+        if [ "$(stat -c %u "$dir")" != "10001" ]; then
+            chown -R reqbot:reqbot "$dir" 2>/dev/null || echo "reqbot: could not give $dir to the reqbot user (uid 10001); fix the folder's ownership on the host" >&2
+        fi
+    done
     exec setpriv --reuid=reqbot --regid=reqbot --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs "$@"
 fi
 exec "$@"

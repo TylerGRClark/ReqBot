@@ -93,3 +93,9 @@ def test_the_guard_allows_exactly_the_image_and_folder_the_runner_uses():
     assert guard[guard.index("--image") + 1] == runner[runner.index("--image") + 1]
     assert guard[guard.index("--spool") + 1] == runner[runner.index("--spool") + 1]
     assert "docker_guard.py" in (ROOT / "deploy" / "Dockerfile.wall-runner").read_text(encoding="utf-8")
+
+
+def test_the_settings_folder_is_kept_in_a_named_volume_and_handed_to_the_app_user():
+    assert "reqbot-config:/root/.config/reqbot" in _mounts(SERVICES["reqbot"]) and "reqbot-config" in COMPOSE["volumes"]
+    entry = (ROOT / "deploy" / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "/root/.config/reqbot" in entry and "chown -R reqbot:reqbot" in entry       # a fresh named volume is owned by root

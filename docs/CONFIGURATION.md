@@ -231,7 +231,9 @@ owner-only permissions. It accepts only loopback clients and cannot edit
 `processed_dir`, `authority_registry`, or derived `authority`. See
 [API settings](API.md#configuration-endpoints) for fields and errors.
 
-The example Compose deployment persists processed artifacts and Qdrant storage,
-but does not mount the container's config directory. Prefer Compose environment
-variables for supported fields. For file-only settings, mount a prepared config
-directory at `/root/.config/reqbot` so it survives container replacement.
+The example Compose deployment persists processed artifacts, Qdrant storage and the
+container's config directory (a named volume, `reqbot-config`, at
+`/root/.config/reqbot`), so settings saved through the Settings page or `reqbot init`
+survive container replacement. A new install starts with an empty folder. Prefer
+Compose environment variables for supported fields; for file-only settings, put the
+file in that volume.

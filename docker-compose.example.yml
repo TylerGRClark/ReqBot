@@ -39,6 +39,8 @@ services:
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
       - ./documents/processed:/root/documents/processed
+      # The settings file (made by `reqbot init` or the Settings page) and the service keys live here; a named volume so they survive `docker compose up` replacing the container.
+      - reqbot-config:/root/.config/reqbot
       # The folder the app and the wall runner hand PDFs and results through (docs/DEPLOYMENT.md, "Reading PDFs from outside"). The app never gets the Docker socket; it only shares this
       # folder. It is mounted at the SAME path on the host and in both containers, because the runner starts the sealed containers through the host's Docker and names this path to it.
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
@@ -158,6 +160,7 @@ services:
 
 volumes:
   qdrant-storage:
+  reqbot-config:
   guard-socket:
   reranker-models:
   # ollama-storage:

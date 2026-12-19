@@ -86,16 +86,20 @@ The example persists:
 | Container path | Host storage | Purpose |
 |---|---|---|
 | `/root/documents/processed` | `./documents/processed` | Processed artifacts. |
+| `/root/.config/reqbot` | Named volume `reqbot-config` | The settings file and service keys. |
 | `/qdrant/storage` in Qdrant | Named volume `qdrant-storage` | Search indexes. |
 
 Copy input PDFs into the container, or add an input-directory bind mount.
 Keep the originals in your document archive.
 
 Configuration normally comes from Compose environment variables. The example
-does **not** persist `/root/.config/reqbot` or model caches. If you use
-`docker compose exec reqbot reqbot init`, mount the config directory to preserve
-the resulting file across container recreation. File-only remote-provider and
-authority settings also need a persistent config file. See
+keeps the settings folder (`/root/.config/reqbot`) in a named volume, so the file
+made by `docker compose exec -u reqbot reqbot reqbot init` or by the Settings page
+(and any service keys made with `reqbot service-key add`) survives the container
+being replaced. A brand-new install starts with that folder empty, so the app shows
+"not set up yet" until someone runs setup once; nothing from any other install is
+read. Model caches are not persisted. File-only remote-provider and
+authority settings also need that config file. See
 [Configuration](CONFIGURATION.md#settings-api-and-container-persistence).
 
 ### Container first document
