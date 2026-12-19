@@ -24,7 +24,7 @@ jobs:
     env:
       GITLEAKS_VERSION: '8.30.1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
@@ -51,7 +51,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -63,7 +63,7 @@ jobs:
     # need a measured upgrade, not a blind one. Once those are settled, drop the step's continue-on-error so a new flaw fails CI.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -75,7 +75,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0  # the WP-45.7 frozen-manifest tests compare pins with the tree of the commit they were frozen at (git show)
       - uses: actions/setup-python@v6
@@ -89,7 +89,7 @@ jobs:
     # Keep the reviewer SDK separate from ReqBot's runtime dependencies.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -104,7 +104,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -119,7 +119,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -136,7 +136,7 @@ jobs:
     # not full ask/search behavior, which needs real models and is out of scope for CI.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Build and start stack
         run: |
