@@ -297,7 +297,7 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | Duty | How often | Check | If it fails |
 |---|---|---|---|
 | Review held files | As they appear (they wait, unindexed, until someone decides) | Jobs list: **Held for review** | Approve or leave rejected, as above |
-| Keep the wall runner running | Always | With Compose: `docker compose ps wall-runner` (it restarts itself); otherwise `systemctl status reqbot-wall-runner`. `docker ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
+| Keep the wall runner running | Always | With Compose: `docker compose ps wall-runner docker-guard` (they restart themselves; if the guard is down the runner cannot start readers, so reads fail closed, and `docker compose logs docker-guard` lists every request it refused); otherwise `systemctl status reqbot-wall-runner`. `docker ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
 | Patch the host kernel and Docker | Promptly: the wall depends on them | Your normal patch tooling | A container wall is only as strong as the kernel under it |
 | Rebuild the ReqBot image | When Docling, pypdfium2 or their libraries get a security fix, and after any ReqBot update (runner and app images must match) | They are pinned in `pyproject.toml`, so a fix is a deliberate version bump | Rebuild and restart both |
 | Watch the logs | Weekly, or alert on it | Ingest log for `Held for review`, `Rejected`, `Removed N invisible character(s)`; failed jobs; disk under the processed folder | See the table below |

@@ -49,9 +49,9 @@ services:
       # itself. Remove/adjust if Ollama runs elsewhere on your network instead.
       - "host.docker.internal:host-gateway"
 
-  # The container wall's runner: the ONLY container with the Docker socket (the ReqBot app above never has it). It watches the shared folder and starts one sealed container per PDF
-  # (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps), from the same ReqBot image as the app (REQBOT_IMAGE, default reqbot:latest). Treat the socket as root on the host: this container does
-  # nothing but run the small, audited deploy/wall_runner.py, drops every privilege it does not need, and has a read-only filesystem. Remove this service to run without the wall.
+  # The container wall's runner. It starts one sealed container per PDF (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps), from the same ReqBot image as the app
+  # (REQBOT_IMAGE, default reqbot:latest). It does NOT hold the Docker socket: it talks to the docker-guard service below, which lets through only that one container shape. Remove this service
+  # and docker-guard to run without the wall.
   wall-runner:
     build:
       context: .
@@ -59,9 +59,12 @@ services:
     image: reqbot-wall-runner:latest
     restart: unless-stopped
     command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--app-gid", "10001"]
+    environment:
+      DOCKER_HOST: "unix:///run/guard/docker.sock"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - guard-socket:/run/guard
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
+    network_mode: none
     read_only: true
     tmpfs:
       - /tmp
@@ -76,6 +79,28 @@ services:
       - no-new-privileges:true
     depends_on:
       - reqbot
+      - docker-guard
+
+  # The ONLY container with the Docker socket (treat that socket as root on the host). It does nothing but run the small, audited deploy/docker_guard.py: it can create a sealed reader from the one
+  # image, and start, watch, stop and remove those, and refuses every other request (other images, volumes, networks, exec, privileged or host-mounted containers, other containers). No network, read-only
+  # filesystem, no capabilities. The runner reaches it through a socket file in the shared guard-socket volume.
+  docker-guard:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.wall-runner
+    image: reqbot-wall-runner:latest
+    restart: unless-stopped
+    entrypoint: ["python", "/app/docker_guard.py"]
+    command: ["--listen", "/run/guard/docker.sock", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - guard-socket:/run/guard
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 
   qdrant:
     # Pinned to match this repo's qdrant-client==1.17.0 pin (pyproject.toml) — bump both
@@ -133,5 +158,6 @@ services:
 
 volumes:
   qdrant-storage:
+  guard-socket:
   reranker-models:
   # ollama-storage:

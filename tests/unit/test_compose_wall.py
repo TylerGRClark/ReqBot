@@ -17,9 +17,16 @@ def _mounts(service: dict) -> list[str]:
     return [str(v) for v in service.get("volumes", [])]
 
 
-def test_only_the_runner_has_the_docker_socket_never_the_app_or_anything_else():
+def test_only_the_docker_guard_has_the_docker_socket_never_the_app_the_runner_or_anything_else():
     holders = [name for name, svc in SERVICES.items() if any(SOCKET in m for m in _mounts(svc))]
-    assert holders == ["wall-runner"]
+    assert holders == ["docker-guard"]
+    guard, runner = SERVICES["docker-guard"], SERVICES["wall-runner"]
+    assert guard["network_mode"] == "none" and guard["read_only"] is True and guard["cap_drop"] == ["ALL"] and not guard.get("cap_add")
+    assert guard["command"][:2] == ["--listen", "/run/guard/docker.sock"]
+    assert "--image" in guard["command"] and "--spool" in guard["command"]                      # the guard knows the one image and the one folder a reader may use
+    assert runner["environment"]["DOCKER_HOST"] == "unix:///run/guard/docker.sock" and runner["network_mode"] == "none"   # the runner reaches Docker only through the guard
+    assert "guard-socket:/run/guard" in _mounts(runner) and "guard-socket:/run/guard" in _mounts(guard)
+    assert "docker-guard" in runner["depends_on"]
     app = SERVICES["reqbot"]
     assert not app.get("privileged") and app.get("pid") != "host" and app.get("network_mode") != "host"
     assert not any("docker" in str(c).lower() for c in app.get("cap_add", []))
@@ -79,3 +86,10 @@ def test_the_app_image_drops_to_an_unprivileged_user_and_the_runner_hands_it_the
     assert ["--app-gid", "10001"] == SERVICES["wall-runner"]["command"][-2:]
     runner = SERVICES["wall-runner"]
     assert runner["cap_drop"] == ["ALL"] and sorted(runner["cap_add"]) == ["CHOWN", "DAC_OVERRIDE", "FOWNER"]   # exactly these, nothing more
+
+
+def test_the_guard_allows_exactly_the_image_and_folder_the_runner_uses():
+    guard, runner = SERVICES["docker-guard"]["command"], SERVICES["wall-runner"]["command"]
+    assert guard[guard.index("--image") + 1] == runner[runner.index("--image") + 1]
+    assert guard[guard.index("--spool") + 1] == runner[runner.index("--spool") + 1]
+    assert "docker_guard.py" in (ROOT / "deploy" / "Dockerfile.wall-runner").read_text(encoding="utf-8")

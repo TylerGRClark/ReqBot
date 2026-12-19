@@ -65,7 +65,8 @@ This page maps implementation ownership and change dependencies for contributors
 | `pipeline/sealed_read.py` | Reads the PDF in a separate locked-down child (or the container wall) and returns only a validated JSON document; applies the hidden-text policy (`hold` / `report` / `drop`) and hashes the one private copy the reader reads. |
 | `pipeline/hidden_text.py` | No-model audit for text a reader cannot see (render mode 3, page-colored, transparent, tiny, off-page); counts and reasons only. |
 | `pipeline/wall_client.py` | The app's side of the container wall: hands a PDF to the runner through the spool folder and collects the named result files; fails closed. |
-| `deploy/wall_runner.py` | The container wall's runner: standalone, the only thing that touches Docker; runs each read in a sealed container. See [Architecture](docs/ARCHITECTURE.md#files-from-outside). |
+| `deploy/docker_guard.py` | The only holder of the Docker socket: a narrow gate that allows creating and managing the sealed-reader container shape and refuses everything else. |
+| `deploy/wall_runner.py` | The container wall's runner: standalone; runs each read in a sealed container, through the guard. See [Architecture](docs/ARCHITECTURE.md#files-from-outside). |
 | `pipeline/chunk_text.py` | Chunking: HybridChunker, breadcrumbs, section exclusions, and chunk artifacts. Under a document style with a reference grammar it also records `reference_spans` on each chunk. |
 | `pipeline/reference_labels.py` | Paragraph references under a document style: labels the reader's items, records where each sits in a chunk, and (as a command) adds references to an already-ingested document without a model run. |
 | `pipeline/clauses.py` | Requirement finding, part 1: cuts a chunk's raw text into clauses (sentences, list and table lines) with exact offsets, by rule. |
