@@ -29,12 +29,14 @@ flowchart TD
 
     RES["Model picks for prose documents<br/>not built: waits for rebuilt test groups"]
     DUP["A count of merged duplicates on each record<br/>planned, not recorded today"]
+    ACCT["Customer accounts, a separate collection for each customer's uploads,<br/>a Qdrant access key<br/>parked: the public checklist keeps nothing, so it does not need them;<br/>they need a sign-in design of their own"]
+    PAGE["The upload page on the checklists site<br/>the back end is built; the page is held for the owner's decision"]
 
     classDef built fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef planned fill:#f3f4f6,stroke:#6b7280,color:#374151,stroke-dasharray: 5 5;
     classDef off fill:#f1f5f9,stroke:#94a3b8,color:#64748b;
     class CA,TF built;
-    class KIND,SCR,FC,RP,RC,RES,DUP planned;
+    class KIND,SCR,FC,RP,RC,RES,DUP,ACCT,PAGE planned;
     class O1,O2,O3,O4 off;
 ```
 
