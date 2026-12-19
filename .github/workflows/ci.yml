@@ -171,7 +171,11 @@ jobs:
 
       - name: Show container logs on failure
         if: failure()
-        run: docker compose -f docker-compose.example.yml logs
+        run: |
+          date -u
+          docker compose -f docker-compose.example.yml ps -a
+          ls -la --time-style=full-iso /var/lib/reqbot/wall || true
+          docker compose -f docker-compose.example.yml logs --timestamps
 
       - name: Tear down
         if: always()

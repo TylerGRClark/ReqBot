@@ -505,3 +505,20 @@ def test_the_heartbeat_starts_before_the_cleanup_of_a_previous_runs_containers(t
     with pytest.raises(SystemExit):
         wr.serve(cfg, interval=0.05)
     assert seen["beating"] is True
+
+
+def test_a_heartbeat_that_cannot_be_written_is_reported_once_not_hidden(tmp_path, capsys):
+    cfg = wr.Config(spool=tmp_path / "no-such-folder" / "spool")           # touching a file in a folder that does not exist fails
+    stop = threading.Event()
+    t = threading.Thread(target=wr._beat, args=(cfg, stop), daemon=True)
+    monkeypatch_interval = wr.HEARTBEAT_SECONDS
+    try:
+        wr.HEARTBEAT_SECONDS = 0.05
+        t.start()
+        time.sleep(0.4)
+    finally:
+        stop.set()
+        t.join(timeout=2)
+        wr.HEARTBEAT_SECONDS = monkeypatch_interval
+    err = capsys.readouterr().err
+    assert err.count("could not write the heartbeat") == 1               # said once, however many times it fails

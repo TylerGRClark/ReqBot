@@ -428,11 +428,14 @@ def pending_jobs(cfg: Config, mode: Optional[str] = None) -> list[str]:
 def _beat(cfg: Config, stop: threading.Event) -> None:
     """Touch a file every few seconds so the app can tell the runner is alive even while one long container run blocks the main loop."""
     path = cfg.spool / HEARTBEAT_NAME
+    said = False
     while not stop.is_set():
         try:
             path.touch()
-        except OSError:
-            pass
+        except OSError as e:
+            if not said:  # once, so a heartbeat that cannot be written is visible in the runner's log instead of looking like a dead runner
+                print(f"could not write the heartbeat {path}: {e}", file=sys.stderr, flush=True)
+                said = True
         stop.wait(HEARTBEAT_SECONDS)
 
 
