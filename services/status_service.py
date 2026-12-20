@@ -12,7 +12,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core.artifact_resolver import find_run_files  # noqa: E402
+from core.artifact_resolver import resolve_latest_requirement_files  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +79,8 @@ def check(
     # --- Processed documents ---
     if processed_dir.exists():
         docs = []
-        for nf in find_run_files(processed_dir, "_requirements_normalized.jsonl"):
+        # One file per document: the latest run, in the same tier the indexer reads. Counting every run file made the status say 221 documents and 120,919 requirements for a library that indexes 120 and 98,669 (older extractions of the same documents were counted too).
+        for _doc_key, nf in sorted(resolve_latest_requirement_files(processed_dir).items()):
             count = sum(1 for line in open(nf, encoding="utf-8") if line.strip())
             try:
                 display = "~/" + str(nf.relative_to(Path.home()))
