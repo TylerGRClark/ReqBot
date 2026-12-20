@@ -53,7 +53,18 @@ def _ensure_loaded():
         print(f"loading {MODEL} on {_device} ...", flush=True)
         t0 = time.time()
         _tokenizer = AutoTokenizer.from_pretrained(MODEL)
-        _model = AutoModelForSequenceClassification.from_pretrained(MODEL).eval().to(_device)
+        model = AutoModelForSequenceClassification.from_pretrained(MODEL).eval()
+        try:
+            model = model.to(_device)
+        except Exception as exc:
+            # The GPU is already full (other programs share it): run on the CPU instead of failing.
+            if _device == "cpu" or not _gpu_trouble(exc):
+                raise
+            print("GPU too full to load the reranker -- loading it on the CPU instead", flush=True)
+            model = model.to("cpu")
+            _device = "cpu"
+            torch.cuda.empty_cache()
+        _model = model
         _last_used = time.monotonic()  # after the load, so a slow load can't look "already idle"
         print(f"ready ({time.time() - t0:.1f}s)", flush=True)
 
@@ -78,21 +89,59 @@ def _unload_if_idle():
                     torch.cuda.empty_cache()
 
 
+def _gpu_trouble(exc: Exception) -> bool:
+    """True for the failures a full or contended GPU produces (out of memory, or a model that was
+    half-moved between devices by a concurrent fallback)."""
+    import torch
+    oom = getattr(torch.cuda, "OutOfMemoryError", None)
+    if oom is not None and isinstance(exc, oom):
+        return True
+    text = str(exc).lower()
+    return "out of memory" in text or "same device" in text
+
+
+def _move_to_cpu():
+    """Move the loaded model to the CPU (ordinary RAM). Other programs share this GPU (for example
+    Ollama's query-rewrite model), so it can fill up; slower beats failing. The model returns to the
+    GPU the next time it is loaded after an idle unload."""
+    global _device
+    import torch
+    with _lock:
+        if _model is not None and _device != "cpu":
+            print("GPU out of memory or contended -- moving the reranker to the CPU", flush=True)
+            _model.to("cpu")
+            _device = "cpu"
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+
+def _score_batch(query: str, batch: list[str]) -> list[float]:
+    for attempt in (0, 1):
+        with _lock:
+            tokenizer, model, device = _tokenizer, _model, _device
+        try:
+            enc = tokenizer([query] * len(batch), batch, padding=True, truncation=True,
+                            max_length=MAX_LENGTH, return_tensors="pt").to(device)
+            return model(**enc).logits.view(-1).tolist()
+        except Exception as exc:
+            if attempt == 0 and device != "cpu" and _gpu_trouble(exc):
+                _move_to_cpu()
+                continue
+            raise
+    raise RuntimeError("unreachable")
+
+
 def score(query: str, texts: list[str]) -> list[float]:
     global _busy, _last_used
     import torch
     with _lock:  # load and mark busy in one step: no gap for the idle-unload thread to slip into
         _ensure_loaded()
         _busy += 1
-        tokenizer, model, device = _tokenizer, _model, _device
     try:
         out: list[float] = []
         with torch.no_grad():
             for start in range(0, len(texts), BATCH):
-                batch = texts[start:start + BATCH]
-                enc = tokenizer([query] * len(batch), batch, padding=True, truncation=True,
-                                  max_length=MAX_LENGTH, return_tensors="pt").to(device)
-                out.extend(model(**enc).logits.view(-1).tolist())
+                out.extend(_score_batch(query, texts[start:start + BATCH]))
         return out
     finally:
         with _lock:
