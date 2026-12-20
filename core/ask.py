@@ -758,8 +758,10 @@ def retrieve(
         # WP-43: skip the min_score filter entirely (see retrieve()'s docstring) --
         # reorder/trim the fused pool by the reranker's own score instead.
         candidates = [{"score": h.score, **h.payload} for h in hits]
+        # Judge the candidates against what the user asked, not the keyword expansion the rewrite made for finding them: a cross-encoder reads a natural question far better than a string of
+        # expanded terms (measured 2026-12-20 on 29 answer keys: right requirement first 17 -> 23; see docs/QUALITY.md).
         try:
-            reranked = rerank_candidates(dense_query, candidates, len(candidates), model_name=rerank_model)
+            reranked = rerank_candidates(question, candidates, len(candidates), model_name=rerank_model)
         except Exception as exc:
             # A reranker service that is down must not take search down with it.
             if not rerank_model.startswith(("http://", "https://")):

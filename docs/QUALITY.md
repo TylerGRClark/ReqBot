@@ -34,6 +34,18 @@ The library then held 23 documents and 6,773 requirement rows; it is much larger
 
 [Document styles](DOCUMENT_STYLES.md) make this exact for outline-numbered documents. In the five DoD and CJCS documents they were applied to on 2026-11-05, rows with a blank citation fell from 117 to 1 (CJCSI 6510.02G), 78 to 0 (DoDI 5200.01), 143 to 0 (DoDI 8410.03) and 21 to 4 (DoDI 5200.48), and all 233 inferred citations in DoDI 5200.48 and 64 in DoDI 8551.01 became exact paragraphs. Of more than 600 labels checked against an independent method (and by reading the pages wherever the two disagreed), one was wrong: a form page where the PDF reader files the enclosure title after the form's first items. Control documents (NIST 800-53 and 800-171, CNSSI 1253 tables) have styles built and tested on the PDF reader's output (682 of 682 sampled control IDs agree with the PDF text order) but are not yet applied to a live library.
 
+## Search (measured 2026-12-20)
+
+Live library: 120 documents, 98,669 requirements. Two small question sets (15 and 12 plain-English questions that ask for a specific number or interval; 29 answer keys in all), written by the project owner's assistant. Every answer key was read from the source PDF, not from ReqBot's extraction, and the scoring rule was fixed before running (a hit is the exact publication and paragraph number). The second set was written after the first and used only to confirm.
+
+| Search setup | Right requirement first | In the top 10 | Mean reciprocal rank |
+|---|---|---|---|
+| Before 2026-12-20 (re-ranker judged against the rewrite's keyword expansion) | 17 of 29 (59%) | 24 of 29 | 0.68 |
+| Re-ranker judges against the question as asked | 23 of 29 (79%) | 26 of 29 | 0.85 |
+| Without the re-ranker | 13 of 29 (45%) | 21 of 29 | 0.54 |
+
+Searches take about 4 to 5 seconds on the reference machine (RTX 3070, re-ranker kept loaded on the GPU). With the re-ranker on the CPU (GPU full) they take 14 to 20 seconds. Limits: two small sets in one question style; keys exist only for the requirements asked about; air-gapped speed and accuracy on other styles of question (acronyms, control IDs, vague topics) are not covered by this table.
+
 ## Hidden-text check
 
 Run on 2026-12-18 over the 97 PDFs in the library inbox (`python -m pipeline.hidden_text`, read only, inside a sealed container): 94 clean, 3 flagged, and all 3 look harmless on inspection: form labels placed
