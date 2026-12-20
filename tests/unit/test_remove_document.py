@@ -57,6 +57,16 @@ def test_a_removal_moves_every_run_folder_to_the_trash_and_takes_only_this_docum
     assert {i for i in q.points} == {f"afi10-2402-r{i}" for i in range(4)} | {"afi10-2402-c0"}
 
 
+def test_a_documents_title_file_moves_to_the_trash_with_it_and_does_not_make_its_folder_look_shared(library):
+    from core import doc_titles
+    folders = _doc(library, "afi99-1")
+    doc_titles.write_title(folders[0], "afi99-1", "A Title", "manual")
+    assert [whole for _f, whole in lib.artifact_folders(library, "afi99-1")] == [True]       # still wholly this document's folder
+    out = lib.remove_document(library, "afi99-1", confirm=True, confirm_name="afi99-1", active_jobs=[], client=FakeQdrant(), now=1_791_000_000)
+    trash = Path(out["trash"])
+    assert not folders[0].exists() and (trash / folders[0].name / "afi99-1_title.json").is_file()      # the manual title is kept with the document if it is restored
+
+
 def test_nothing_is_removed_without_the_confirmation_and_the_exact_key(library):
     folders = _doc(library, "afi99-1")
     q = FakeQdrant()
