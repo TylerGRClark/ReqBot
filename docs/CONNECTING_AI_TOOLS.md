@@ -86,6 +86,24 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8780/mcp -H 'C
 
 Then add `https://<your host>/mcp` as a custom connector in the AI tool, sign in, and ask it a question about your library.
 
+## Setting it up in each AI tool
+
+Tested December 2026 with a Cloudflare Access sign-in (Managed OAuth) in front of the bundle. Menu names change often; if yours differ, look for "custom connector", "custom app" or "MCP server". In every case the address is `https://<your published host>/mcp`, and you sign in once through your own sign-in service in a browser window the tool opens.
+
+| Tool | Result in testing | Plan used |
+|---|---|---|
+| Claude (custom connector) | Passed: sign-in, tool list, searches | Personal paid plan |
+| ChatGPT (custom MCP connector) | Passed: sign-in, tool list, searches | Plus |
+| Gemini (custom app) | Passed: sign-in, tool list, searches | Paid personal plan |
+
+**Claude.** Settings, Connectors, add a custom connector. Give it a name and the address. Leave the client ID and secret empty (the tool registers itself). Sign in when prompted. Start a new chat, switch the connector on for it, and ask a question about your library.
+
+**ChatGPT.** Settings, Apps (it may still say Connectors), Advanced settings; on some plans a *Developer mode* switch must be on before "create" appears. Create a custom MCP connector with the address. Authentication: **OAuth**. In the advanced options choose **Dynamic client registration** and the default scopes; leave the endpoint fields as ChatGPT fills them in. Sign in when prompted. In a new chat, enable the connector and ask for ReqBot by name ("Use the ReqBot tools to ..."). If the connector connects but shows no tools, remove it and add it again; ChatGPT remembers a failed first attempt.
+
+**Gemini.** In the Gemini web app (not the phone app), Settings, Connected apps, add a custom app with the address. Your account must be 18 or older, in the US, with Gemini history turned on. Leave any client ID or secret fields empty. If it asks for them anyway, your sign-in service refused Google's registration: add Google's redirect addresses (see the Cloudflare notes above) and try again. Sign in when prompted, enable the app in a chat, and ask your question.
+
+What a healthy connection looks like in the front door's log (`docker compose logs connect-front`): a "method not found" for `server/discover`, then `initialize`, `tools/list`, and then your tool calls by name, each with the signed-in person. Gemini also tries a GET request for an optional stream; the front door answers 405, which is allowed and harmless.
+
 ## Troubleshooting
 
 - **The AI tool says it connected but shows no tools.** Remove the connector and add it again. Some tools remember a failed first attempt and need a fresh start.
