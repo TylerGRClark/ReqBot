@@ -769,21 +769,26 @@ def cmd_titles(args: argparse.Namespace) -> int:
         log.error("No matching documents found.")
         return 1
     model = args.model or _cfg.default_model
-    found = missing = kept = 0
+    found = missing = kept = errors = 0
     for key, path in sorted(wanted.items()):
         had = doc_titles.read_title(path.parent, key)
         if had and not args.force:
             kept += 1
             continue
-        title = _doc_title.ensure(path.parent, key, args.ollama_url, model, force=args.force)
+        try:
+            title = _doc_title.ensure(path.parent, key, args.ollama_url, model, force=args.force, raise_errors=True)
+        except _doc_title.TitleError as e:
+            errors += 1
+            print(f"{key}: (the model could not be asked: {e}; any existing title was left alone)")
+            continue
         if title:
             found += 1
             print(f"{key}: {title}")
         else:
             missing += 1
             print(f"{key}: (no title found)")
-    print(f"\n{found} titled, {kept} already had one, {missing} without a title (model: {model}).")
-    return 0
+    print(f"\n{found} titled, {kept} already had one, {missing} without a title, {errors} could not be checked (model: {model}).")
+    return 1 if errors else 0
 
 
 def cmd_reindex(args: argparse.Namespace) -> int:

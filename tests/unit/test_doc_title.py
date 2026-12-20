@@ -20,6 +20,12 @@ def fake_client(answer):
     return types.SimpleNamespace(generate=lambda **k: types.SimpleNamespace(response=json.dumps({"title": answer}) if not isinstance(answer, str) or not answer.startswith("RAW:") else answer[4:]))
 
 
+def broken_client(exc=ConnectionError("down")):
+    def boom(**k):
+        raise exc
+    return types.SimpleNamespace(generate=boom)
+
+
 def test_the_title_is_cut_from_the_page_in_the_pages_own_words_and_capitals():
     assert doc_title.find_on_page("cyber incident handling", COVER) == "CYBER INCIDENT HANDLING"     # the model's wording is never kept, the page's is
     page = "DoD Instruction 2000.16\nSUBJECT: DoD Antiterrorism Standards\nReferences: (a) ..."
@@ -53,7 +59,13 @@ def test_the_model_can_not_invent_a_title_or_pass_off_a_sentence():
     assert doc_title.extract_title(COVER, fake_client(""), "m") is None
     assert doc_title.extract_title("AIR FORCE INSTRUCTION 17-203\nOperations\nHandling of things here\n" * 3, fake_client("Operations"), "m") is None      # one word is not a title
     assert doc_title.extract_title("short", fake_client("short"), "m") is None
-    assert doc_title.extract_title(COVER, fake_client("RAW:not json at all"), "m") is None          # a broken answer is no title, not a crash
+    with pytest.raises(doc_title.TitleError):
+        doc_title.extract_title(COVER, fake_client("RAW:not json at all"), "m")                       # an unreadable answer is an error, not 'no title'
+    with pytest.raises(doc_title.TitleError):
+        doc_title.extract_title(COVER, broken_client(), "m")
+    body = "Publications and forms are available on the website. Contact your office for help with this."
+    assert doc_title.extract_title(body, fake_client("Publications and forms are available on the website"), "m") is None      # a sentence of the body, caught by its full stop on the page
+    assert doc_title.extract_title(body, fake_client("Publications and forms are available on the website."), "m") is None
     assert doc_title.extract_title(COVER, fake_client("cyber incident handling"), "m") == "Cyber Incident Handling"
 
 
@@ -106,3 +118,14 @@ def test_forcing_a_second_look_removes_a_model_title_that_no_longer_holds_up(tmp
     assert doc_title.ensure(tmp_path, "d", "http://x", "m", force=True) is None and doc_titles.read_title(tmp_path, "d") is None
     doc_titles.write_title(tmp_path, "d", "Mine", "manual")
     assert doc_title.ensure(tmp_path, "d", "http://x", "m", force=True) == "Mine"
+
+
+def test_an_outage_never_erases_existing_titles_even_when_forced(tmp_path, monkeypatch):
+    write_chunks(tmp_path, "d", [(1, COVER)])
+    doc_titles.write_title(tmp_path, "d", "Cyber Incident Handling", "first_page")
+    monkeypatch.setattr(doc_title.ollama, "Client", lambda host: broken_client())
+    assert doc_title.ensure(tmp_path, "d", "http://x", "m", force=True) == "Cyber Incident Handling"        # left exactly as it was
+    assert doc_titles.read_title(tmp_path, "d") == "Cyber Incident Handling"
+    with pytest.raises(doc_title.TitleError):
+        doc_title.ensure(tmp_path, "d", "http://x", "m", force=True, raise_errors=True)
+    assert doc_titles.read_title(tmp_path, "d") == "Cyber Incident Handling"

@@ -88,7 +88,11 @@ def tidy(title: str) -> str:
     return " ".join(out)
 
 
-def find_on_page(title: str, page_text: str) -> Optional[str]:
+class TitleError(Exception):
+    """The model could not be asked, or its answer was unreadable (not the same as a clean 'no title here')."""
+
+
+def _locate(title: str, page_text: str) -> Optional[tuple[str, str]]:
     """The title as the page itself writes it, or None if the page does not contain these words in this order.
 
     The model's own wording is never saved: the span is cut from the page, so capitals, brackets and punctuation are the cover's. A word that is really a label (followed by a colon on the
@@ -106,8 +110,15 @@ def find_on_page(title: str, page_text: str) -> Optional[str]:
             span = page_text[toks[first][1]:end]
             if span.count("(") > span.count(")") and page_text[end:end + 1] == ")":
                 span += ")"                    # a bracket the title opened is closed
-            return " ".join(span.split())
+                end += 1
+            return " ".join(span.split()), page_text[end:end + 1]
     return None
+
+
+def find_on_page(title: str, page_text: str) -> Optional[str]:
+    """The title as the page itself writes it (see _locate), or None."""
+    found = _locate(title, page_text)
+    return found[0] if found else None
 
 
 def verified(title: str, page_text: str) -> bool:
@@ -116,30 +127,39 @@ def verified(title: str, page_text: str) -> bool:
 
 
 def extract_title(page_text: str, client: ollama.Client, model: str) -> Optional[str]:
+    """The title, or None if the page has no clear one. Raises TitleError if the model could not be asked or answered in an unreadable way."""
     if len(page_text.strip()) < 40:
         return None
     try:
         response = client.generate(model=model, prompt=PROMPT.format(page=page_text), format="json", options={"temperature": 0.0, "num_predict": 120})
-        raw = response.response.strip()
-        title = json.loads(raw).get("title", "")
-    except Exception as e:  # noqa: BLE001 - a missing title is fine, a crash is not
-        log.warning("Title extraction failed (%s)", type(e).__name__)
+        title = json.loads(response.response.strip()).get("title", "")
+    except Exception as e:  # noqa: BLE001
+        raise TitleError(type(e).__name__) from e
+    if not isinstance(title, str) or not title.strip() or title.strip().endswith("."):
         return None
-    if not isinstance(title, str) or not title.strip():
+    found = _locate(title, page_text)
+    if not found:
         return None
-    span = find_on_page(title, page_text)
-    if not span or _NOT_A_TITLE.match(span) or span.endswith(".") or not 2 <= len(span.split()) <= 24 or not 3 <= len(span) <= doc_titles.MAX_TITLE_CHARS:
-        return None
+    span, after = found
+    if after == "." or _NOT_A_TITLE.match(span) or not 2 <= len(span.split()) <= 24 or not 3 <= len(span) <= doc_titles.MAX_TITLE_CHARS:
+        return None          # a sentence of the page's body (it ends in a full stop there), not a heading
     return tidy(span)
 
 
-def ensure(run_dir: Path | str, doc_key: str, ollama_url: str, model: str, force: bool = False) -> Optional[str]:
-    """Make sure the document has a title; return it (None if none could be found). A manual title is never replaced; an existing model title is kept unless `force`."""
+def ensure(run_dir: Path | str, doc_key: str, ollama_url: str, model: str, force: bool = False, raise_errors: bool = False) -> Optional[str]:
+    """Make sure the document has a title; return it (None if none could be found). A manual title is never replaced; an existing model title is kept unless `force`.
+    If the model cannot be asked, the existing title is left exactly as it is (and TitleError is raised when `raise_errors`)."""
     existing = doc_titles.read_title(run_dir, doc_key)
     if existing and (not force or doc_titles.read_source(run_dir, doc_key) == "manual"):
         return existing
     page = first_page_text(run_dir, doc_key)
-    title = extract_title(page, ollama.Client(host=ollama_url), model)
+    try:
+        title = extract_title(page, ollama.Client(host=ollama_url), model)
+    except TitleError as e:
+        log.warning("Title extraction failed (%s)", e)
+        if raise_errors:
+            raise
+        return existing
     if title:
         doc_titles.write_title(run_dir, doc_key, title, "first_page", model)
     elif force and existing:
