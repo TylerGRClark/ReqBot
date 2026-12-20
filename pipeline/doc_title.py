@@ -181,6 +181,7 @@ _BOILERPLATE = re.compile(r"COMPLIANCE|BY ORDER|MANDATORY|RELEASABILITY|ACCESSIB
 _DATE_LINE = re.compile(r"^\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}\b")
 _MEMO_SUBJECT = re.compile(r"^\s*SUBJECT:\s*(?P<line>.+)$", re.I | re.M)
 _LABEL_LINE = re.compile(r"^[A-Z][A-Za-z/ ]{1,24}:")
+_BODY_START = re.compile(r"^(\(?\d+[.)]|\(?[a-zA-Z][.)]|[-\u2022*])\s")
 _AFTER_NUMBER = re.compile(r"\b[A-Za-z]*\d{1,3}-?\d{2,4}[A-Za-z0-9.\-]*\s*,\s*(?P<title>.+)$")
 
 
@@ -192,8 +193,9 @@ def _subject_text(page_text: str) -> Optional[str]:
     parts = [m.group("line").strip()]
     for ln in page_text[m.end():].split("\n")[1:3]:
         ln = ln.strip()
-        if not ln or _LABEL_LINE.match(ln) or re.match(r"(by order|this guidance|this memorandum|effective)", ln, re.I) or parts[-1].endswith("."):
-            break
+        if (not ln or _LABEL_LINE.match(ln) or _BODY_START.match(ln) or len(ln) > 110 or ". " in ln
+                or re.match(r"(by order|this guidance|this memorandum|effective)", ln, re.I) or parts[-1].endswith(".")):
+            break                  # a blank line, a label, a numbered or bulleted paragraph, a long line or a sentence is the body, not more of the subject
         parts.append(ln)
     return " ".join(parts)
 

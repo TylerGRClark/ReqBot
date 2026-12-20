@@ -219,3 +219,10 @@ def test_a_subject_line_that_wraps_is_read_whole_and_stops_at_the_body():
 def test_a_typo_in_the_last_or_first_word_does_not_make_the_match_drop_that_word():
     assert doc_title.find_on_page("Supply Chain Materiel Management", "SUPPLY CHAIN MATERIEL MANAGEMNT\nACCESSIBILITY: x") == "SUPPLY CHAIN MATERIEL MANAGEMNT"
     assert doc_title.find_on_page("Financial Management Flights Offices", "FINANCIAL MANAGMENT FLIGHTS OFFICES\nmore text") == "FINANCIAL MANAGMENT FLIGHTS OFFICES"
+
+
+def test_a_numbered_or_bulleted_paragraph_right_after_the_subject_is_the_body_not_more_title():
+    for body in ("1. This guidance memorandum implements immediate changes.", "a) The changes below apply.", "- Changes follow", "(1) First point.",
+                 "This text is a long sentence that is clearly body text of the memorandum and not a wrapped title line at all, so it must not be joined."):
+        page = f"SUBJECT: Guidance Memorandum to DAFI 48-122, Deployment Health\n{body}\nMore."
+        assert doc_title.memo_title(page) == "Deployment Health", body
