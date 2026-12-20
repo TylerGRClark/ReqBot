@@ -95,7 +95,7 @@ reqbot titles --doc afi17-203 --model qwen2.5:14b
 ```
 
 Reads the text of each document's first page (already stored with its chunks), asks the model for the title, and keeps the answer only if its words appear on that page in that order.
-The saved title is the page's own wording (all-capitals titles are tidied, acronyms kept; a label such as `ACCESSIBILITY:` running into the title is dropped). If the page does not
+The saved title is the page's own wording (all-capitals titles are tidied, acronyms kept; a label such as `ACCESSIBILITY:` running into the title is dropped; a leading publication number is ignored; a typo on the cover is kept, because it is the cover's). Two layouts are read straight from the page without trusting the model: a guidance memorandum's `SUBJECT:` line (the title is what follows the instruction number, shown with `(Guidance Memorandum)` after it) and an Air Force cover's capitalised line before `ACCESSIBILITY:`. If the first page is blank or says "Intentionally Blank", the next pages with text are read too. If the page does not
 support a clear title, none is saved and the library shows the file name instead, which is better than a wrong one. The title goes in a small file beside the requirements
 (`<doc_key>_title.json`), not into any requirement record; to set one by hand, write `{"title": "...", "source": "manual"}` there and it is never replaced. An ingest does this
 automatically and quietly (a failure never fails the ingest). The default model is the configured default model; a larger one such as `qwen2.5:14b` is slightly more reliable on odd covers.
