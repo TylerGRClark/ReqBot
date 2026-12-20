@@ -142,6 +142,9 @@ def _locate(title: str, page_text: str) -> Optional[tuple[str, str, str]]:
     if not 1 <= len(want) <= 40:
         return None
     toks = [(m.group(0).lower(), m.start(), m.end()) for m in _TOKEN.finditer(page_text)]
+    vocab = {t[0] for t in toks}
+    # a word the model tidied up (a typo on the cover) is put back to the nearest word the page really has, so a corrected word at either end cannot make the match drop it
+    want = [w if w in vocab or len(w) < 5 else (difflib.get_close_matches(w, vocab, n=1, cutoff=0.85) or [w])[0] for w in want]
     found = None
     for i in range(len(toks) - len(want) + 1):
         if [t[0] for t in toks[i:i + len(want)]] == want:
@@ -177,16 +180,31 @@ def verified(title: str, page_text: str) -> bool:
 _BOILERPLATE = re.compile(r"COMPLIANCE|BY ORDER|MANDATORY|RELEASABILITY|ACCESSIBILITY|OPR\b|CERTIFIED|SUPERSEDES|INCORPORATING|PAGES?\b|DISTRIBUTION", re.I)
 _DATE_LINE = re.compile(r"^\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}\b")
 _MEMO_SUBJECT = re.compile(r"^\s*SUBJECT:\s*(?P<line>.+)$", re.I | re.M)
+_LABEL_LINE = re.compile(r"^[A-Z][A-Za-z/ ]{1,24}:")
 _AFTER_NUMBER = re.compile(r"\b[A-Za-z]*\d{1,3}-?\d{2,4}[A-Za-z0-9.\-]*\s*,\s*(?P<title>.+)$")
+
+
+def _subject_text(page_text: str) -> Optional[str]:
+    """The SUBJECT line of a memorandum, with the lines it wraps onto (up to two, stopping at a blank line, a label such as FROM:, or the start of the body)."""
+    m = _MEMO_SUBJECT.search(page_text)
+    if not m:
+        return None
+    parts = [m.group("line").strip()]
+    for ln in page_text[m.end():].split("\n")[1:3]:
+        ln = ln.strip()
+        if not ln or _LABEL_LINE.match(ln) or re.match(r"(by order|this guidance|this memorandum|effective)", ln, re.I) or parts[-1].endswith("."):
+            break
+        parts.append(ln)
+    return " ".join(parts)
 
 
 def memo_title(page_text: str) -> Optional[str]:
     """For a guidance memorandum: its SUBJECT line reads "... to Department of the Air Force Instruction (DAFI) 48-122, Deployment Health", so the title is what follows the number.
     Cut from the page itself, so it cannot be invented."""
-    m = _MEMO_SUBJECT.search(page_text)
-    if not m or "memorandum" not in m.group("line").lower():
+    line = _subject_text(page_text)
+    if not line or "memorandum" not in line.lower():
         return None
-    after = _AFTER_NUMBER.search(m.group("line"))
+    after = _AFTER_NUMBER.search(line)
     if not after:
         return None
     title = after.group("title").strip().rstrip(".").strip()

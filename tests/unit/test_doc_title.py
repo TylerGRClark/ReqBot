@@ -207,3 +207,15 @@ def test_a_memo_whose_model_answer_is_its_own_long_wording_is_given_the_underlyi
     page = "FROM: HQ\nSUBJECT: Department of the Air Force Guidance Memorandum to DAFI 41-106, Medical Readiness Program\nBy order of the Secretary, this memorandum applies."
     long = "Department of the Air Force Guidance Memorandum to DAFI 41-106, Medical Readiness Program"
     assert doc_title.extract_title(page, fake_client({"title": long, "guidance_memorandum": False}), "m") == "Medical Readiness Program (Guidance Memorandum)"
+
+
+def test_a_subject_line_that_wraps_is_read_whole_and_stops_at_the_body():
+    page = "FROM: HQ USAF/A4\nSUBJECT: Guidance Memorandum to DAFI 10-2503, Chemical, Biological,\nRadiological, Nuclear (CBRN) Defense Program\nBy order of the Secretary, this memorandum applies."
+    assert doc_title.memo_title(page) == "Chemical, Biological, Radiological, Nuclear (CBRN) Defense Program"
+    one_line = "SUBJECT: Guidance Memorandum to DAFI 48-122, Deployment Health\nFROM: HQ DAF/SG\nThis memorandum changes things."
+    assert doc_title.memo_title(one_line) == "Deployment Health"                                   # the next line is a label, not a continuation
+
+
+def test_a_typo_in_the_last_or_first_word_does_not_make_the_match_drop_that_word():
+    assert doc_title.find_on_page("Supply Chain Materiel Management", "SUPPLY CHAIN MATERIEL MANAGEMNT\nACCESSIBILITY: x") == "SUPPLY CHAIN MATERIEL MANAGEMNT"
+    assert doc_title.find_on_page("Financial Management Flights Offices", "FINANCIAL MANAGMENT FLIGHTS OFFICES\nmore text") == "FINANCIAL MANAGMENT FLIGHTS OFFICES"
