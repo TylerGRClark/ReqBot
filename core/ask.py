@@ -30,6 +30,7 @@ from qdrant_client import QdrantClient, models
 from core import constants as _constants
 from core.display import requirement_citation, requirement_text
 from core.profiles import default_profile
+from core.fragments import rank_bare_headings_last
 from core.reranker import DEFAULT_RERANK_MODEL, rerank as rerank_candidates
 
 logging.basicConfig(
@@ -758,7 +759,7 @@ def retrieve(
         # reorder/trim the fused pool by the reranker's own score instead.
         candidates = [{"score": h.score, **h.payload} for h in hits]
         try:
-            reranked = rerank_candidates(dense_query, candidates, top_k, model_name=rerank_model)
+            reranked = rerank_candidates(dense_query, candidates, len(candidates), model_name=rerank_model)
         except Exception as exc:
             # A reranker service that is down must not take search down with it.
             if not rerank_model.startswith(("http://", "https://")):
@@ -774,7 +775,7 @@ def retrieve(
                 h.payload["rerank_score"] = r["rerank_score"]
                 new_hits.append(h)
             hits = new_hits
-            log.info("Reranked %d candidate(s), kept top %d", len(candidates), len(hits))
+            log.info("Reranked %d candidate(s)", len(candidates))
         else:
             # Codex review, PR #385: a reranker outage must fall back to the SAME
             # behavior as rerank=False (min_score cutoff, then top_k) -- not skip
@@ -782,7 +783,6 @@ def retrieve(
             # results and, with synthesis on, into answer evidence.
             if min_score > 0:
                 hits = [r for r in hits if r.score >= min_score]
-            hits = hits[:top_k]
     else:
         # Score threshold — drop results below min_score, then trim to top_k.
         # Filtering after fusion (not before) ensures the threshold acts on final RRF scores.
@@ -792,7 +792,10 @@ def retrieve(
             dropped = before - len(hits)
             if dropped:
                 log.info("Dropped %d result(s) below min_score=%.3f", dropped, min_score)
-        hits = hits[:top_k]
+
+    # A bare heading ("13. PROTECTION REQUIREMENTS.") repeats the words of a question and can outrank the real requirement under it: rank those after the real requirements, then trim to top_k.
+    # They are not dropped; they fill the list only when there is nothing better.
+    hits = rank_bare_headings_last(hits)[:top_k]
 
     if not hits:
         return {
