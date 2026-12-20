@@ -1,0 +1,53 @@
+"""The optional "connect an AI tool" bundle in the Compose example keeps its security shape (docs/CONNECTING_AI_TOOLS.md)."""
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+COMPOSE = yaml.safe_load((ROOT / "docker-compose.example.yml").read_text(encoding="utf-8"))
+SERVICES = COMPOSE["services"]
+BUNDLE = ("mcp", "connect-verify", "connect-front")
+
+
+def test_the_bundle_is_off_unless_asked_for():
+    for name in BUNDLE:
+        assert SERVICES[name]["profiles"] == ["connect"], name
+
+
+def test_only_the_front_door_is_published_and_only_to_this_machine():
+    assert "ports" not in SERVICES["mcp"] and "ports" not in SERVICES["connect-verify"]
+    ports = [str(p) for p in SERVICES["connect-front"]["ports"]]
+    assert len(ports) == 1 and ports[0].startswith("127.0.0.1:")
+
+
+def test_nothing_in_the_bundle_gets_the_docker_socket_extra_capabilities_or_the_host_network():
+    for name in BUNDLE:
+        svc = SERVICES[name]
+        assert not any("docker.sock" in str(v) for v in svc.get("volumes", [])), name
+        assert not svc.get("privileged") and svc.get("network_mode") != "host" and not svc.get("cap_add"), name
+
+
+def test_the_front_door_and_the_checker_are_locked_down():
+    for name in ("connect-verify", "connect-front"):
+        svc = SERVICES[name]
+        assert svc["read_only"] is True and svc["cap_drop"] == ["ALL"], name
+        assert "no-new-privileges:true" in svc["security_opt"], name
+    assert "nginx-unprivileged" in SERVICES["connect-front"]["image"] and "@sha256:" in SERVICES["connect-front"]["image"]
+
+
+def test_the_connector_takes_one_shared_code_from_the_environment_and_nothing_else_writes_codes():
+    codes = SERVICES["mcp"]["environment"]["REQBOT_MCP_CODES"]
+    assert codes.startswith("connect-front=") and "REQBOT_CONNECT_INNER_CODE" in codes
+    assert "REQBOT_CONNECT_INNER_CODE" in SERVICES["connect-front"]["environment"]
+
+
+def test_the_default_tool_list_is_read_only_and_leaves_out_the_checklist_builder():
+    tools = SERVICES["connect-front"]["environment"]["REQBOT_CONNECT_TOOLS"]
+    assert "search_requirements" in tools and "generate_checklist" not in tools
+
+
+def test_the_front_door_files_the_compose_file_names_exist():
+    for rel in ("deploy/connect/nginx.conf", "deploy/connect/gate.js", "deploy/connect/connect.conf.template", "deploy/connect/Dockerfile.verify", "deploy/connect/verify.py"):
+        assert (ROOT / rel).is_file(), rel

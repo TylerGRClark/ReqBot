@@ -429,6 +429,8 @@ proxy. Searches use the model machine, so a limit on simultaneous calls applies
 from the internet, the address must be reachable from there, which is a decision
 for your network team; ReqBot's codes are not a substitute for their gateway.
 
+To let ChatGPT, Claude, Gemini or your own AI platform search the library through your company sign-in, with nothing published until you decide, use the optional connect bundle: [Connecting an AI tool](CONNECTING_AI_TOOLS.md).
+
 For problems after installation, see the [operations runbook](OPERATIONS.md).
 
 ### Optional re-ranker service

@@ -19,6 +19,7 @@ differ.
 | [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md) | A PDF in, an Excel checklist out, nothing kept: the design and build order. Built except the gateway page; the finished behavior is in API, Architecture, Deployment and Operations. |
 | [Configuration](CONFIGURATION.md) | Defaults, precedence, environment variables, and model changes. |
 | [Connecting AI tools](AI_TOOLS.md) | MCP setup, subprocess configuration, tools, and troubleshooting. |
+| [Connecting an AI tool through your sign-in](CONNECTING_AI_TOOLS.md) | Let ChatGPT, Claude, Gemini or your own platform search the library, read-only, behind your company sign-in (optional bundle). |
 | [CLI reference](CLI.md) | Every public subcommand and its options. |
 | [API reference](API.md) | HTTP endpoints, request fields, response envelopes, exports, and errors. |
 | [Operations](OPERATIONS.md) | Health checks, resume, backup/restore, reindex, and troubleshooting. |

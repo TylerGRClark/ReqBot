@@ -113,6 +113,70 @@ services:
     volumes:
       - qdrant-storage:/qdrant/storage
 
+  # ---- Connect an AI tool (optional; off unless you start it: `docker compose --profile connect up -d`) ----
+  # Lets ChatGPT, Claude, Gemini or your own AI platform search the library (read-only) over MCP, through a sign-in YOU control. Three small pieces; ReqBot itself gains no accounts or
+  # logins. Read docs/CONNECTING_AI_TOOLS.md first: it explains what to put in .env (REQBOT_CONNECT_INNER_CODE, CONNECT_JWKS_URL, CONNECT_ISSUER, CONNECT_AUDIENCE, ...) and how to
+  # publish the front door safely. Only the front door is published, and only to this machine's loopback; put your own HTTPS proxy, tunnel or gateway in front of it.
+  #
+  # 1. The ReqBot connector itself (the existing `reqbot mcp --http`), reachable only by the front door. Its one access code is the shared secret with the front door.
+  mcp:
+    profiles: ["connect"]
+    image: ${REQBOT_IMAGE:-reqbot:latest}
+    command: ["reqbot", "mcp", "--http", "--host", "0.0.0.0", "--port", "8765", "--allow-host", "localhost:8765"]
+    environment:
+      REQBOT_MCP_CODES: "connect-front=${REQBOT_CONNECT_INNER_CODE:-}"
+      REQBOT_QDRANT_URL: "http://qdrant:6333"
+      REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
+    volumes:
+      - ./documents/processed:/root/documents/processed
+    depends_on:
+      - qdrant
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # 2. The sign-in checker: validates the signed token from your sign-in service (Cloudflare Access, Okta, Entra ID, Keycloak, ...). Holds no secrets.
+  connect-verify:
+    profiles: ["connect"]
+    build:
+      context: .
+      dockerfile: deploy/connect/Dockerfile.verify
+    image: reqbot-connect-verify:latest
+    environment:
+      CONNECT_JWKS_URL: "${CONNECT_JWKS_URL:-}"
+      CONNECT_ISSUER: "${CONNECT_ISSUER:-}"
+      CONNECT_AUDIENCE: "${CONNECT_AUDIENCE:-}"
+      CONNECT_TOKEN_HEADER: "${CONNECT_TOKEN_HEADER:-Authorization}"
+      CONNECT_IDENTITY_CLAIM: "${CONNECT_IDENTITY_CLAIM:-email}"
+      CONNECT_ALLOWED: "${CONNECT_ALLOWED:-}"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  # 3. The front door (nginx, running as an ordinary user): asks the checker about every request, lets through only the read-only tools, limits rate and reply size, and logs one line per call.
+  connect-front:
+    profiles: ["connect"]
+    image: nginxinc/nginx-unprivileged:stable@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    ports:
+      - "127.0.0.1:${REQBOT_CONNECT_PORT:-8780}:8080"
+    environment:
+      REQBOT_CONNECT_INNER_CODE: "${REQBOT_CONNECT_INNER_CODE:-}"
+      # Comma list of the tools to offer. The default leaves out generate_checklist (its replies are large); add it here to offer it.
+      REQBOT_CONNECT_TOOLS: "${REQBOT_CONNECT_TOOLS:-get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence}"
+      NGINX_ENVSUBST_FILTER: "REQBOT_"
+    volumes:
+      - ./deploy/connect/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/connect/gate.js:/etc/nginx/gate.js:ro
+      - ./deploy/connect/connect.conf.template:/etc/nginx/templates/connect.conf.template:ro
+    read_only: true
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=1777
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - mcp
+      - connect-verify
+
   # Optional re-ranker: re-orders search results with a cross-encoder (measured +0.04 to +0.10 MRR
   # on the hard question set). Off unless you start it with `docker compose --profile rerank up -d`,
   # then set REQBOT_RERANK_URL: "http://reranker:8732" on the reqbot service above. Search is
