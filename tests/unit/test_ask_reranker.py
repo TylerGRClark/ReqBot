@@ -99,10 +99,10 @@ def test_rerank_true_calls_reranker_with_fused_candidates():
         _run_retrieve(hits, top_k=5, rerank=True)
 
     call_args = mock_rerank.call_args
-    query, candidates, top_k = call_args[0]
+    query, candidates, pool = call_args[0]
     assert isinstance(query, str)
     assert {c["requirement_id"] for c in candidates} == {"REQ-1", "REQ-2"}
-    assert top_k == 5
+    assert pool == len(candidates)   # the whole pool is scored; retrieve() trims to top_k after bare headings are moved back
     assert call_args.kwargs["model_name"] == core_ask.DEFAULT_RERANK_MODEL
 
 
@@ -174,3 +174,46 @@ def test_a_reranker_outage_still_applies_min_score_before_trimming():
     with patch("core.ask.rerank_candidates", side_effect=OSError("connection refused")):
         result, _ = _run_retrieve(hits, rerank=True, rerank_model="http://reranker:8732", top_k=5, min_score=0.5)
     assert [r["requirement_id"] for r in result["results"]] == ["REQ-high"]
+
+
+def _scored(*ids):
+    return [{"requirement_id": rid, "rerank_score": 1.0 - i / 100} for i, rid in enumerate(ids)]
+
+
+def test_a_bare_heading_that_the_reranker_puts_first_is_ranked_after_the_real_requirements():
+    hits = [
+        _fake_hit("REQ-head", score=0.9, source_quote="13. PROTECTION REQUIREMENTS."),
+        _fake_hit("REQ-real1", score=0.5, source_quote="Passwords must be at least 15 characters. (T-1)."),
+        _fake_hit("REQ-real2", score=0.4, source_quote="Service account passwords must be changed every 60 days."),
+    ]
+    with patch("core.ask.rerank_candidates", return_value=_scored("REQ-head", "REQ-real1", "REQ-real2")):
+        result, _ = _run_retrieve(hits, rerank=True, top_k=5)
+    assert [r["requirement_id"] for r in result["results"]] == ["REQ-real1", "REQ-real2", "REQ-head"]   # moved back, not dropped
+
+
+def test_headings_fill_the_list_when_there_is_nothing_better_and_top_k_still_applies():
+    hits = [_fake_hit(f"REQ-h{i}", score=0.9 - i / 10, source_quote=f"{i}. SECTION TITLE.") for i in range(3)]
+    hits.append(_fake_hit("REQ-real", score=0.1, source_quote="Units must report incidents within 24 hours."))
+    with patch("core.ask.rerank_candidates", return_value=_scored("REQ-h0", "REQ-h1", "REQ-h2", "REQ-real")):
+        result, _ = _run_retrieve(hits, rerank=True, top_k=3)
+    assert [r["requirement_id"] for r in result["results"]] == ["REQ-real", "REQ-h0", "REQ-h1"]
+
+
+def test_a_short_item_that_has_its_parent_sentence_is_not_treated_as_a_heading():
+    item = _fake_hit("REQ-item", score=0.9, source_quote="Copy of DD Form 214.", explained_text="Applications must include at a minimum: Copy of DD Form 214.")
+    real = _fake_hit("REQ-real", score=0.5, source_quote="Applicants must submit the form within 30 days.")
+    with patch("core.ask.rerank_candidates", return_value=_scored("REQ-item", "REQ-real")):
+        result, _ = _run_retrieve([item, real], rerank=True)
+    assert [r["requirement_id"] for r in result["results"]] == ["REQ-item", "REQ-real"]
+
+
+def test_headings_are_also_ranked_last_without_the_reranker_and_when_it_is_down():
+    hits = [
+        _fake_hit("REQ-head", score=0.9, source_quote="e. Incident Reporting."),
+        _fake_hit("REQ-real", score=0.5, source_quote="Report incidents to the wing CSA within 24 hours."),
+    ]
+    result, _ = _run_retrieve(hits, rerank=False, min_score=0.0)
+    assert [r["requirement_id"] for r in result["results"]] == ["REQ-real", "REQ-head"]
+    with patch("core.ask.rerank_candidates", side_effect=RuntimeError("down")):
+        result, _ = _run_retrieve(hits, rerank=True, rerank_model="http://reranker:8732", min_score=0.0)
+    assert [r["requirement_id"] for r in result["results"]] == ["REQ-real", "REQ-head"]
