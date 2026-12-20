@@ -201,3 +201,87 @@ def test_score_loads_and_marks_busy_under_one_lock_hold(server):
     server._ensure_loaded = _spy
     server.score("q", ["a"])
     assert held == [True]
+
+
+def test_gpu_out_of_memory_falls_back_to_cpu_and_still_scores(server, monkeypatch):
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    calls = {"n": 0}
+    real_result = fake_model.return_value
+
+    def flaky(**kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("CUDA out of memory. Tried to allocate 16.00 MiB")
+        return real_result
+
+    fake_model.side_effect = flaky
+    server._ensure_loaded()
+    server._device = "cuda"  # as if it had loaded on a GPU
+    assert server.score("q", ["a text"]) == [0.5]
+    assert server._device == "cpu"
+    fake_model.to.assert_any_call("cpu")
+
+
+def test_an_ordinary_error_is_not_swallowed(server):
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    fake_model.side_effect = ValueError("bad input")
+    server._ensure_loaded()
+    server._device = "cuda"
+    with pytest.raises(ValueError):
+        server.score("q", ["a text"])
+    assert server._device == "cuda"
+
+
+def test_cpu_failure_is_not_retried_forever(server):
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    fake_model.side_effect = RuntimeError("out of memory")
+    server._ensure_loaded()
+    server._device = "cpu"
+    with pytest.raises(RuntimeError):
+        server.score("q", ["a text"])
+    assert fake_model.call_count == 1
+
+
+def test_busy_count_returns_to_zero_after_a_fallback(server):
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    real = fake_model.return_value
+    outcomes = [RuntimeError("CUDA out of memory"), real]
+
+    def flaky(**kw):
+        item = outcomes.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    fake_model.side_effect = flaky
+    server._ensure_loaded()
+    server._device = "cuda"
+    server.score("q", ["x"])
+    assert server._busy == 0
+
+
+def test_full_gpu_at_load_time_loads_on_the_cpu(server, monkeypatch):
+    sys.modules["torch"].cuda.is_available = lambda: True
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    moves = []
+
+    def to(device):
+        moves.append(device)
+        if device == "cuda":
+            raise RuntimeError("CUDA out of memory. Tried to allocate 16.00 MiB")
+        return fake_model
+
+    fake_model.to.side_effect = to
+    server._ensure_loaded()
+    assert server._model is fake_model
+    assert server._device == "cpu"
+    assert moves == ["cuda", "cpu"]
+
+
+def test_load_failure_that_is_not_a_gpu_problem_still_raises(server, monkeypatch):
+    sys.modules["torch"].cuda.is_available = lambda: True
+    fake_model = sys.modules["transformers"].AutoModelForSequenceClassification.from_pretrained.return_value
+    fake_model.to.side_effect = ValueError("corrupt weights")
+    with pytest.raises(ValueError):
+        server._ensure_loaded()
+    assert server._model is None
