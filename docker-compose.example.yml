@@ -129,6 +129,8 @@ services:
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
       - ./documents/processed:/root/documents/processed
+      # The same saved settings as the main app (embedding and query-rewrite models), read-only: a search must use the models the library was indexed with.
+      - reqbot-config:/root/.config/reqbot:ro
     depends_on:
       - qdrant
     extra_hosts:

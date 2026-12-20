@@ -7,6 +7,8 @@ log_format connect '$time_iso8601 user=$auth_user src=$remote_addr status=$statu
 access_log /dev/stdout connect;
 server_tokens off;
 client_max_body_size 64k;
+# Keep the whole permitted body in memory: the allow-list reads it, and a body that spills to a temporary file cannot be read.
+client_body_buffer_size 64k;
 client_body_timeout 10s;
 subrequest_output_buffer_size 4m;
 limit_req_zone $binary_remote_addr zone=connect_per_caller:1m rate=120r/m;

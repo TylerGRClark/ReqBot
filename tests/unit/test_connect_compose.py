@@ -51,3 +51,13 @@ def test_the_default_tool_list_is_read_only_and_leaves_out_the_checklist_builder
 def test_the_front_door_files_the_compose_file_names_exist():
     for rel in ("deploy/connect/nginx.conf", "deploy/connect/gate.js", "deploy/connect/connect.conf.template", "deploy/connect/Dockerfile.verify", "deploy/connect/verify.py"):
         assert (ROOT / rel).is_file(), rel
+
+
+def test_the_connector_reads_the_main_apps_saved_settings_read_only():
+    assert "reqbot-config:/root/.config/reqbot:ro" in [str(v) for v in SERVICES["mcp"]["volumes"]]
+    assert "reqbot-config" in COMPOSE["volumes"]
+
+
+def test_the_front_door_keeps_a_whole_permitted_request_in_memory():
+    text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
+    assert "client_max_body_size 64k;" in text and "client_body_buffer_size 64k;" in text
