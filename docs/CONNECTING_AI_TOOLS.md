@@ -1,0 +1,103 @@
+# Connecting an AI tool (ChatGPT, Claude, Gemini, your own platform)
+
+This lets an AI tool search your ReqBot library, read-only, and quote the requirements it finds with their sources. It is optional and off until you switch it on.
+
+ReqBot itself gains **no accounts and no logins**. The sign-in is done by a sign-in service you already run or choose (Cloudflare Access, Okta, Microsoft Entra ID, Keycloak, ...). ReqBot ships a small front door that checks that service's signed token and lets through only safe, read-only questions.
+
+```
+AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's connector) --> your library
+                                                    |
+                                              connect-verify  (checks the signed token from your sign-in service)
+```
+
+| Piece | What it is | What it does |
+|---|---|---|
+| `mcp` | ReqBot's existing read-only connector (`reqbot mcp --http`) | Answers search, trace, compare and similar questions. Reachable only by `connect-front`. |
+| `connect-verify` | A small checker | Confirms the AI tool's token came from your sign-in service and names a person you allow. |
+| `connect-front` | nginx running as an ordinary user | Asks the checker about every request, lets through only the tools you list, caps request rate and reply size, and writes one log line per call (who, which tool, how big). |
+
+## Before you start
+
+1. **A sign-in service that issues signed tokens (RS256 JWTs) and publishes its keys.** Cloudflare Access, Okta, Entra ID and Keycloak all do. For the common AI tools to sign in without you pasting anything, the service must also offer the standard OAuth discovery and automatic app registration they use ("dynamic client registration"). Cloudflare Access with *Managed OAuth* does. Check yours; if it does not, some AI tools let you enter an OAuth client by hand instead.
+2. **A way to publish the front door over HTTPS** if the AI tool is a hosted product (ChatGPT, Claude, Gemini call in from the internet): your gateway, reverse proxy or a Cloudflare tunnel. The front door listens only on this machine's loopback; you decide how it is published. If your AI platform runs inside your own network, publish nothing and point it at the front door.
+
+## Turn it on
+
+1. Make a long random secret that the front door and the connector share (nobody types it anywhere else):
+
+   ```bash
+   openssl rand -hex 24
+   ```
+
+2. Add these to `.env` next to `docker-compose.yml`:
+
+   ```ini
+   REQBOT_CONNECT_INNER_CODE=<the secret from step 1>
+   CONNECT_JWKS_URL=<where your sign-in service publishes its keys>
+   CONNECT_ISSUER=<the issuer its tokens carry>
+   CONNECT_AUDIENCE=<the audience its tokens carry>
+   # Optional:
+   CONNECT_TOKEN_HEADER=Authorization        # the header carrying the token (default)
+   CONNECT_IDENTITY_CLAIM=email              # the claim naming the person (default); use "sub" if there is no email in the token
+   CONNECT_ALLOWED=@yourcompany.com          # people or @domains allowed; empty = anyone your sign-in service lets through
+   REQBOT_CONNECT_PORT=8780                  # where the front door listens on this machine (loopback only)
+   REQBOT_CONNECT_TOOLS=get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence
+   ```
+
+3. Start it:
+
+   ```bash
+   docker compose --profile connect up -d
+   ```
+
+The AI tool's address is then `https://<your published host>/mcp`.
+
+### Sign-in service settings
+
+| Service | `CONNECT_JWKS_URL` | `CONNECT_ISSUER` | `CONNECT_AUDIENCE` | `CONNECT_TOKEN_HEADER` |
+|---|---|---|---|---|
+| **Cloudflare Access** (self-hosted application, Managed OAuth on) | `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` | `https://<team>.cloudflareaccess.com` | the application's *Application Audience (AUD) tag* | `Cf-Access-Jwt-Assertion` |
+| **Okta** | the authorization server's `/v1/keys` | the authorization server's issuer URL | the audience you set on it | `Authorization` |
+| **Microsoft Entra ID / Keycloak / others** | its `jwks_uri` (from its `/.well-known/openid-configuration`) | its `issuer` | the app's audience | `Authorization` |
+
+Only RS256 tokens are accepted, and a token must carry an expiry, the right issuer and the right audience, and name a person (the identity claim). Tokens for machines or services with no person in them are refused.
+
+**Cloudflare Access notes (what we found testing with Claude, ChatGPT and Gemini, December 2026).** Turn on *Managed OAuth* for the application (Advanced settings) and allow dynamic client registration with these redirect addresses, because Cloudflare refuses a registration if any one address is missing: `https://claude.ai/*`, `https://claude.com/*`, `https://chatgpt.com/*`, `https://oauth-redirect.googleusercontent.com/*`, `https://oauth-redirect-sandbox.googleusercontent.com/*`, `https://oauth-redirect-test.googleusercontent.com/*`. A change to that list can take a minute to take effect. Apps change; if one is refused, its sign-in error names the address it tried.
+
+## What it protects, and what it does not
+
+- Only people your sign-in service lets through, and (if you set `CONNECT_ALLOWED`) only the people or domains you list, can ask anything. No token, an expired or forged token, or the wrong audience gets nothing.
+- Only the tools you list can be called, and the tool list a client is shown matches. The default leaves out `generate_checklist`, whose replies are large; add it to `REQBOT_CONNECT_TOOLS` if you want it.
+- Every tool is read-only: nothing can add, change or delete a document, start a job or read a setting.
+- Requests are limited to 120 a minute per caller address with a burst of 40, a request body to 64 KB, and a reply to 2 MB (a bigger reply becomes a plain error, never a cut-off answer).
+- It does **not** give different people different documents. Everyone who gets in sees the whole library. It does not encrypt traffic (your gateway or tunnel does that) and it is not a substitute for your own network team's review.
+- The log (`docker compose logs connect-front`) shows the person, the tool name, sizes and timing. It never holds a token or the question text.
+
+## Check that it works
+
+With a valid token from your sign-in service in `$TOKEN` and the front door on its default port:
+
+```bash
+# should print 401: no token
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8780/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+# should print 200
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8780/mcp -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+```
+
+Then add `https://<your host>/mcp` as a custom connector in the AI tool, sign in, and ask it a question about your library.
+
+## Troubleshooting
+
+- **The AI tool says it connected but shows no tools.** Remove the connector and add it again. Some tools remember a failed first attempt and need a fresh start.
+- **401 for everyone.** Check the audience and issuer match your sign-in service exactly (`docker compose logs connect-verify` says why a token was refused, never the token). Make sure the sign-in service sends the token in the header you named.
+- **The AI tool cannot register itself.** Your sign-in service may not offer automatic client registration, or does not list the tool's redirect address. See the Cloudflare notes above.
+- **Why unknown requests get "method not found" and not "forbidden".** AI tools first try newer-protocol calls; the standard answer ("method not found") tells them to fall back. A plain "forbidden" makes some of them give up. The front door answers the standard way on purpose; keep that if you replace it with your own gateway.
+- **Searches are slow.** The first search after a quiet period loads the models. See [Deployment](DEPLOYMENT.md) for the re-ranker and its CPU fallback.
+
+## Turn it off
+
+```bash
+docker compose --profile connect down
+```
+
+The library, the sign-in service and everything else are untouched.

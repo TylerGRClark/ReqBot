@@ -1,0 +1,76 @@
+// The connect bundle's tool allow-list (docs/CONNECTING_AI_TOOLS.md). Runs inside nginx (njs).
+//
+// Only read-only MCP calls get through: a method or a tool that is not on the lists is refused before it reaches ReqBot.
+// Methods the server does not offer get the standard JSON-RPC "Method not found" (-32601) answer, NOT a plain HTTP error:
+// AI tools first try newer-protocol calls (such as "server/discover") and fall back when told "not found"; some of them
+// give up and remember the failure if they are told "forbidden" instead.
+// A reply larger than MAX_REPLY is replaced by a plain error so a client is never handed a half-cut answer.
+var DEFAULT_TOOLS = ['get_status', 'list_documents', 'search_requirements', 'trace_requirement', 'compare_documents', 'map_evidence'];
+var ALLOWED_METHODS = ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call'];
+var MAX_REPLY = 2 * 1024 * 1024;
+
+function allowedTools() {
+    var env = (typeof process !== 'undefined' && process.env && process.env.REQBOT_CONNECT_TOOLS) || '';
+    var list = env.split(',').map(function (t) { return t.trim(); }).filter(function (t) { return t.length > 0; });
+    return list.length ? list : DEFAULT_TOOLS;
+}
+
+function reply(r, status, id, code, message) {
+    r.headersOut['Content-Type'] = 'application/json';
+    r.return(status, JSON.stringify({jsonrpc: '2.0', id: id === undefined ? null : id, error: {code: code, message: message}}));
+}
+
+// The tool list a client is shown must match what it may call: drop the tools that are switched off. (If the reply is not plain JSON it is left alone; calls are refused either way.)
+function onlyAllowed(text, tools) {
+    try {
+        var body = JSON.parse(text);
+        var items = Array.isArray(body) ? body : [body];
+        items.forEach(function (item) {
+            if (item && item.result && Array.isArray(item.result.tools)) {
+                item.result.tools = item.result.tools.filter(function (t) { return tools.indexOf(t.name) >= 0; });
+            }
+        });
+        return JSON.stringify(body);
+    } catch (e) {
+        return text;
+    }
+}
+
+async function gate(r) {
+    if (r.method !== 'POST') { r.variables.tool = 'refused:' + r.method; reply(r, 405, null, -32600, 'POST only'); return; }
+    var msgs;
+    try { msgs = JSON.parse(r.requestText || ''); } catch (e) { r.variables.tool = 'refused:not json'; reply(r, 400, null, -32700, 'not JSON'); return; }
+    if (!Array.isArray(msgs)) { msgs = [msgs]; }
+    var tools = allowedTools();
+    var called = [];
+    var listing = false;
+    for (var i = 0; i < msgs.length; i++) {
+        var m = msgs[i];
+        if (!m || typeof m.method !== 'string' || ALLOWED_METHODS.indexOf(m.method) < 0) {
+            r.variables.tool = 'method:' + String(m && m.method).slice(0, 40);
+            reply(r, 200, m && m.id, -32601, 'Method not found');
+            return;
+        }
+        if (m.method === 'tools/list') { listing = true; }
+        if (m.method === 'tools/call') {
+            var name = m.params && m.params.name;
+            if (tools.indexOf(name) < 0) {
+                r.variables.tool = 'refused:tool ' + String(name).slice(0, 40);
+                reply(r, 403, m.id, -32600, 'tool not allowed');
+                return;
+            }
+            called.push(name);
+        }
+    }
+    r.variables.tool = called.length ? called.join(',') : 'protocol';
+    var rep = await r.subrequest('/_inner', {method: 'POST', body: r.requestText});
+    var buf = rep.responseBuffer;
+    if (buf && buf.length > MAX_REPLY) {
+        r.variables.tool = r.variables.tool + ' (too large)';
+        reply(r, 502, msgs[0].id, -32603, 'reply too large for this connection');
+        return;
+    }
+    r.headersOut['Content-Type'] = rep.headersOut['Content-Type'] || 'application/json';
+    r.return(rep.status, listing && buf ? onlyAllowed(buf.toString(), tools) : buf);
+}
+export default {gate};
