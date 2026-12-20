@@ -14,6 +14,18 @@ import re
 _MARKER = re.compile(r"^\s*(?:[\-•●]\s*)?(?:\(?[A-Za-z0-9]{1,3}[\.\)]\s+|\(?\d+(?:\.\d+)+\.?\s+)+")
 _MODAL = re.compile(r"\b(shall|must|will|may|should|can|cannot|required?|requires|prohibited|not\s+be|is\s+to|are\s+to|ensure|responsible)\b", re.I)
 _MAX_WORDS = 8
+# Words that make a phrase a sentence, not a title: an article or a pronoun, "to be", or a preposition that links a doer to a thing ("Receive the report from DITCO.").
+# Titles use "of", "and", "for", "in", "on" freely, so those do not count.
+_SENTENCE_WORDS = {"the", "a", "an", "this", "that", "these", "those", "it", "its", "their", "his", "her", "is", "are", "be", "been", "being", "was", "were", "from", "with", "by", "to", "which", "who", "when", "if", "after", "before", "within", "upon", "into"}
+# Verbs that open a requirement ("Establish ...", "Submit ..."): a phrase that starts with one is a statement even when every word is capitalized. A heading that happens to start with one is
+# left where it ranks; hiding a real requirement costs more than leaving a heading in.
+_LEADING_VERBS = {
+    "establish", "receive", "submit", "ensure", "provide", "maintain", "develop", "conduct", "review", "coordinate", "report", "notify", "complete", "perform", "implement", "identify",
+    "document", "assess", "approve", "validate", "gather", "contact", "make", "evaluate", "protect", "verify", "monitor", "update", "obtain", "request", "issue", "assign", "designate",
+    "retain", "destroy", "store", "mark", "label", "train", "test", "audit", "scan", "patch", "encrypt", "restrict", "limit", "prohibit", "prevent", "respond", "investigate", "escalate",
+    "forward", "send", "record", "track", "inspect", "certify", "authorize", "appoint", "determine", "define", "apply", "use", "follow", "comply", "adhere", "control", "manage", "secure",
+    "serves", "serve", "ensures", "provides", "maintains", "develops", "conducts", "reviews", "coordinates", "reports", "notifies", "completes", "performs", "implements", "identifies",
+}
 _SMALL_WORDS = {"a", "an", "the", "of", "and", "or", "for", "to", "in", "on", "at", "by", "with", "per", "as", "vs"}
 
 
@@ -46,6 +58,10 @@ def is_bare_heading(payload: dict) -> bool:
         return False                                   # it says what must, shall or may happen
     if body.isupper():
         return True                                    # "PROTECTION REQUIREMENTS."  "DELETED."
+    if words[0].strip(".,;:()").lower() in _LEADING_VERBS:
+        return False                                   # it opens like a requirement ("Establish Enterprise Architecture.")
+    if any(w.strip(".,;:()").lower() in _SENTENCE_WORDS for w in words):
+        return False                                   # it reads as a sentence ("Establish the AF NC3 Enterprise Architecture."), so it is a statement, not a title
     ordinary = _title_words(words)
     if len(words) == 1:
         return body[:1].isupper()                      # "Eligibility."  "Facilities."

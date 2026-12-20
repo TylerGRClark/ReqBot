@@ -9,7 +9,7 @@ def _p(quote, explained=""):
 
 
 @pytest.mark.parametrize("text", [
-    "13. PROTECTION REQUIREMENTS.", "1. REQUIREMENT.", "Protect Account Access.", "e. Incident Reporting.", "1. Security Incident Reporting Format",
+    "13. PROTECTION REQUIREMENTS.", "1. REQUIREMENT.", "Access Control and Identity Verification.", "e. Incident Reporting.", "1. Security Incident Reporting Format",
     "5. Security Education and Training", "- d. Incident Response.", "Eligibility.", "Facilities.", "DELETED.", "FOUO.", "Authorized Employee Requirements.",
     "AFPC/DPPSA will:", "Deployment Preparation:", "14. EQUIPMENT USED FOR PROCESSING CLASSIFIED INFORMATION.", "AP2.2.3.1.", "1.6. Career Progression.",
 ])
@@ -23,7 +23,8 @@ def test_headings_that_outranked_real_requirements_are_recognized(text):
     "Passwords shall be created that will restrict human interaction. (T-3).",
     "Contact installation CE for waste disposal guidance.", "Air Force managers oversee activities that cost money.", "Make risk decisions at the right time.",
     "These fees are reimbursable.", "All content tattoo restrictions still apply.", "Units will identify", "Medical UDMs will: (T-2)", "Validate the incident.",
-    "Serves as the AF LAFO.", "Gather information.", "Date and place of birth.", "Type of recovery system.", "7.4. Storing of controlled unclassified information",
+    "Serves as the AF LAFO.", "Gather information.", "Receive OSD Statistical Sampling Report from DITCO.", "Establish the AF NC3 Enterprise Architecture.",
+    "Submit Annual Report to the Wing Commander.", "Review All Findings with the Chief.", "Establish Enterprise Architecture.", "Receive Statistical Sampling Report.", "Protect Account Access.", "Date and place of birth.", "Type of recovery system.", "7.4. Storing of controlled unclassified information",
 ])
 def test_short_real_statements_are_never_flagged(text):
     assert not is_bare_heading(_p(text))
