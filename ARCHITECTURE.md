@@ -22,6 +22,7 @@ This page maps implementation ownership and change dependencies for contributors
 | `core/access.py` | The admin access code: who may start jobs from the browser or the CLI. |
 | `core/mcp_codes.py` | Access codes for the network MCP door. |
 | `core/artifact_resolver.py` | Anchored artifact suffix parsing and latest-run/fresh-tier selection. |
+| `core/doc_titles.py` | Reads and writes a document's title file (`<doc_key>_title.json`) beside its requirements; the library listing carries the title. |
 | `core/constants.py` | Shared context UUID namespace. |
 | `core/ask.py` | Query rewriting, dense/sparse/HyDE retrieval, filtering, RRF, context lookup, and optional synthesis. |
 | `core/synthesis.py` | Local/remote/disabled synthesis abstraction and prompts. |
@@ -77,6 +78,7 @@ This page maps implementation ownership and change dependencies for contributors
 | `pipeline/progress.py` | Machine-readable progress lines for long commands (used by the job service). |
 | `pipeline/index_replace.py` | Replaces a document in the index without a gap. |
 | `pipeline/bundle_export.py` | One workbook per bundle: a Contents sheet, then one checklist sheet per publication. |
+| `pipeline/doc_title.py` | A document's title from its cover page: the model's answer is kept only if the page contains it; saved by `core/doc_titles.py` beside the requirements. |
 | `pipeline/embed_and_index.py` | Search indexing: dense/sparse requirement vectors, Qdrant schema and payloads. |
 | `pipeline/embed_context_index.py` | Search indexing: dense/sparse context vectors and linked chunk identity. |
 | `pipeline/checklist_export.py` | CSV/JSON/Markdown/XLSX serialization and spreadsheet formula handling. |

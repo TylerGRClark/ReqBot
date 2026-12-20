@@ -26,6 +26,7 @@ Unless listed otherwise, service URL flags default to the effective
 | `ingest` | Process a PDF and index its requirements/context. |
 | `batch` | Ingest PDFs in a directory. |
 | `docs` | List processed documents and normalized requirement counts. |
+| `titles` | Find each document's title from its cover page (also done automatically after an ingest). |
 | `ask` | Retrieve requirements and optionally generate an answer. |
 | `trace` | Look up a requirement's provenance and related citations. |
 | `compare` | Compare a control or topic across documents. |
@@ -84,6 +85,20 @@ for connectivity checks; `docs` reads local artifacts instead.
 Inspect the printed reachability or the API status fields for monitoring.
 `docs` counts the latest normalized JSONL per document under `processed_dir`;
 it does not verify that those files were indexed into Qdrant.
+
+## titles
+
+```bash
+reqbot titles                       # documents that have no title yet
+reqbot titles --force               # look again at the ones a model titled (never a hand-set title)
+reqbot titles --doc afi17-203 --model qwen2.5:14b
+```
+
+Reads the text of each document's first page (already stored with its chunks), asks the model for the title, and keeps the answer only if its words appear on that page in that order.
+The saved title is the page's own wording (all-capitals titles are tidied, acronyms kept; a label such as `ACCESSIBILITY:` running into the title is dropped). If the page does not
+support a clear title, none is saved and the library shows the file name instead, which is better than a wrong one. The title goes in a small file beside the requirements
+(`<doc_key>_title.json`), not into any requirement record; to set one by hand, write `{"title": "...", "source": "manual"}` there and it is never replaced. An ingest does this
+automatically and quietly (a failure never fails the ingest). The default model is the configured default model; a larger one such as `qwen2.5:14b` is slightly more reliable on odd covers.
 
 ## ingest
 

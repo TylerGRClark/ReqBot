@@ -234,6 +234,12 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             return HELD_EXIT_CODE
         return 1
 
+    try:          # a title from the cover page, saved beside the requirements; never worth failing an ingest over
+        from pipeline import doc_title as _doc_title
+        _doc_title.ensure(Path(index_path).parent, _resolver.doc_key_from_requirements_path(Path(index_path)), args.ollama_url, _cfg.default_model)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Could not find a title for this document (%s)", type(e).__name__)
+
     if getattr(args, "no_index", False):
         _progress.emit("done")
         return 0
@@ -742,6 +748,47 @@ def _reindex_context(req_files: dict, qdrant_url: str, ollama_url: str, embeddin
         )
     log.info("=" * 60)
     return True
+
+
+def cmd_titles(args: argparse.Namespace) -> int:
+    """Find each document's title from its cover page and save it beside its requirements (no change to any requirement record).
+
+    By default only documents that have no title yet; --force looks again at the ones a model titled before (a title a person set by hand is never touched).
+    """
+    from core import doc_titles
+    from pipeline import doc_title as _doc_title
+    from services import docs_service
+
+    processed_dir = _cfg.processed_dir_path()
+    if not processed_dir.exists():
+        log.error("Processed documents directory not found: %s", processed_dir)
+        return 1
+    # the same documents, in the same run folders, that the library listing shows
+    wanted = {d["doc_key"]: Path(d["path"]) for d in docs_service.list_docs(processed_dir)["docs"] if not args.doc or d["doc_key"] == args.doc}
+    if not wanted:
+        log.error("No matching documents found.")
+        return 1
+    model = args.model or _cfg.default_model
+    found = missing = kept = errors = 0
+    for key, path in sorted(wanted.items()):
+        had = doc_titles.read_title(path.parent, key)
+        if had and not args.force:
+            kept += 1
+            continue
+        try:
+            title = _doc_title.ensure(path.parent, key, args.ollama_url, model, force=args.force, raise_errors=True)
+        except _doc_title.TitleError as e:
+            errors += 1
+            print(f"{key}: (the model could not be asked: {e}; any existing title was left alone)")
+            continue
+        if title:
+            found += 1
+            print(f"{key}: {title}")
+        else:
+            missing += 1
+            print(f"{key}: (no title found)")
+    print(f"\n{found} titled, {kept} already had one, {missing} without a title, {errors} could not be checked (model: {model}).")
+    return 1 if errors else 0
 
 
 def cmd_reindex(args: argparse.Namespace) -> int:
@@ -2222,6 +2269,13 @@ def main() -> None:
     p_docs.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
     p_docs.add_argument("--qdrant-url", type=str, default=_cfg.qdrant_url, dest="qdrant_url")
 
+    # titles
+    p_titles = subparsers.add_parser("titles", help="Find each document's title from its cover page (saved beside its requirements)")
+    p_titles.add_argument("--doc", type=str, default=None, help="only this document key")
+    p_titles.add_argument("--force", action="store_true", help="look again at documents a model already titled (a hand-set title is never replaced)")
+    p_titles.add_argument("--model", type=str, default=None, help="the model that reads the cover page (default: the configured default model)")
+    p_titles.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
+
     # reindex
     p_reindex = subparsers.add_parser(
         "reindex",
@@ -2461,6 +2515,7 @@ def main() -> None:
         "questions": cmd_questions,
         "docs": cmd_docs,
         "reindex": cmd_reindex,
+        "titles": cmd_titles,
         "status": cmd_status,
         "setup": cmd_setup,
         "init": cmd_init,
