@@ -807,6 +807,13 @@ def test_a_section_also_keeps_rows_whose_paragraph_was_worked_out_from_the_quote
     assert [i["citation"] for i in kept] == ["2.4.1", "2.4.2 (inferred)"]
 
 
+def test_a_section_keeps_parenthesized_outline_children_but_not_lookalikes():
+    from services.checklist_service import restrict_to_section
+
+    envelope = {"items": [{"source_ref": "", "citation": c} for c in ("2.10.b(3)", "2.10.b", "2.10.bc", "2.10.a(1)")]}
+    assert [i["citation"] for i in restrict_to_section(envelope, "2.10.b")["items"]] == ["2.10.b(3)", "2.10.b"]
+
+
 def test_generate_checklist_with_a_section_that_matches_nothing_says_so_instead_of_failing():
     from mcp_server import server
 
