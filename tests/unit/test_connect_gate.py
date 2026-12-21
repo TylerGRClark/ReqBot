@@ -101,3 +101,9 @@ def test_a_large_but_normal_checklist_reply_gets_through():
 def test_an_empty_batch_with_an_oversized_reply_is_still_answered_not_crashed():
     [r] = _run({"req": {"body": "[]"}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
     assert r["status"] == 502 and "REPLY_TOO_LARGE" in json.loads(r["body"])["error"]["message"]
+
+
+def test_the_readable_too_large_error_always_carries_an_id():
+    call = json.dumps({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "search_requirements", "arguments": {}}})   # no id
+    [r] = _run({"req": {"body": call}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
+    assert "id" in json.loads(r["body"]) and json.loads(r["body"])["id"] is None

@@ -71,7 +71,7 @@ async function gate(r) {
         if (msgs.length === 1 && msgs[0].method === 'tools/call') {
             // an answer the assistant can read and act on (a tool error result), not a transport failure it can only call "Bad Gateway"
             r.headersOut['Content-Type'] = 'application/json';
-            r.return(200, JSON.stringify({jsonrpc: '2.0', id: msgs[0].id, result: {isError: true, content: [{type: 'text', text: '[REPLY_TOO_LARGE] This answer is larger than this connection allows (' + Math.round(MAX_REPLY / 1048576) + ' MB). Ask for less: for a checklist, pass a section (for example section "2.4"); for a search, lower the number of results or name one document.'}]}}));
+            r.return(200, JSON.stringify({jsonrpc: '2.0', id: msgs[0].id === undefined ? null : msgs[0].id, result: {isError: true, content: [{type: 'text', text: '[REPLY_TOO_LARGE] This answer is larger than this connection allows (' + Math.round(MAX_REPLY / 1048576) + ' MB). Ask for less: for a checklist, pass a section (for example section "2.4"); for a search, lower the number of results or name one document.'}]}}));
             return;
         }
         reply(r, 502, msgs[0] && msgs[0].id, -32603, 'REPLY_TOO_LARGE: reply too large for this connection');
