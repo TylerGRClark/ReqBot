@@ -46,6 +46,12 @@ def test_a_short_list_member_under_an_obligation_lead_in_stays_a_requirement():
     assert row_kind(_row(member, "Definitions:\n>> (a) Copy of DD Form 214. <<")) == (CONTEXT, "heading")   # a lead-in that requires nothing does not rescue it
 
 
+def test_an_uppercase_imperative_is_a_requirement_but_an_uppercase_title_is_context():
+    assert row_kind(_row("SUBMIT REPORTS.")) == (REQUIREMENT, "")
+    assert row_kind(_row("ENCRYPT BACKUPS.")) == (REQUIREMENT, "")
+    assert row_kind(_row("PROTECTION REQUIREMENTS.")) == (CONTEXT, "heading")
+
+
 def test_an_empty_quote_is_not_demoted():
     assert row_kind(_row("")) == (REQUIREMENT, "")
 

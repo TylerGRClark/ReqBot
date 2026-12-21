@@ -5,7 +5,7 @@ hides a real requirement is worse than one with a few extra rows. A row carrying
 """
 import re
 
-from core.fragments import is_bare_heading
+from core.fragments import _LEADING_VERBS, _strip_marker, is_bare_heading
 from services.tier_tag import tier_of
 
 REQUIREMENT, CONTEXT = "requirement", "context"
@@ -34,6 +34,9 @@ def row_kind(item: dict) -> tuple[str, str]:
     if _EXAMPLE_LEAD.match(quote) and not _OBLIGATION.search(_EXAMPLE_LEAD.sub("", quote, count=1)):
         return CONTEXT, "example"
     if is_bare_heading({"source_quote": quote}):
+        words = _strip_marker(quote).split()
+        if words and words[0].strip(".,;:()").lower() in _LEADING_VERBS:
+            return REQUIREMENT, ""                       # "SUBMIT REPORTS." opens like an instruction; capital letters alone do not make it a title
         if _OBLIGATION.search(_lead_in(item)):
             return REQUIREMENT, ""                       # a short list member under "...must include:" is itself required
         return CONTEXT, "heading"
