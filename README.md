@@ -19,7 +19,7 @@ is a rebuildable index. Cloud answer synthesis is an optional integration.
   does not number that sentence), the surrounding passage, review hints, and optional draft
   audit questions.
 - Reads each document type's numbering with [document styles](docs/DOCUMENT_STYLES.md), so
-  DoD, CJCS, NIST, and CNSSI documents get exact citations such as `Encl A, 5.k`, `AC-2(1)`,
+  DoD, AFI, CJCS, NIST, and CNSSI documents get exact citations such as `Encl A, 5.k`, `AC-2(1)`,
   or `IA-5(8)`. The style is chosen automatically from the first page and the file name unless
   you name one.
 - Optionally re-ranks search results with a GPU service, and lets an administrator upload PDFs
