@@ -24,7 +24,7 @@ if str(_ROOT) not in sys.path:
 
 from core.artifact_resolver import doc_key_from_requirements_path, resolve_requirement_file
 from core.profiles import load_profile
-from services import audit_questions, checklist_audit, criticality, heading_repair
+from services import audit_questions, checklist_audit, checklist_rows, criticality, heading_repair
 
 log = logging.getLogger(__name__)
 
@@ -360,12 +360,13 @@ def generate(processed_dir: Path, doc_key: str, profile_name: str) -> dict:
     # WP-46.6: draft audit questions written earlier by `reqbot questions` (a sidecar file; building a checklist never calls a model)
     drafted = audit_questions.apply(items, audit_questions.sidecar_path(jsonl_path))
     criticality.apply(items, criticality.sidecar_path(jsonl_path), skip_ids=criticality.withheld_ids(audit_questions.sidecar_path(jsonl_path)))  # rough "look first" flag from the sidecar `reqbot questions` writes (no model call here)
+    context_rows = checklist_rows.label_rows(items)  # headings and example-list rows are marked `context` (kept in the sheet, shown apart from the requirements)
     for item in items:
         item["heads_up"] = checklist_audit.heads_up(item)  # plain-English "double-check this" notes, after the question step has added its own reasons
 
     return {
         "format": "reqbot-checklist",
-        "format_version": "1.3",
+        "format_version": "1.4",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "generator": {
             "tool": "reqbot",
@@ -381,6 +382,7 @@ def generate(processed_dir: Path, doc_key: str, profile_name: str) -> dict:
             "items_requiring_review": sum(1 for i in items if i["requires_human_review"]),
             "items_with_flags": sum(1 for i in items if i["item_flags"]),
             "items_with_draft_question": drafted,
+            "context_rows": context_rows,
         },
         "items": items,
     }
@@ -409,7 +411,18 @@ def restrict_to_section(envelope: dict, section: str) -> dict:
             "items_requiring_review": sum(1 for i in kept if i.get("requires_human_review")),
             "items_with_flags": sum(1 for i in kept if i.get("item_flags")),
             "items_with_draft_question": sum(1 for i in kept if i.get("audit_question")),
+            "context_rows": sum(1 for i in kept if i.get("row_kind") == "context"),
             "items_in_whole_document": len(envelope.get("items", [])),
         },
         "items": kept,
     }
+
+
+def set_context_apart(envelope: dict) -> dict:
+    """The same envelope with the context rows (headings, example lists) moved out of `items` into `context_items`, so a reader or an assistant building a sheet gets the requirements
+    first and still has every row. `summary.total_items` keeps counting all of them."""
+    items = envelope.get("items", [])
+    return {**envelope,
+            "items": [i for i in items if i.get("row_kind") != "context"],
+            "context_items": [i for i in items if i.get("row_kind") == "context"],
+            "summary": {**envelope.get("summary", {}), "requirement_rows": sum(1 for i in items if i.get("row_kind") != "context")}}
