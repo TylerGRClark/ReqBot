@@ -52,6 +52,11 @@ RUN pip install --no-cache-dir ".[mcp]"
 ENV DOCLING_ARTIFACTS_PATH=/opt/reqbot/docling-models
 RUN docling-tools models download -o /opt/reqbot/docling-models
 
+# The chunker's tokenizer (Docling's HybridChunker uses sentence-transformers/all-MiniLM-L6-v2, about 1 MB of tokenizer files). Without it the first ingest reaches out to huggingface.co, which
+# fails on a host with no internet (found by the zero-egress lab, 2026-12-21). The second command fails the build if it cannot be loaded offline.
+RUN python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2', allow_patterns=['*.json', '*.txt'])" \
+    && HF_HUB_OFFLINE=1 python -c "from transformers import AutoTokenizer; AutoTokenizer.from_pretrained('sentence-transformers/all-MiniLM-L6-v2')"
+
 # The app does not run as root: the entrypoint hands the data folder to an unprivileged user (uid 10001, home /root so existing Compose mounts keep working) and drops every
 # privilege before starting ReqBot. See docs/DEPLOYMENT.md, "The app runs as an unprivileged user".
 RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /usr/sbin/nologin reqbot \
