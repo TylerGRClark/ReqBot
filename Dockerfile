@@ -64,6 +64,11 @@ RUN python -c "from fastembed import SparseTextEmbedding; SparseTextEmbedding(mo
     && HF_HUB_OFFLINE=1 python -c "from fastembed import SparseTextEmbedding; list(SparseTextEmbedding(model_name='Qdrant/bm25').embed(['offline check']))" \
     && chmod -R a+rX /opt/reqbot/fastembed
 
+# Every model file the app needs is now in the image, so tell the libraries to stay offline: left alone they still ask huggingface.co whether a cached file has a newer version (the
+# zero-egress lab logged 144 lookups in one ingest-and-search session, all refused there). Set HF_HUB_OFFLINE=0 and TRANSFORMERS_OFFLINE=0 on the container to allow it again.
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
 # The app does not run as root: the entrypoint hands the data folder to an unprivileged user (uid 10001, home /root so existing Compose mounts keep working) and drops every
 # privilege before starting ReqBot. See docs/DEPLOYMENT.md, "The app runs as an unprivileged user".
 RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /usr/sbin/nologin reqbot \

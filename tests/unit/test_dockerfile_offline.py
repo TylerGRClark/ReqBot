@@ -17,3 +17,9 @@ def test_the_keyword_search_model_is_bundled_in_a_fixed_folder_and_checked_offli
     assert "ENV FASTEMBED_CACHE_PATH=/opt/reqbot/fastembed" in DOCKERFILE
     assert "SparseTextEmbedding(model_name='Qdrant/bm25')" in DOCKERFILE and "HF_HUB_OFFLINE=1 python -c \"from fastembed" in DOCKERFILE
     assert DOCKERFILE.index("FASTEMBED_CACHE_PATH") < DOCKERFILE.index("useradd")
+
+
+def test_the_libraries_are_told_to_stay_offline_after_the_model_files_are_downloaded():
+    assert "ENV HF_HUB_OFFLINE=1" in DOCKERFILE and "TRANSFORMERS_OFFLINE=1" in DOCKERFILE
+    assert DOCKERFILE.index("ENV HF_HUB_OFFLINE=1") > DOCKERFILE.index("FASTEMBED_CACHE_PATH")   # downloads first, then the switch
+    assert DOCKERFILE.index("ENV HF_HUB_OFFLINE=1") < DOCKERFILE.index("useradd")
