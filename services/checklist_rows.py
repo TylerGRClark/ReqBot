@@ -14,6 +14,18 @@ _OBLIGATION = re.compile(r"\b(?:shall|must|will|should|may|required|requires?|re
 _EXAMPLE_LEAD = re.compile(r"^\s*(?:examples?(?:\s+include)?|for example|e\.g\.)\s*[:,]", re.IGNORECASE)
 
 
+def _lead_in(item: dict) -> str:
+    """The line that introduces this row when it is a member of a list ("Applications must include at a minimum:"), from the parent paragraph or from the passage just before the quote; "" otherwise."""
+    parent = (item.get("parent_text") or "").strip()
+    if parent.endswith(":"):
+        return parent
+    passage = item.get("passage") or ""
+    marker = passage.find(">>")
+    before = passage[:marker].rstrip() if marker > 0 else ""
+    last = before.splitlines()[-1].strip() if before else ""
+    return last if last.endswith(":") else ""
+
+
 def row_kind(item: dict) -> tuple[str, str]:
     """(kind, reason): "requirement" with an empty reason, or "context" with "heading" or "example"."""
     quote = (item.get("source_quote") or "").strip()
@@ -22,6 +34,8 @@ def row_kind(item: dict) -> tuple[str, str]:
     if _EXAMPLE_LEAD.match(quote) and not _OBLIGATION.search(_EXAMPLE_LEAD.sub("", quote, count=1)):
         return CONTEXT, "example"
     if is_bare_heading({"source_quote": quote}):
+        if _OBLIGATION.search(_lead_in(item)):
+            return REQUIREMENT, ""                       # a short list member under "...must include:" is itself required
         return CONTEXT, "heading"
     return REQUIREMENT, ""
 
