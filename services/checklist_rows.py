@@ -1,0 +1,38 @@
+"""Which checklist rows are requirements and which are context (a heading, or an example in a list).
+
+Nothing here calls a model. A row is demoted to "context" only when it is plainly not an obligation; anything uncertain stays a requirement, because a checklist that
+hides a real requirement is worse than one with a few extra rows. A row carrying a tier tag, "(T-0)" to "(T-3)", is a requirement by the document's own marking, always.
+"""
+import re
+
+from core.fragments import is_bare_heading
+from services.tier_tag import tier_of
+
+REQUIREMENT, CONTEXT = "requirement", "context"
+
+_OBLIGATION = re.compile(r"\b(?:shall|must|will|should|may|required|requires?|responsible|ensure|prohibited|not authorized|mandatory|no later than|within \d+)\b", re.IGNORECASE)
+_EXAMPLE_LEAD = re.compile(r"^\s*(?:examples?(?:\s+include)?|for example|e\.g\.)\s*[:,]", re.IGNORECASE)
+
+
+def row_kind(item: dict) -> tuple[str, str]:
+    """(kind, reason): "requirement" with an empty reason, or "context" with "heading" or "example"."""
+    quote = (item.get("source_quote") or "").strip()
+    if tier_of(item) or not quote:
+        return REQUIREMENT, ""
+    if _EXAMPLE_LEAD.match(quote) and not _OBLIGATION.search(_EXAMPLE_LEAD.sub("", quote, count=1)):
+        return CONTEXT, "example"
+    if is_bare_heading({"source_quote": quote}):
+        return CONTEXT, "heading"
+    return REQUIREMENT, ""
+
+
+def label_rows(items: list[dict]) -> int:
+    """Stamp each row with `row_kind` (and `context_reason` for context rows); returns how many are context."""
+    context = 0
+    for item in items:
+        kind, reason = row_kind(item)
+        item["row_kind"] = kind
+        if reason:
+            item["context_reason"] = reason
+            context += 1
+    return context

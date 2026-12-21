@@ -690,7 +690,7 @@ def test_generate_checklist_calls_checklist_service_with_doc_key_and_profile():
         result = server.generate_checklist("docA", profile="cybersecurity")
 
     mock_generate.assert_called_once_with(cfg.processed_dir_path.return_value, "docA", "cybersecurity")
-    assert result is fake_result
+    assert result["items"] == fake_result["items"] and result["context_items"] == []   # every row is a requirement here; nothing is dropped
 
 
 def test_generate_checklist_defaults_profile_to_cybersecurity():
@@ -791,7 +791,7 @@ def test_generate_checklist_with_a_section_returns_only_that_paragraph_and_recou
 
     assert [i["source_ref"] for i in result["items"]] == ["2.4", "2.4.1", "2.4.1.3"]      # not 2.40, not 2.5, not the blank one
     assert result["section"] == "2.4"
-    assert result["summary"] == {"total_items": 3, "items_requiring_review": 1, "items_with_flags": 1, "items_with_draft_question": 1, "items_in_whole_document": 6}
+    assert result["summary"] == {"total_items": 3, "items_requiring_review": 1, "items_with_flags": 1, "items_with_draft_question": 1, "context_rows": 0, "items_in_whole_document": 6, "requirement_rows": 3}
 
 
 def test_a_section_also_keeps_rows_whose_paragraph_was_worked_out_from_the_quote():
@@ -814,6 +814,25 @@ def test_a_section_keeps_parenthesized_outline_children_but_not_lookalikes():
     assert [i["citation"] for i in restrict_to_section(envelope, "2.10.b")["items"]] == ["2.10.b(3)", "2.10.b"]
 
 
+def test_generate_checklist_gives_the_requirements_first_and_keeps_context_rows_apart_not_dropped():
+    from mcp_server import server
+
+    env = {"format": "reqbot-checklist", "summary": {"total_items": 3}, "items": [
+        {"source_ref": "2.4", "row_kind": "context", "context_reason": "heading"},
+        {"source_ref": "2.4.1", "row_kind": "requirement"},
+        {"source_ref": "2.4.2", "row_kind": "context", "context_reason": "example"},
+    ]}
+    with (
+        patch("mcp_server.server._config.load", return_value=_mock_cfg()),
+        patch("mcp_server.server.checklist_service.generate", return_value=env),
+    ):
+        result = server.generate_checklist("docA")
+
+    assert [i["source_ref"] for i in result["items"]] == ["2.4.1"]
+    assert [i["source_ref"] for i in result["context_items"]] == ["2.4", "2.4.2"]
+    assert result["summary"]["total_items"] == 3 and result["summary"]["requirement_rows"] == 1
+
+
 def test_generate_checklist_with_a_section_that_matches_nothing_says_so_instead_of_failing():
     from mcp_server import server
 
@@ -834,5 +853,5 @@ def test_generate_checklist_without_a_section_is_unchanged():
         patch("mcp_server.server._config.load", return_value=_mock_cfg()),
         patch("mcp_server.server.checklist_service.generate", return_value=envelope),
     ):
-        assert server.generate_checklist("docA") is envelope
-        assert server.generate_checklist("docA", section="") is envelope
+        for result in (server.generate_checklist("docA"), server.generate_checklist("docA", section="")):
+            assert result["items"] == envelope["items"] and "section" not in result

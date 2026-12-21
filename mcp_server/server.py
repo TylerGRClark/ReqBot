@@ -260,10 +260,14 @@ def generate_checklist(doc_key: str, profile: str = "cybersecurity", section: st
     A whole publication can be hundreds of kilobytes. Pass section (a paragraph
     number such as "2.4") to get only the items under that paragraph, with the
     summary recomputed for them; the result says which section it holds.
+
+    `items` holds the requirement rows. Headings and example-list rows are in
+    `context_items` (nothing is dropped); leave them out of a requirements sheet
+    unless the reader wants them.
     """
     cfg = _config.load()
     envelope = checklist_service.generate(cfg.processed_dir_path(), doc_key, profile)
-    return checklist_service.restrict_to_section(envelope, section) if section else envelope
+    return checklist_service.set_context_apart(checklist_service.restrict_to_section(envelope, section) if section else envelope)
 
 
 def run() -> None:

@@ -114,11 +114,25 @@ def test_page_refs_non_numeric_returns_empty():
 # generate() — envelope structure
 # ---------------------------------------------------------------------------
 
+def test_headings_and_example_rows_are_marked_context_and_stay_in_the_checklist(tmp_path):
+    records = [
+        COMPLETE_REQ,
+        {**COMPLETE_REQ, "requirement_id": "REQ-h", "source_quote": "Agreements.", "source_ref": "1.2"},
+        {**COMPLETE_REQ, "requirement_id": "REQ-e", "source_quote": "Examples include: Climate surveys.", "source_ref": "1.3"},
+        {**COMPLETE_REQ, "requirement_id": "REQ-t", "source_quote": "Units will report. (T-2)", "source_ref": "1.4"},
+    ]
+    result = generate(_make_doc(tmp_path, "ctxdoc", records), "ctxdoc", "cybersecurity")
+    kinds = {i["requirement_ids"][0]: i["row_kind"] for i in result["items"]}
+    assert kinds == {"REQ-abc123": "requirement", "REQ-h": "context", "REQ-e": "context", "REQ-t": "requirement"}
+    assert result["summary"]["total_items"] == 4 and result["summary"]["context_rows"] == 2   # nothing is dropped
+    assert [i["context_reason"] for i in result["items"] if i["row_kind"] == "context"] == ["heading", "example"]
+
+
 def test_generate_returns_envelope_keys(tmp_path):
     processed_dir = _make_doc(tmp_path, "testdoc", [COMPLETE_REQ])
     result = generate(processed_dir, "testdoc", "cybersecurity")
     assert result["format"] == "reqbot-checklist"
-    assert result["format_version"] == "1.3"
+    assert result["format_version"] == "1.4"
     assert "generated_at" in result
     assert result["generator"]["tool"] == "reqbot"
     assert all(isinstance(i["heads_up"], list) for i in result["items"])  # format 1.3: plain-English notes on what to double-check (empty for a clean row)
