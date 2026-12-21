@@ -772,3 +772,47 @@ def test_generate_checklist_invalid_profile_becomes_structured_mcp_error():
             asyncio.run(
                 server.mcp.call_tool("generate_checklist", {"doc_key": "docA", "profile": "bogus"})
             )
+
+
+def _section_envelope():
+    def item(ref, review=False, flags=None, question=""):
+        return {"id": f"CHK-{ref}", "source_ref": ref, "requires_human_review": review, "item_flags": flags or [], "audit_question": question}
+    return {"format": "reqbot-checklist", "summary": {"total_items": 6}, "items": [item("2.4"), item("2.4.1", review=True, question="Is it done?"), item("2.4.1.3", flags=["x"]), item("2.40"), item("2.5"), item("")]}
+
+
+def test_generate_checklist_with_a_section_returns_only_that_paragraph_and_recounts_the_summary():
+    from mcp_server import server
+
+    with (
+        patch("mcp_server.server._config.load", return_value=_mock_cfg()),
+        patch("mcp_server.server.checklist_service.generate", return_value=_section_envelope()),
+    ):
+        result = server.generate_checklist("docA", section="2.4")
+
+    assert [i["source_ref"] for i in result["items"]] == ["2.4", "2.4.1", "2.4.1.3"]      # not 2.40, not 2.5, not the blank one
+    assert result["section"] == "2.4"
+    assert result["summary"] == {"total_items": 3, "items_requiring_review": 1, "items_with_flags": 1, "items_with_draft_question": 1, "items_in_whole_document": 6}
+
+
+def test_generate_checklist_with_a_section_that_matches_nothing_says_so_instead_of_failing():
+    from mcp_server import server
+
+    with (
+        patch("mcp_server.server._config.load", return_value=_mock_cfg()),
+        patch("mcp_server.server.checklist_service.generate", return_value=_section_envelope()),
+    ):
+        result = server.generate_checklist("docA", section="9.9")
+
+    assert result["items"] == [] and result["summary"]["total_items"] == 0 and result["summary"]["items_in_whole_document"] == 6
+
+
+def test_generate_checklist_without_a_section_is_unchanged():
+    from mcp_server import server
+
+    envelope = _section_envelope()
+    with (
+        patch("mcp_server.server._config.load", return_value=_mock_cfg()),
+        patch("mcp_server.server.checklist_service.generate", return_value=envelope),
+    ):
+        assert server.generate_checklist("docA") is envelope
+        assert server.generate_checklist("docA", section="") is envelope
