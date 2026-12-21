@@ -32,6 +32,11 @@ def test_an_example_that_states_an_obligation_stays_a_requirement():
     assert row_kind(_row("For example: units must file the report within 30 days.")) == (REQUIREMENT, "")
 
 
+def test_an_example_that_forbids_or_directs_stays_a_requirement():
+    assert row_kind(_row("For example: access cannot be granted without approval.")) == (REQUIREMENT, "")
+    assert row_kind(_row("For example: personnel are to report incidents immediately.")) == (REQUIREMENT, "")
+
+
 def test_ordinary_requirements_and_descriptive_sentences_stay_requirements():
     for quote in ("The IG will consolidate inspections to avoid redundancy.", "Submit the report within 30 days.", "The IG executes inspections on behalf of the Commander.",
                   "Establish Enterprise Architecture."):

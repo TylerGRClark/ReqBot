@@ -5,13 +5,17 @@ hides a real requirement is worse than one with a few extra rows. A row carrying
 """
 import re
 
-from core.fragments import _LEADING_VERBS, _strip_marker, is_bare_heading
+from core.fragments import _LEADING_VERBS, _MODAL, _strip_marker, is_bare_heading
 from services.tier_tag import tier_of
 
 REQUIREMENT, CONTEXT = "requirement", "context"
 
 _OBLIGATION = re.compile(r"\b(?:shall|must|will|should|may|required|requires?|responsible|ensure|prohibited|not authorized|mandatory|no later than|within \d+)\b", re.IGNORECASE)
 _EXAMPLE_LEAD = re.compile(r"^\s*(?:examples?(?:\s+include)?|for example|e\.g\.)\s*[:,]", re.IGNORECASE)
+
+
+def _states_obligation(text: str) -> bool:
+    return bool(_OBLIGATION.search(text) or _MODAL.search(text))
 
 
 def _lead_in(item: dict) -> str:
@@ -31,13 +35,13 @@ def row_kind(item: dict) -> tuple[str, str]:
     quote = (item.get("source_quote") or "").strip()
     if tier_of(item) or not quote:
         return REQUIREMENT, ""
-    if _EXAMPLE_LEAD.match(quote) and not _OBLIGATION.search(_EXAMPLE_LEAD.sub("", quote, count=1)):
+    if _EXAMPLE_LEAD.match(quote) and not _states_obligation(_EXAMPLE_LEAD.sub("", quote, count=1)):
         return CONTEXT, "example"
     if is_bare_heading({"source_quote": quote}):
         words = _strip_marker(quote).split()
         if words and words[0].strip(".,;:()").lower() in _LEADING_VERBS:
             return REQUIREMENT, ""                       # "SUBMIT REPORTS." opens like an instruction; capital letters alone do not make it a title
-        if _OBLIGATION.search(_lead_in(item)):
+        if _states_obligation(_lead_in(item)):
             return REQUIREMENT, ""                       # a short list member under "...must include:" is itself required
         return CONTEXT, "heading"
     return REQUIREMENT, ""
