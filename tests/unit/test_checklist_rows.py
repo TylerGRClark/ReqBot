@@ -59,6 +59,13 @@ def test_an_uppercase_imperative_is_a_requirement_but_an_uppercase_title_is_cont
     assert row_kind(_row("PROTECTION REQUIREMENTS.")) == (CONTEXT, "heading")
 
 
+def test_a_heading_like_row_that_states_a_rule_is_a_requirement_but_a_lead_in_is_context():
+    assert row_kind(_row("REMOTE ACCESS NOT AUTHORIZED.")) == (REQUIREMENT, "")
+    assert row_kind(_row("Attendance Mandatory.")) == (REQUIREMENT, "")
+    assert row_kind(_row("Members shall:")) == (CONTEXT, "heading")
+    assert row_kind(_row("The following are prohibited within the MPS:")) == (CONTEXT, "heading")
+
+
 def test_an_empty_quote_is_not_demoted():
     assert row_kind(_row("")) == (REQUIREMENT, "")
 

@@ -46,6 +46,8 @@ def row_kind(item: dict) -> tuple[str, str]:
     if is_bare_heading({"source_quote": quote}):
         if _opens_like_instruction(quote):
             return REQUIREMENT, ""                       # capital letters alone do not make an instruction a title
+        if not quote.endswith(":") and _OBLIGATION.search(quote):
+            return REQUIREMENT, ""                       # "REMOTE ACCESS NOT AUTHORIZED." states a rule (a lead-in such as "Members shall:" only introduces its list)
         if _states_obligation(_lead_in(item)):
             return REQUIREMENT, ""                       # a short list member under "...must include:" is itself required
         return CONTEXT, "heading"
