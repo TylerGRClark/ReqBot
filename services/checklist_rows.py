@@ -11,6 +11,7 @@ from services.tier_tag import tier_of
 REQUIREMENT, CONTEXT = "requirement", "context"
 
 _OBLIGATION = re.compile(r"\b(?:shall|must|will|should|may|required|requires?|responsible|ensure|prohibited|not authorized|mandatory|no later than|within \d+)\b", re.IGNORECASE)
+_LIST_MEMBER = re.compile(r"^(?:\(?[A-Za-z0-9]{1,4}[.)]|[-\u2022*])\s")   # "(a) ", "1. ", "b) ", "- ", "\u2022 " : another member of the same list
 _EXAMPLE_LEAD = re.compile(r"^\s*(?:examples?(?:\s+include)?|for example|e\.g\.)\s*[:,]", re.IGNORECASE)
 
 
@@ -31,9 +32,15 @@ def _lead_in(item: dict) -> str:
         return parent
     passage = item.get("passage") or ""
     marker = passage.find(">>")
-    before = passage[:marker].rstrip() if marker > 0 else ""
-    last = before.splitlines()[-1].strip() if before else ""
-    return last if last.endswith(":") else ""
+    if marker <= 0:
+        return ""
+    for line in reversed(passage[:marker].rstrip().splitlines()[-40:]):
+        line = line.strip()
+        if line.endswith(":"):
+            return line                                   # the line that introduces the list this row belongs to
+        if not _LIST_MEMBER.match(line):
+            return ""                                     # ordinary text between: the row is not in a list
+    return ""
 
 
 def row_kind(item: dict) -> tuple[str, str]:
