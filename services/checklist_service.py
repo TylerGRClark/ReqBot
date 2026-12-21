@@ -395,7 +395,12 @@ def restrict_to_section(envelope: dict, section: str) -> dict:
     wanted = (section or "").strip().rstrip(".")
     if not wanted:
         return envelope
-    kept = [i for i in envelope.get("items", []) if str(i.get("source_ref") or "").strip().rstrip(".") == wanted or str(i.get("source_ref") or "").strip().startswith(wanted + ".")]
+    def _under(label) -> bool:
+        text = re.sub(r"\s*\(inferred\)\s*$", "", str(label or "").strip()).rstrip(".")
+        return text == wanted or text.startswith(wanted + ".")
+
+    # a row with a blank or tier-tag reference still has a paragraph, worked out from its quote into `citation`
+    kept = [i for i in envelope.get("items", []) if _under(i.get("source_ref")) or _under(i.get("citation"))]
     return {
         **envelope,
         "section": wanted,

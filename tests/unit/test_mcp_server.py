@@ -794,6 +794,19 @@ def test_generate_checklist_with_a_section_returns_only_that_paragraph_and_recou
     assert result["summary"] == {"total_items": 3, "items_requiring_review": 1, "items_with_flags": 1, "items_with_draft_question": 1, "items_in_whole_document": 6}
 
 
+def test_a_section_also_keeps_rows_whose_paragraph_was_worked_out_from_the_quote():
+    from services.checklist_service import restrict_to_section
+
+    envelope = {"items": [
+        {"source_ref": "", "citation": "2.4.1"},
+        {"source_ref": "(T-2)", "citation": "2.4.2 (inferred)"},
+        {"source_ref": "", "citation": "2.5"},
+        {"source_ref": "", "citation": ""},
+    ]}
+    kept = restrict_to_section(envelope, "2.4")["items"]
+    assert [i["citation"] for i in kept] == ["2.4.1", "2.4.2 (inferred)"]
+
+
 def test_generate_checklist_with_a_section_that_matches_nothing_says_so_instead_of_failing():
     from mcp_server import server
 
