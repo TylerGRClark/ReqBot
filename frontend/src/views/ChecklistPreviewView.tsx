@@ -107,7 +107,7 @@ export default function ChecklistPreviewView() {
                 </label>
               )}
 
-              {flaggedCount > 0 && (
+              {(flaggedCount > 0 || flaggedOnly) && (   // stays while the filter is on, so it can always be switched off
                 <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
                   <input
                     type="checkbox"

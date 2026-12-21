@@ -55,6 +55,19 @@ describe('context rows in the checklist preview', () => {
     expect(screen.getByText(/3 items/)).toBeTruthy()
   })
 
+  it('keeps the heads-up switch while it is on, even when hiding context rows removes its last match', async () => {
+    const noted = { ...item('B', 'Agreements.', 'context'), heads_up: ['Check this'] }
+    checklist.mockResolvedValue(envelope([item('A', 'The IG will inspect.', 'requirement'), noted]) as never)
+    show()
+    await waitFor(() => expect(screen.getByText('The IG will inspect.')).toBeTruthy())
+    fireEvent.click(screen.getByLabelText('Show headings and examples'))
+    fireEvent.click(screen.getByLabelText('Heads-up only'))
+    fireEvent.click(screen.getByLabelText('Show headings and examples'))   // hide them again: nothing flagged is left
+    expect(screen.getByLabelText('Heads-up only')).toBeTruthy()            // and the switch is still there to turn the filter off
+    fireEvent.click(screen.getByLabelText('Heads-up only'))
+    expect(screen.getByText('The IG will inspect.')).toBeTruthy()
+  })
+
   it('shows every row, with no toggle, for an older checklist that has no row kinds', async () => {
     checklist.mockResolvedValue(envelope([item('A', 'Agreements.'), item('B', 'The IG will inspect.')]) as never)
     show()
