@@ -57,6 +57,13 @@ RUN docling-tools models download -o /opt/reqbot/docling-models
 RUN python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2', allow_patterns=['*.json', '*.txt'])" \
     && HF_HUB_OFFLINE=1 python -c "from transformers import AutoTokenizer; AutoTokenizer.from_pretrained('sentence-transformers/all-MiniLM-L6-v2')"
 
+# The keyword-search (BM25) model's small word list, which fastembed otherwise fetches into /tmp on first use (index, ask, compare and evidence all load it). Kept in a fixed folder the
+# app reads at run time; the check fails the build if it cannot be loaded with no network.
+ENV FASTEMBED_CACHE_PATH=/opt/reqbot/fastembed
+RUN python -c "from fastembed import SparseTextEmbedding; SparseTextEmbedding(model_name='Qdrant/bm25')" \
+    && HF_HUB_OFFLINE=1 python -c "from fastembed import SparseTextEmbedding; list(SparseTextEmbedding(model_name='Qdrant/bm25').embed(['offline check']))" \
+    && chmod -R a+rX /opt/reqbot/fastembed
+
 # The app does not run as root: the entrypoint hands the data folder to an unprivileged user (uid 10001, home /root so existing Compose mounts keep working) and drops every
 # privilege before starting ReqBot. See docs/DEPLOYMENT.md, "The app runs as an unprivileged user".
 RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /usr/sbin/nologin reqbot \

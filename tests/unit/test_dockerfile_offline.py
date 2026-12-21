@@ -11,3 +11,9 @@ def test_the_chunker_tokenizer_is_downloaded_at_build_time_and_checked_offline()
 
 def test_the_tokenizer_is_fetched_before_the_cache_is_handed_to_the_unprivileged_user():
     assert DOCKERFILE.index("all-MiniLM-L6-v2") < DOCKERFILE.index("useradd")
+
+
+def test_the_keyword_search_model_is_bundled_in_a_fixed_folder_and_checked_offline():
+    assert "ENV FASTEMBED_CACHE_PATH=/opt/reqbot/fastembed" in DOCKERFILE
+    assert "SparseTextEmbedding(model_name='Qdrant/bm25')" in DOCKERFILE and "HF_HUB_OFFLINE=1 python -c \"from fastembed" in DOCKERFILE
+    assert DOCKERFILE.index("FASTEMBED_CACHE_PATH") < DOCKERFILE.index("useradd")
