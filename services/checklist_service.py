@@ -384,3 +384,32 @@ def generate(processed_dir: Path, doc_key: str, profile_name: str) -> dict:
         },
         "items": items,
     }
+
+
+def restrict_to_section(envelope: dict, section: str) -> dict:
+    """The same checklist envelope, keeping only the items under one paragraph (for example "2.4" keeps 2.4, 2.4.1, 2.4.1.3 but not 2.40 or 2.5).
+
+    A large publication's whole checklist can be hundreds of kilobytes, too much for an AI assistant to read when it only needs one section. The summary counts are
+    recomputed for the kept items and the envelope records the section, so nothing is presented as the whole document by mistake.
+    """
+    wanted = (section or "").strip().rstrip(".")
+    if not wanted:
+        return envelope
+    def _under(label) -> bool:
+        text = re.sub(r"\s*\(inferred\)\s*$", "", str(label or "").strip()).rstrip(".")
+        return text == wanted or text.startswith((wanted + ".", wanted + "("))
+
+    # a row with a blank or tier-tag reference still has a paragraph, worked out from its quote into `citation`
+    kept = [i for i in envelope.get("items", []) if _under(i.get("source_ref")) or _under(i.get("citation"))]
+    return {
+        **envelope,
+        "section": wanted,
+        "summary": {
+            "total_items": len(kept),
+            "items_requiring_review": sum(1 for i in kept if i.get("requires_human_review")),
+            "items_with_flags": sum(1 for i in kept if i.get("item_flags")),
+            "items_with_draft_question": sum(1 for i in kept if i.get("audit_question")),
+            "items_in_whole_document": len(envelope.get("items", [])),
+        },
+        "items": kept,
+    }

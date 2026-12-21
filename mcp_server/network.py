@@ -249,8 +249,8 @@ def _register(server: FastMCP, door: _Door) -> None:
         )
 
     @server.tool(name="generate_checklist", description=_describe(_stdio.generate_checklist))
-    async def generate_checklist(doc_key: str, profile: str = "cybersecurity", *, ctx: Context) -> dict:
-        return await door.call(ctx, "generate_checklist", _stdio.generate_checklist, doc_key=doc_key, profile=profile)
+    async def generate_checklist(doc_key: str, profile: str = "cybersecurity", section: str | None = None, *, ctx: Context) -> dict:
+        return await door.call(ctx, "generate_checklist", _stdio.generate_checklist, doc_key=doc_key, profile=profile, section=section)
 
 
 class _CodeAuth:

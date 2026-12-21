@@ -88,7 +88,7 @@ Running `reqbot mcp` manually waits for protocol input, not an interactive promp
 | `trace_requirement` | Required `requirement_id`; `include_context=false`. | Requirement payload, related citation matches, and optional source context. |
 | `compare_documents` | Required `doc_id_1`, `doc_id_2`, `topic`; `top_k=10`. | Exact or semantic comparison, with canonical source PDF names. |
 | `map_evidence` | Required `topic`; optional `document_ids`, `domain_tags`, `requirement_types`; `synthesize=false`, `top_k=10`. | Grouped requirements, source payloads, optional synthesis text, and warnings. |
-| `generate_checklist` | Required `doc_key`; `profile="cybersecurity"`. | Checklist envelope with provenance and review flags. |
+| `generate_checklist` | Required `doc_key`; `profile="cybersecurity"`; optional `section` (a paragraph number such as `"2.4"`). | Checklist envelope with provenance and review flags. With `section`, only the items under that paragraph, with the summary recomputed (a whole publication can be several hundred kilobytes). |
 
 `top_k` must be 1–100 where exposed. Search uses the configured `min_score`;
 it has no tool argument to override it. Search rewriting and HyDE are enabled

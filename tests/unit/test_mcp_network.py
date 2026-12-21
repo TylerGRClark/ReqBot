@@ -360,3 +360,14 @@ def test_the_cli_starts_the_door_only_with_http_and_passes_its_options():
         assert cmd_mcp(args) == 0
     run_net.assert_called_once_with(host="10.0.0.5", port=9001, allowed_hosts=["mcp.example.org"])
     run_stdio.assert_not_called()
+
+
+def test_the_checklist_tool_over_the_door_takes_an_optional_section_and_passes_it_on(door):
+    client, code = door
+    tools = {t["name"]: t for t in _rpc(client, "tools/list", token=code).json()["result"]["tools"]}
+    schema = tools["generate_checklist"]["inputSchema"]
+    assert "section" in schema["properties"] and "section" not in schema.get("required", [])
+    envelope = {"format": "reqbot-checklist", "summary": {}, "items": [{"id": "CHK-1", "source_ref": "2.4.1"}, {"id": "CHK-2", "source_ref": "2.5"}]}
+    with patch("mcp_server.server.checklist_service.generate", return_value=envelope):
+        failed, text = _call(client, code, "generate_checklist", {"doc_key": "docA", "section": "2.4"})
+    assert not failed and '"CHK-1"' in text and '"CHK-2"' not in text

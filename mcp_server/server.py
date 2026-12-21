@@ -248,17 +248,22 @@ def map_evidence(
 
 
 @mcp.tool()
-def generate_checklist(doc_key: str, profile: str = "cybersecurity") -> dict:
+def generate_checklist(doc_key: str, profile: str = "cybersecurity", section: str | None = None) -> dict:
     """Generate a source-backed compliance checklist for one indexed document.
 
-    Returns the full checklist envelope from checklist_service.generate(): items
+    Returns the checklist envelope from checklist_service.generate(): items
     carry a stable CHK- id, source_quote/source_ref provenance, confidence, review
     flags/reasons, and the profile that produced them. No file export (CSV/JSON/
     Markdown/XLSX) and no assessor-field editing over MCP -- use the CLI/API/GUI
     export paths for that.
+
+    A whole publication can be hundreds of kilobytes. Pass section (a paragraph
+    number such as "2.4") to get only the items under that paragraph, with the
+    summary recomputed for them; the result says which section it holds.
     """
     cfg = _config.load()
-    return checklist_service.generate(cfg.processed_dir_path(), doc_key, profile)
+    envelope = checklist_service.generate(cfg.processed_dir_path(), doc_key, profile)
+    return checklist_service.restrict_to_section(envelope, section) if section else envelope
 
 
 def run() -> None:
