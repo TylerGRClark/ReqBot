@@ -6,7 +6,7 @@ import type { ChecklistEnvelope, ChecklistItem } from '../api/types'
 import AppShell from '../components/AppShell'
 import LoadingSpinner from '../components/LoadingSpinner'
 import ErrorBanner from '../components/ErrorBanner'
-import ChecklistTable, { needsAttention } from '../components/ChecklistTable'
+import ChecklistTable, { isContext, needsAttention } from '../components/ChecklistTable'
 import ExportButtonGroup from '../components/ExportButtonGroup'
 import JobAction from '../components/JobAction'
 
@@ -19,6 +19,7 @@ export default function ChecklistPreviewView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [flaggedOnly, setFlaggedOnly] = useState(false)
+  const [showContext, setShowContext] = useState(false) // headings and example lines stay out of the table until asked for
   const [reloadTick, setReloadTick] = useState(0) // bumped when draft questions finish, so the table shows them
 
   useEffect(() => {
@@ -37,8 +38,10 @@ export default function ChecklistPreviewView() {
   }, [docId, profile, reloadTick])
 
   const items: ChecklistItem[] = data?.items ?? []
-  const displayItems = flaggedOnly ? items.filter(needsAttention) : items
-  const flaggedCount = items.filter(needsAttention).length
+  const contextCount = items.filter(isContext).length
+  const shownItems = showContext ? items : items.filter(i => !isContext(i))
+  const displayItems = flaggedOnly ? shownItems.filter(needsAttention) : shownItems
+  const flaggedCount = shownItems.filter(needsAttention).length
 
   return (
     <AppShell>
@@ -79,13 +82,30 @@ export default function ChecklistPreviewView() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-gray-500">
-                {data.summary.total_items} item{data.summary.total_items !== 1 ? 's' : ''}
+                {shownItems.length} item{shownItems.length !== 1 ? 's' : ''}
+                {contextCount > 0 && !showContext && (
+                  <span className="ml-2 text-gray-400">
+                    · {contextCount} heading{contextCount !== 1 ? 's' : ''} and example{contextCount !== 1 ? 's' : ''} hidden
+                  </span>
+                )}
                 {flaggedCount > 0 && (
                   <span className="ml-2 text-amber-700">
                     · {flaggedCount} with a heads-up
                   </span>
                 )}
               </p>
+
+              {contextCount > 0 && (
+                <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showContext}
+                    onChange={e => setShowContext(e.target.checked)}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  Show headings and examples
+                </label>
+              )}
 
               {flaggedCount > 0 && (
                 <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">

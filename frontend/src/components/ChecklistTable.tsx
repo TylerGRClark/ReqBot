@@ -19,6 +19,11 @@ function headsUp(item: ChecklistItem): string[] {
   return [...(item.item_flags ?? []), ...item.review_reasons.filter(r => r !== 'low-confidence')]
 }
 
+/** A heading, lead-in or example line the checklist keeps for completeness but does not count as a requirement (format 1.4). Older saved checklists have no row_kind: every row counts. */
+export function isContext(item: ChecklistItem): boolean {
+  return item.row_kind === 'context'
+}
+
 /** A row worth a second look: it has a heads-up note. Low confidence alone does not count (it is true of nearly every row and separates nothing). */
 export function needsAttention(item: ChecklistItem): boolean {
   return headsUp(item).length > 0
