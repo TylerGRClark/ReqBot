@@ -291,6 +291,8 @@ export interface ChecklistItem {
   passage?: string
   item_flags?: string[]
   heads_up?: string[] // plain-English notes on what to double-check (checklist format 1.3); absent in older saved envelopes
+  row_kind?: 'requirement' | 'context' // checklist format 1.4: a heading, lead-in or example line is `context`; absent in older saved envelopes (treated as a requirement)
+  context_reason?: string // 'heading' or 'example', on context rows
   audit_question: string
   status: string
   assessor_notes: string
@@ -305,7 +307,7 @@ export interface ChecklistEnvelope {
   generator: { tool: string; command: string }
   document: { document_id: string; source_pdf: string }
   profile: string
-  summary: { total_items: number; items_requiring_review: number; items_with_flags?: number }
+  summary: { total_items: number; items_requiring_review: number; items_with_flags?: number; context_rows?: number }
   items: ChecklistItem[]
 }
 
