@@ -96,3 +96,8 @@ def test_a_reply_over_the_size_cap_becomes_a_readable_tool_error_not_a_cut_off_a
 def test_a_large_but_normal_checklist_reply_gets_through():
     [r] = _run({"req": {"body": _call("search_requirements")}, "upstream": "x" * (7 * 1024 * 1024)})
     assert r["status"] == 200 and len(r["body"]["data"]) == 7 * 1024 * 1024   # the stand-in hands back the raw bytes it was given
+
+
+def test_an_empty_batch_with_an_oversized_reply_is_still_answered_not_crashed():
+    [r] = _run({"req": {"body": "[]"}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
+    assert r["status"] == 502 and "REPLY_TOO_LARGE" in json.loads(r["body"])["error"]["message"]

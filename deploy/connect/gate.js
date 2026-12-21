@@ -74,7 +74,7 @@ async function gate(r) {
             r.return(200, JSON.stringify({jsonrpc: '2.0', id: msgs[0].id, result: {isError: true, content: [{type: 'text', text: '[REPLY_TOO_LARGE] This answer is larger than this connection allows (' + Math.round(MAX_REPLY / 1048576) + ' MB). Ask for less: for a checklist, pass a section (for example section "2.4"); for a search, lower the number of results or name one document.'}]}}));
             return;
         }
-        reply(r, 502, msgs[0].id, -32603, 'REPLY_TOO_LARGE: reply too large for this connection');
+        reply(r, 502, msgs[0] && msgs[0].id, -32603, 'REPLY_TOO_LARGE: reply too large for this connection');
         return;
     }
     r.headersOut['Content-Type'] = rep.headersOut['Content-Type'] || 'application/json';
