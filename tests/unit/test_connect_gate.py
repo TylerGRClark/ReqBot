@@ -86,6 +86,24 @@ def test_the_deployer_can_change_the_tool_list_with_one_setting():
     assert yes["status"] == 200 and no["status"] == 403
 
 
-def test_a_reply_over_the_size_cap_becomes_a_plain_error_not_a_cut_off_answer():
-    [r] = _run({"req": {"body": _call("search_requirements")}, "upstream": "x" * (2 * 1024 * 1024 + 1)})
-    assert r["status"] == 502 and json.loads(r["body"])["error"]["code"] == -32603 and "(too large)" in r["vars"]["tool"]
+def test_a_reply_over_the_size_cap_becomes_a_readable_tool_error_not_a_cut_off_answer():
+    [r] = _run({"req": {"body": _call("search_requirements")}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
+    body = json.loads(r["body"])
+    assert r["status"] == 200 and body["result"]["isError"] is True and "(too large)" in r["vars"]["tool"]
+    assert "REPLY_TOO_LARGE" in body["result"]["content"][0]["text"] and "section" in body["result"]["content"][0]["text"]
+
+
+def test_a_large_but_normal_checklist_reply_gets_through():
+    [r] = _run({"req": {"body": _call("search_requirements")}, "upstream": "x" * (7 * 1024 * 1024)})
+    assert r["status"] == 200 and len(r["body"]["data"]) == 7 * 1024 * 1024   # the stand-in hands back the raw bytes it was given
+
+
+def test_an_empty_batch_with_an_oversized_reply_is_still_answered_not_crashed():
+    [r] = _run({"req": {"body": "[]"}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
+    assert r["status"] == 502 and "REPLY_TOO_LARGE" in json.loads(r["body"])["error"]["message"]
+
+
+def test_the_readable_too_large_error_always_carries_an_id():
+    call = json.dumps({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "search_requirements", "arguments": {}}})   # no id
+    [r] = _run({"req": {"body": call}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
+    assert "id" in json.loads(r["body"]) and json.loads(r["body"])["id"] is None
