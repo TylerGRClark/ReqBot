@@ -69,7 +69,7 @@ Only RS256 tokens are accepted, and a token must carry an expiry, the right issu
 - Only people your sign-in service lets through, and (if you set `CONNECT_ALLOWED`) only the people or domains you list, can ask anything. No token, an expired or forged token, or the wrong audience gets nothing.
 - Only the tools you list can be called, and the tool list a client is shown matches. The default leaves out `generate_checklist`, whose replies are large; add it to `REQBOT_CONNECT_TOOLS` if you want it.
 - Every tool is read-only: nothing can add, change or delete a document, start a job or read a setting.
-- Requests are limited to 120 a minute per caller address with a burst of 40, a request body to 64 KB, and a reply to 2 MB (a bigger reply becomes a plain error, never a cut-off answer).
+- Requests are limited to 120 a minute per caller address with a burst of 40, a request body to 64 KB, and a reply to 12 MB (a bigger reply becomes a readable `REPLY_TOO_LARGE` error that tells the assistant to ask for less, never a cut-off answer; the limit is `MAX_REPLY` in `gate.js`, kept below `subrequest_output_buffer_size` in the nginx template).
 - It does **not** give different people different documents. Everyone who gets in sees the whole library. It does not encrypt traffic (your gateway or tunnel does that) and it is not a substitute for your own network team's review.
 - The log (`docker compose logs connect-front`) shows the person, the tool name, sizes and timing. It never holds a token or the question text.
 

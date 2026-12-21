@@ -4,10 +4,11 @@
 // Methods the server does not offer get the standard JSON-RPC "Method not found" (-32601) answer, NOT a plain HTTP error:
 // AI tools first try newer-protocol calls (such as "server/discover") and fall back when told "not found"; some of them
 // give up and remember the failure if they are told "forbidden" instead.
-// A reply larger than MAX_REPLY is replaced by a plain error so a client is never handed a half-cut answer.
+// A reply larger than MAX_REPLY is replaced by a plain, readable error (code REPLY_TOO_LARGE) so a client is never handed a half-cut answer.
+// MAX_REPLY must stay below connect.conf.template's subrequest_output_buffer_size, or nginx fails first with a bare "Bad Gateway".
 var DEFAULT_TOOLS = ['get_status', 'list_documents', 'search_requirements', 'trace_requirement', 'compare_documents', 'map_evidence'];
 var ALLOWED_METHODS = ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call'];
-var MAX_REPLY = 2 * 1024 * 1024;
+var MAX_REPLY = 12 * 1024 * 1024;   // a whole 2,000-row checklist is about 6 MB; most replies are far smaller
 
 function allowedTools() {
     var env = (typeof process !== 'undefined' && process.env && process.env.REQBOT_CONNECT_TOOLS) || '';
@@ -67,7 +68,13 @@ async function gate(r) {
     var buf = rep.responseBuffer;
     if (buf && buf.length > MAX_REPLY) {
         r.variables.tool = r.variables.tool + ' (too large)';
-        reply(r, 502, msgs[0].id, -32603, 'reply too large for this connection');
+        if (msgs.length === 1 && msgs[0].method === 'tools/call') {
+            // an answer the assistant can read and act on (a tool error result), not a transport failure it can only call "Bad Gateway"
+            r.headersOut['Content-Type'] = 'application/json';
+            r.return(200, JSON.stringify({jsonrpc: '2.0', id: msgs[0].id, result: {isError: true, content: [{type: 'text', text: '[REPLY_TOO_LARGE] This answer is larger than this connection allows (' + Math.round(MAX_REPLY / 1048576) + ' MB). Ask for less: for a checklist, pass a section (for example section "2.4"); for a search, lower the number of results or name one document.'}]}}));
+            return;
+        }
+        reply(r, 502, msgs[0].id, -32603, 'REPLY_TOO_LARGE: reply too large for this connection');
         return;
     }
     r.headersOut['Content-Type'] = rep.headersOut['Content-Type'] || 'application/json';
