@@ -114,7 +114,7 @@ def parse(answer: str, n: int) -> list[str] | None:
     return [got[i] for i in range(1, n + 1)]
 
 
-def ollama_chat(prompt: str, *, model: str, ollama_url: str, timeout: int = 600) -> str:
+def ollama_chat(prompt: str, *, model: str, ollama_url: str, timeout: int = 600, headers: dict | None = None) -> str:
     """One answer from Ollama /api/chat with thinking off; a model that refuses the `think` field is asked again without it. Request errors are
     retried MAX_RETRIES times with backoff; then the error is raised (requests errors are OSError subclasses)."""
     import requests
@@ -125,10 +125,11 @@ def ollama_chat(prompt: str, *, model: str, ollama_url: str, timeout: int = 600)
         body = {"model": model, "stream": False, "think": False, "messages": [{"role": "user", "content": prompt}],
                 "options": {"temperature": 0, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT}}
         try:
-            resp = requests.post(url, json=body, timeout=timeout)
+            extra = {"headers": headers} if headers else {}
+            resp = requests.post(url, json=body, timeout=timeout, **extra)
             if resp.status_code == 400 and "think" in resp.text.lower():
                 body.pop("think")
-                resp = requests.post(url, json=body, timeout=timeout)
+                resp = requests.post(url, json=body, timeout=timeout, **extra)
             resp.raise_for_status()
             return ((resp.json() or {}).get("message") or {}).get("content") or ""  # an answer without content counts as unparseable, not as a crash
         except requests.RequestException as e:
@@ -176,13 +177,13 @@ def check_connection(client, model: str) -> None:
         log.warning("Model '%s' is not in the server's list: %s", model, sorted(names))
 
 
-def check_server(ollama_url: str, model: str, timeout: int = 10) -> None:
+def check_server(ollama_url: str, model: str, timeout: int = 10, headers: dict | None = None) -> None:
     """Before labeling: raise RuntimeError when the model server cannot be reached (as the deleted list-writing step did), so a run with the server down fails at once with
     a clear message instead of writing an empty extraction file; a model the server does not list only gets a warning (its name may be spelled with a tag)."""
     import requests
 
     try:
-        resp = requests.get(f"{ollama_url.rstrip('/')}/api/tags", timeout=timeout)
+        resp = requests.get(f"{ollama_url.rstrip('/')}/api/tags", timeout=timeout, **({"headers": headers} if headers else {}))
         resp.raise_for_status()
         names = {m.get("name") for m in (resp.json() or {}).get("models") or [] if isinstance(m, dict)}
     except requests.RequestException as e:
@@ -400,10 +401,18 @@ def run(chunks_jsonl: str, output_dir: str, *, model: str, ollama_url: str = "",
     if call is None:
         cfg = config.load()
         connection = model_gateway.connection_for(cfg, "labeling", ollama_url)
-        if connection.name == "ollama":
-            check_server(ollama_url, model)
+        if connection.kind == "ollama":
+            # the default server, or another Ollama server: the same request (context size, no thinking) with that server's address, key and time limit
+            named = connection.name != "ollama"
+            url, limit = (connection.base_url, connection.timeout) if named else (ollama_url, timeout)
+            key = connection.api_key()
+            headers = {"Authorization": f"Bearer {key}"} if key else None
+            check_server(url, model, headers=headers)
+            if named:
+                ledger_model = f"{connection.name}\n{url}\n{model}"
+
             def call(prompt):
-                return ollama_chat(prompt, model=model, ollama_url=ollama_url, timeout=timeout)
+                return ollama_chat(prompt, model=model, ollama_url=url, timeout=limit, headers=headers)
         else:
             client = model_gateway.client_for(cfg, "labeling", ollama_url)
             check_connection(client, model)

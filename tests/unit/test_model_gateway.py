@@ -320,3 +320,15 @@ def test_a_job_needs_nothing_from_ollama_for_work_that_moved():
 
     assert job_service._moved(_cfg(LOCAL_V1, {"labeling": "gate"}), "labeling") is True
     assert job_service._moved(_cfg(), "labeling") is False
+
+
+def test_labeling_on_another_ollama_server_uses_the_same_request_with_its_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("G_KEY", "k")
+    cfg = _cfg({"gpu": {"type": "ollama", "base_url": "http://gpu:11434", "api_key_env": "G_KEY", "timeout": 30}}, {"labeling": "gpu"})
+    tags = _reply(body={"models": [{"name": "m"}]})
+    chat = _reply(body={"message": {"content": '[{"id": 1, "label": "DUTY"}]'}})
+    with patch("requests.get", return_value=tags) as get, patch("requests.post", return_value=chat) as post:
+        _label(tmp_path, monkeypatch, cfg)
+    assert get.call_args.args[0] == "http://gpu:11434/api/tags" and get.call_args.kwargs["headers"] == {"Authorization": "Bearer k"}
+    assert post.call_args.args[0] == "http://gpu:11434/api/chat" and post.call_args.kwargs["timeout"] == 30.0
+    assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer k"} and post.call_args.kwargs["json"]["options"]["num_ctx"] == 8192
