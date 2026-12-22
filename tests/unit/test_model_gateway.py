@@ -332,3 +332,11 @@ def test_labeling_on_another_ollama_server_uses_the_same_request_with_its_key(tm
     assert get.call_args.args[0] == "http://gpu:11434/api/tags" and get.call_args.kwargs["headers"] == {"Authorization": "Bearer k"}
     assert post.call_args.args[0] == "http://gpu:11434/api/chat" and post.call_args.kwargs["timeout"] == 30.0
     assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer k"} and post.call_args.kwargs["json"]["options"]["num_ctx"] == 8192
+
+
+def test_label_batch_without_a_ledger_name_keys_by_the_model_as_before():
+    from pipeline import clause_labeling as cl
+
+    batch = {"batch_id": 1, "chunk_ids": [1], "clause_keys": ["1:0"], "clauses": []}
+    rec = cl.label_batch(batch, "p", model="m", call=lambda _prompt: "[]")
+    assert rec["input_hash"] == cl.input_hash("m", "p")

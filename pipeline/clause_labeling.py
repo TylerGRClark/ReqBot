@@ -232,7 +232,7 @@ def label_batch(batch: dict, prompt: str, *, model: str, call, ledger_model: str
     """Ledger record for one batch. `call(prompt) -> str` asks the model; an OSError from it (a request error after backoff) makes the batch `failed`."""
     n = len(batch["clauses"])
     rec = {"batch_id": batch["batch_id"], "chunk_ids": batch["chunk_ids"], "clause_keys": batch["clause_keys"], "model": model, "prompt_sha": PROMPT_SHA256,
-           "input_hash": input_hash(ledger_model, prompt), "raw_answer": "", "attempts": 0, "labels": None, "status": STATUS_FAILED}
+           "input_hash": input_hash(ledger_model or model, prompt), "raw_answer": "", "attempts": 0, "labels": None, "status": STATUS_FAILED}
     answers = []
     for _ in range(ATTEMPTS):
         rec["attempts"] += 1
