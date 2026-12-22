@@ -498,3 +498,70 @@ def test_search_uses_keywords_only_while_the_index_is_from_another_source(monkey
     post.assert_not_called()                                                   # nothing was embedded or generated
     assert [leg.using for leg in qdrant.query_points.call_args.kwargs["prefetch"]] == ["sparse"]
     assert gw.KEYWORD_ONLY_WARNING in result["warnings"]
+
+
+# -- status and setup --------------------------------------------------------------------------------
+
+ALL_JOBS = {role: "gate" for role in ("embedding", "labeling", "rewrite", "synthesis", "questions", "criticality", "titles")}
+
+
+def test_probe_says_what_happened_without_the_key_or_the_exception_text(monkeypatch):
+    conn = gw.Connection("g", "openai", "http://secret-host/v1", "G_KEY")
+    monkeypatch.delenv("G_KEY", raising=False)
+    assert gw.probe(conn)[:2] == (False, "The environment variable G_KEY with its key is not set.")
+    monkeypatch.setenv("G_KEY", "s3cret")
+    for reply, ok in ((_reply(body={"data": [{"id": "a"}]}), True), (_reply(401), False), (_reply(404), True), (_reply(500), False), (_reply(429), True)):
+        with patch("requests.get", return_value=reply):
+            answered, sentence, _ = gw.probe(conn)
+        assert answered is ok and "s3cret" not in sentence and "secret-host" not in sentence
+    with patch("requests.get", side_effect=requests.ConnectionError("to http://secret-host with s3cret")):
+        assert gw.probe(conn) == (False, "It did not answer.", None)
+
+
+def test_the_report_names_each_server_and_which_jobs_still_use_ollama():
+    cfg = _cfg(LOCAL_V1, {"embedding": "gate", "rewrite": "gate"})
+    cfg.synthesis_backend = "local"
+    with patch("requests.get", return_value=_reply(body={"data": [{"id": "a"}]})):
+        report = gw.server_report(cfg)
+    [server] = report["connections"]
+    assert server["host"] == "models" and server["jobs"] == ["rewrite", "embedding"] and server["reachable"]
+    assert "labeling" in report["ollama_jobs"] and "rewrite" not in report["ollama_jobs"] and "hyde" not in report["ollama_jobs"]
+    assert gw.server_report(_cfg(LOCAL_V1, {"rewrite": "s3cret-value"}))["error"] == gw.SETTINGS_ERROR   # the bad value is logged, never shown
+
+
+def test_status_with_nothing_moved_is_unchanged_apart_from_the_new_fields(tmp_path):
+    from services import status_service
+
+    with patch("requests.get", side_effect=requests.ConnectionError()):
+        result = status_service.check("http://o", "http://q", tmp_path, {}, cfg=_cfg())
+    assert result["ollama_needed"] is True and result["connections"] == [] and result["settings_error"] == ""
+
+
+def test_setup_is_ready_without_ollama_when_every_model_job_moved(tmp_path):
+    from services import setup_service
+
+    cfg = _cfg(LOCAL_V1, ALL_JOBS)
+    cfg.synthesis_backend, cfg.questions_model = "local", None
+    values = {"ollama_url": "http://nowhere:9", "qdrant_url": "http://q", "embedding_model": "e", "default_model": "m", "synthesis_model": "m", "synthesis_backend": "local"}
+
+    def get(url, **_kw):
+        if url.startswith("http://models"):
+            return _reply(body={"data": [{"id": "e:latest"}, {"id": "m"}]})
+        assert url.startswith("http://q"), "Ollama must not be asked"
+        return _reply(body={"result": {"collections": []}})
+
+    with patch("requests.get", side_effect=get):
+        result = setup_service.run_check(values, tmp_path, "qwen2.5:14b", cfg=cfg)
+    assert result["ready"] is True and result["ollama"]["needed"] is False
+    assert {m["role"]: m["server"] for m in result["models"]}["embedding"] == "gate"
+    assert next(m for m in result["models"] if m["role"] == "questions")["installed"] is False   # optional, not listed there
+
+
+def test_the_outside_connector_hears_only_yes_or_no_about_model_servers():
+    from mcp_server import network
+
+    full = {"ollama": {"reachable": False}, "qdrant": {"reachable": True, "collections": []}, "processed_documents": [], "ollama_needed": False,
+            "connections": [{"name": "secret-name", "host": "secret-host", "reachable": True, "message": "OK", "jobs": ["embedding"]}]}
+    with patch.object(network._stdio, "get_status", return_value=full):
+        public = network.public_status()
+    assert public["model_servers"] == {"reachable": True, "local_needed": False} and "secret" not in str(public)

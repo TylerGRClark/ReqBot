@@ -38,11 +38,19 @@ export default function SystemHealthPanel({ data }: Props) {
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Services</p>
       </div>
       <div className="px-5">
-        <StatusRow
-          name="Ollama"
-          ok={data.ollama.reachable}
-          detail={data.ollama.reachable ? modelList : `Unreachable — ${data.ollama_url}`}
-        />
+        {data.settings_error && <StatusRow name="Model connection settings" ok={false} detail={data.settings_error} />}
+        {(data.connections ?? []).map(c => (
+          <StatusRow key={c.name} name={`Model server: ${c.name}`} ok={c.reachable} detail={`${c.host}. ${c.message} Used for: ${c.jobs.join(', ')}.`} />
+        ))}
+        {data.ollama_needed === false ? (
+          <p className="py-3 text-xs text-gray-400">Ollama is not needed: every model job uses another server.</p>
+        ) : (
+          <StatusRow
+            name="Ollama"
+            ok={data.ollama.reachable}
+            detail={data.ollama.reachable ? modelList : `Unreachable — ${data.ollama_url}`}
+          />
+        )}
         <StatusRow
           name="Qdrant"
           ok={data.qdrant.reachable}

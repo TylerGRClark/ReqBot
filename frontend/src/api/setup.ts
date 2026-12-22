@@ -18,10 +18,13 @@ const modelSchema = z.object({
   needed_for: z.string(),
   required: z.boolean(),
   installed: z.boolean().nullable(), // null: the model machine could not be asked
+  server: z.string().optional(), // the model server this job was moved to; empty or absent = Ollama
 })
 
 const checkSchema = z.object({
-  ollama: z.object({ url: z.string(), ok: z.boolean(), message: z.string(), models: z.array(z.string()) }),
+  ollama: z.object({ url: z.string(), ok: z.boolean(), message: z.string(), models: z.array(z.string()), needed: z.boolean().optional() }),
+  connections: z.array(z.object({ name: z.string(), host: z.string(), reachable: z.boolean(), message: z.string(), jobs: z.array(z.string()) })).optional(),
+  settings_error: z.string().optional(),
   qdrant: z.object({ url: z.string(), ok: z.boolean(), message: z.string() }),
   models: z.array(modelSchema),
   folder: z.object({ path: z.string(), exists: z.boolean(), writable: z.boolean(), message: z.string() }),

@@ -322,6 +322,14 @@ export interface ProfilesResponse {
  * points is number | string because Qdrant returns "?" when the count
  * is unavailable (collection detail request fails).
  */
+export interface ModelServer {
+  name: string
+  host: string
+  reachable: boolean
+  message: string
+  jobs: string[]
+}
+
 export interface StatusResponse {
   ollama_url: string
   qdrant_url: string
@@ -334,6 +342,10 @@ export interface StatusResponse {
     collections: Array<{ name: string; points: number | string }>
   }
   processed_documents: Array<{ path: string; count: number }>
+  /** Other model servers in use (none by default), whether the local one is still needed, and any mistake in those settings. */
+  connections?: ModelServer[]
+  ollama_needed?: boolean
+  settings_error?: string
   /** Which model ReqBot is actually configured to use per role — distinct from
    *  ollama.models above, which is just what's installed on the server. */
   configured_models: {

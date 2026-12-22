@@ -184,6 +184,75 @@ def embedding_tag(cfg, ollama_url: str | None = None) -> str:
     return server_tag(connection_for(cfg, "embedding", ollama_url))
 
 
+PROBE_TIMEOUT_SECONDS = 5.0
+SETTINGS_ERROR = "The model connection settings (connections, role_connections) are wrong. The server's log says which one."
+
+
+def jobs_in_use(cfg) -> dict[str, Connection]:
+    """{job: connection} for every job this configuration can run. `hyde` is listed only when it differs from `rewrite`; `synthesis` only when answers are written by a
+    model server (backend "local"). Raises ValueError when the settings are wrong."""
+    jobs: dict[str, Connection] = {}
+    for role in ROLES:
+        if role == "synthesis" and getattr(cfg, "synthesis_backend", "local") != "local":
+            continue
+        connection = connection_for(cfg, role)
+        if role == "hyde" and connection == jobs.get("rewrite"):
+            continue
+        jobs[role] = connection
+    return jobs
+
+
+def probe(connection: Connection) -> tuple[bool, str, list[str] | None]:
+    """(answers, one plain sentence, the server's model names or None when it lists none). Sends no document text. The sentence never carries a key or an exception's own
+    text: it is shown in a browser."""
+    import requests
+
+    try:
+        key = connection.api_key()
+    except RuntimeError:
+        return False, f"The environment variable {connection.api_key_env} with its key is not set.", None
+    path = "/api/tags" if connection.kind == "ollama" else "/models"
+    try:
+        resp = requests.get(connection.base_url + path, headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=PROBE_TIMEOUT_SECONDS, allow_redirects=False)
+    except requests.RequestException:
+        return False, "It did not answer.", None
+    if resp.status_code in (401, 403):
+        return False, "It refused the key.", None
+    if resp.status_code in (404, 405):
+        return True, "It answers, but does not list its models.", None
+    if resp.status_code == 429:
+        return True, "It answers, but is limiting requests just now.", None
+    if resp.status_code >= 300:
+        return False, f"It answered with an error (HTTP {resp.status_code}).", None
+    try:
+        data = resp.json()
+        rows = data.get("models" if connection.kind == "ollama" else "data") or []
+        names = [str(r.get("name" if connection.kind == "ollama" else "id")) for r in rows if isinstance(r, dict)]
+    except (ValueError, AttributeError, TypeError):
+        return False, "The address answers, but not like a model server.", None
+    return True, f"OK ({len(names)} model{'s' if len(names) != 1 else ''} listed)", names or None
+
+
+def server_report(cfg) -> dict:
+    """What the status and setup screens need: {"ollama_jobs": [...], "connections": [{name, host, reachable, message, jobs, models}], "error": str}."""
+    try:
+        jobs = jobs_in_use(cfg)
+    except ValueError as e:
+        log.warning("Model connection settings: %s", e)                   # the detail stays on the server; a screen gets a fixed sentence
+        return {"ollama_jobs": [], "connections": [], "error": SETTINGS_ERROR}
+    others: dict[str, list[str]] = {}
+    connections: dict[str, Connection] = {}
+    for job, connection in jobs.items():
+        if connection.name != "ollama":
+            others.setdefault(connection.name, []).append(job)
+            connections[connection.name] = connection
+    report = []
+    for name, job_list in others.items():
+        ok, message, names = probe(connections[name])
+        report.append({"name": name, "host": urlsplit(connections[name].base_url).netloc, "reachable": ok, "message": message, "jobs": job_list, "models": names})
+    return {"ollama_jobs": [j for j, c in jobs.items() if c.name == "ollama"], "connections": report, "error": ""}
+
+
 class OpenAIClient:
     """The few calls ReqBot makes, over the OpenAI-style HTTP API. Errors are requests exceptions, so call sites' retry handling applies."""
 

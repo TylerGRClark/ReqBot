@@ -23,6 +23,7 @@ def get_status() -> dict:
                 "rewrite": cfg.rewrite_model,
                 "synthesis": cfg.synthesis_model,
             },
+            cfg=cfg,
         )
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))

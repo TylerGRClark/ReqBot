@@ -39,6 +39,7 @@ def get_status() -> dict:
             "rewrite": cfg.rewrite_model,
             "synthesis": cfg.synthesis_model,
         },
+        cfg=cfg,
     )
 
 
