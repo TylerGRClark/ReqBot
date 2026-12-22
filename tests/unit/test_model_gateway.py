@@ -480,3 +480,21 @@ def test_search_and_compare_embed_on_the_embedding_connection(monkeypatch):
         ollama_client = _search(monkeypatch, _cfg(LOCAL_V1, {"embedding": "gate"}), no_rewrite=True, hyde=False)
     ollama_client.embed.assert_not_called()
     assert post.call_args.args[0] == "http://models/v1/embeddings"
+
+
+def test_search_uses_keywords_only_while_the_index_is_from_another_source(monkeypatch):
+    import numpy as np
+
+    from core import ask
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"embedding": "gate"}))
+    qdrant = _qdrant({"embedding_model": "nomic-embed-text"})                  # built by the default server, not rebuilt yet
+    qdrant.query_points.return_value.points = []
+    sparse = MagicMock()
+    sparse.embed.side_effect = lambda *_: iter([MagicMock(indices=np.array([0]), values=np.array([1.0]))])
+    with patch("core.ask.QdrantClient", return_value=qdrant), patch("core.ask.ollama.Client"), patch("core.ask.SparseTextEmbedding", return_value=sparse), \
+            patch("requests.post") as post:
+        result = ask.retrieve("access control", no_rewrite=True, hyde=True, embedding_model="nomic-embed-text")
+    post.assert_not_called()                                                   # nothing was embedded or generated
+    assert [leg.using for leg in qdrant.query_points.call_args.kwargs["prefetch"]] == ["sparse"]
+    assert gw.KEYWORD_ONLY_WARNING in result["warnings"]

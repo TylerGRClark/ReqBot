@@ -150,18 +150,38 @@ def ollama_target(conn: Connection, ollama_url: str) -> tuple[str, dict | None]:
     return (ollama_url if conn.name == "ollama" else conn.base_url), ({"Authorization": f"Bearer {key}"} if key else None)
 
 
-def refuse_mixed_index(qdrant, collection: str, model: str, tag: str) -> None:
-    """Stop before adding vectors to a collection built by another model server or model: numbers from different sources do not compare, and search would degrade without
-    saying so. Applies only when this run or the stored points use a non-default server (the default path behaves as before). Rebuild with `reqbot reindex`."""
-    points = qdrant.scroll(collection_name=collection, limit=64, with_payload=["embedding_model", "embedding_server"], with_vectors=False)[0]
+KEYWORD_ONLY_WARNING = ("The search index was built by a different embedding model or server than the one now configured, so this search used keywords only. "
+                        "Run `reqbot reindex` to rebuild the index.")
+
+
+def other_source(qdrant, collection: str, model: str, tag: str) -> tuple[str, str] | None:
+    """(model, server tag) of stored vectors that did not come from `model` on server `tag`, or None when they match. Numbers from different sources do not compare.
+    Only judged when this run or the stored points use a non-default server: the default path behaves as before (a model change there is only warned about)."""
+    try:
+        points = qdrant.scroll(collection_name=collection, limit=64, with_payload=["embedding_model", "embedding_server"], with_vectors=False)[0]
+    except Exception as e:  # noqa: BLE001 -- the search or upsert that follows reports a missing or unreachable index itself
+        log.debug("Could not read the source of '%s': %s", collection, e)
+        return None
     for point in points:
         payload = point.payload or {}
         stored_tag = payload.get("embedding_server", "")
         stored_model = payload.get("embedding_model") or "nomic-embed-text"   # points indexed before the field existed
         if (tag or stored_tag) and (stored_tag, stored_model) != (tag, model):
-            raise RuntimeError(
-                f"The index '{collection}' was built with {stored_model} on {stored_tag or 'the default Ollama server'}, but this run would add vectors from {model} on "
-                f"{tag or 'the default Ollama server'}. Vectors from different models do not compare: run `reqbot reindex` to rebuild the whole index with one.")
+            return stored_model, stored_tag
+    return None
+
+
+def refuse_mixed_index(qdrant, collection: str, model: str, tag: str) -> None:
+    """Stop before adding vectors to a collection built by another model server or model: search would degrade without saying so."""
+    found = other_source(qdrant, collection, model, tag)
+    if found:
+        raise RuntimeError(
+            f"The index '{collection}' was built with {found[0]} on {found[1] or 'the default Ollama server'}, but this run would add vectors from {model} on "
+            f"{tag or 'the default Ollama server'}. Vectors from different models do not compare: run `reqbot reindex` to rebuild the whole index with one.")
+
+
+def embedding_tag(cfg, ollama_url: str | None = None) -> str:
+    return server_tag(connection_for(cfg, "embedding", ollama_url))
 
 
 class OpenAIClient:

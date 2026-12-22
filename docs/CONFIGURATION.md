@@ -228,7 +228,8 @@ Naming any other job is an error. **Criticality needs token probabilities**, whi
 ### Moving embeddings
 
 Embeddings turn text into the numbers the search index is built from, and numbers from different models or servers do not compare. So moving `embedding` means
-rebuilding the whole index: set `role_connections.embedding` and `embedding_model`, then run `reqbot reindex`. The old index keeps serving until the new one is complete.
+rebuilding the whole index: set `role_connections.embedding` and `embedding_model`, then run `reqbot reindex`. The old index keeps serving until the new one is complete; in between, search, compare and evidence use **keywords only** and say so, because
+the old numbers do not compare with the new server's.
 ReqBot refuses to add documents to an index built by another source. A hosted service receives **every requirement and document chunk** during the rebuild, and each
 search question afterwards; check that your publications may be sent there. Optional per connection: `embedding_batch` (texts per request, default 100).
 

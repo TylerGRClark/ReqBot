@@ -250,12 +250,19 @@ def build(
         document_ids = resolved_document_ids
 
     # --- Dense embedding ---
-    try:
-        dense_vector = model_gateway.client_for(config.load(), "embedding", ollama_url).embed(
-            model=embedding_model, input=query
-        ).embeddings[0]
-    except Exception as e:
-        raise RuntimeError(f"Dense embedding failed: {e}") from e
+    cfg = config.load()
+    source_warnings: list[str] = []
+    dense_vector = None
+    if model_gateway.other_source(client, "grc_requirements", embedding_model, model_gateway.embedding_tag(cfg, ollama_url)):
+        log.warning(model_gateway.KEYWORD_ONLY_WARNING)
+        source_warnings.append(model_gateway.KEYWORD_ONLY_WARNING)   # the index cannot be searched by meaning with this server's numbers
+    else:
+        try:
+            dense_vector = model_gateway.client_for(cfg, "embedding", ollama_url).embed(
+                model=embedding_model, input=query
+            ).embeddings[0]
+        except Exception as e:
+            raise RuntimeError(f"Dense embedding failed: {e}") from e
 
     # --- Sparse embedding ---
     try:
@@ -290,10 +297,10 @@ def build(
         hits = client.query_points(
             collection_name="grc_requirements",
             prefetch=[
-                _qm.Prefetch(
+                *([] if dense_vector is None else [_qm.Prefetch(
                     query=dense_vector, using="dense",
                     filter=filter_obj, limit=prefetch_limit,
-                ),
+                )]),
                 _qm.Prefetch(
                     query=sparse_vector, using="sparse",
                     filter=filter_obj, limit=prefetch_limit,
@@ -434,5 +441,5 @@ def build(
         "group_order": group_order,
         "total_sources": total_sources,
         "synthesis_text": synthesis_text,
-        "warnings": filter_warnings + _embedding_warnings(all_payloads, embedding_model),
+        "warnings": filter_warnings + source_warnings + _embedding_warnings(all_payloads, embedding_model),
     }

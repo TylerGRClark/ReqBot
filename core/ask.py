@@ -621,11 +621,18 @@ def retrieve(
             log.info("Expanded query: %s", dense_query)
 
     embed_client = client_for_role("embedding")
+    # An index built by another model or server (for example before a rebuild finishes) cannot be searched by meaning: its numbers do not compare. Keywords still can.
+    by_meaning = model_gateway.other_source(qdrant_client, COLLECTION_NAME, embedding_model, model_gateway.embedding_tag(cfg, ollama_url)) is None
+    if not by_meaning:
+        log.warning(model_gateway.KEYWORD_ONLY_WARNING)
+        filter_warnings.append(model_gateway.KEYWORD_ONLY_WARNING)
+        hyde = False
 
     # Dense embed — clean semantic phrase only (no keyword stuffing)
-    log.info("Embedding question: %s", question)
-    dense_result = embed_client.embed(model=embedding_model, input=dense_query)
-    dense_vector = dense_result.embeddings[0]
+    dense_vector = None
+    if by_meaning:
+        log.info("Embedding question: %s", question)
+        dense_vector = embed_client.embed(model=embedding_model, input=dense_query).embeddings[0]
 
     # Keep the user's own words as their own search leg -- a rewrite must never fully
     # replace them. Measured 2026-10-29 (318-question sealed set, see agent notes
@@ -634,7 +641,7 @@ def retrieve(
     # in full (ties dropping rewrite outright) without giving up whatever the rewrite
     # legitimately helps elsewhere.
     raw_dense_vector = None
-    if dense_query != question:
+    if by_meaning and dense_query != question:
         raw_dense_vector = embed_client.embed(model=embedding_model, input=question).embeddings[0]
 
     # HyDE — generate a hypothetical requirement and embed it as a second dense leg.
@@ -702,12 +709,12 @@ def retrieve(
     # qdrant_client already created above (needed early for document_ids validation)
 
     prefetch_legs = [
-        models.Prefetch(
+        *([] if dense_vector is None else [models.Prefetch(
             query=dense_vector,
             using="dense",
             filter=query_filter,
             limit=prefetch_limit,
-        ),
+        )]),
         models.Prefetch(
             query=sparse_vector,
             using="sparse",
