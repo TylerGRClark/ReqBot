@@ -272,8 +272,9 @@ def _calls_for(model: str, ollama_url: str):
     conn = model_gateway.connection_for(cfg, "questions", ollama_url)
     if conn.kind == "ollama":
         url, headers = model_gateway.ollama_target(conn, ollama_url)
-        return (lambda prompt: ollama_call(prompt, model, url, headers=headers),
-                lambda prompt: ollama_score_call(prompt, model, url, headers=headers), model_gateway.server_tag(conn))
+        limit = 120 if conn.name == "ollama" else conn.timeout   # a named server keeps the time limit the operator gave it
+        return (lambda prompt: ollama_call(prompt, model, url, timeout=limit, headers=headers),
+                lambda prompt: ollama_score_call(prompt, model, url, timeout=limit, headers=headers), model_gateway.server_tag(conn))
     client = model_gateway.client_for(cfg, "questions", ollama_url)
     return (lambda prompt: connection_call(prompt, client, model, SCHEMA, 0.1, NUM_PREDICT),
             lambda prompt: connection_call(prompt, client, model, SCORE_SCHEMA, 0.1, 20, retries=0), model_gateway.server_tag(conn))

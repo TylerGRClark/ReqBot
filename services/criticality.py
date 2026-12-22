@@ -125,7 +125,8 @@ def _call_for(model: str, ollama_url: str):
     conn = model_gateway.connection_for(cfg, "criticality", ollama_url)
     if conn.kind == "ollama":
         url, headers = model_gateway.ollama_target(conn, ollama_url)
-        return (lambda prompt: ollama_digit_probs(prompt, model, url, headers=headers)), model_gateway.server_tag(conn)
+        limit = 120 if conn.name == "ollama" else conn.timeout   # a named server keeps the time limit the operator gave it
+        return (lambda prompt: ollama_digit_probs(prompt, model, url, timeout=limit, headers=headers)), model_gateway.server_tag(conn)
     client = model_gateway.client_for(cfg, "criticality", ollama_url)
     return (lambda prompt: connection_digit_probs(prompt, client, model)), model_gateway.server_tag(conn)
 

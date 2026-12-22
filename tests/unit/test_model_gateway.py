@@ -385,3 +385,18 @@ def test_a_server_without_probabilities_writes_no_scores_and_says_so(tmp_path, m
     with patch("requests.post", return_value=reply):
         counts = criticality.score_rows([ITEM], tmp_path / "c.jsonl", model="m", ollama_url="http://ollama:11434")
     assert counts.get("unavailable") is True and counts["scored"] == 0 and criticality.load(tmp_path / "c.jsonl") == {}
+
+
+@pytest.mark.parametrize("spec,expected", [({}, 120), ({"gpu": {"type": "ollama", "base_url": "http://gpu:11434", "timeout": 900}}, 900.0)])
+def test_questions_and_criticality_keep_the_connections_time_limit(monkeypatch, spec, expected):
+    from services import audit_questions as aq, criticality
+
+    roles = {"questions": "gpu", "criticality": "gpu"} if spec else {}
+    monkeypatch.setattr(config, "load", lambda: _cfg(spec, roles))
+    ask, score, _ = aq._calls_for("m", "http://ollama:11434")
+    rank, _tag = criticality._call_for("m", "http://ollama:11434")
+    with patch("requests.post", return_value=_reply(body={"response": "{}", "logprobs": [{"top_logprobs": []}]})) as post:
+        ask("p")
+        score("p")
+        rank("p")
+    assert [c.kwargs["timeout"] for c in post.call_args_list] == [expected] * 3
