@@ -185,6 +185,7 @@ def embedding_tag(cfg, ollama_url: str | None = None) -> str:
 
 
 PROBE_TIMEOUT_SECONDS = 5.0
+SETTINGS_ERROR = "The model connection settings (connections, role_connections) are wrong. The server's log says which one."
 
 
 def jobs_in_use(cfg) -> dict[str, Connection]:
@@ -237,7 +238,8 @@ def server_report(cfg) -> dict:
     try:
         jobs = jobs_in_use(cfg)
     except ValueError as e:
-        return {"ollama_jobs": [], "connections": [], "error": str(e)}   # our own sentences: names of settings, never values
+        log.warning("Model connection settings: %s", e)                   # the detail stays on the server; a screen gets a fixed sentence
+        return {"ollama_jobs": [], "connections": [], "error": SETTINGS_ERROR}
     others: dict[str, list[str]] = {}
     connections: dict[str, Connection] = {}
     for job, connection in jobs.items():

@@ -526,7 +526,7 @@ def test_the_report_names_each_server_and_which_jobs_still_use_ollama():
     [server] = report["connections"]
     assert server["host"] == "models" and server["jobs"] == ["rewrite", "embedding"] and server["reachable"]
     assert "labeling" in report["ollama_jobs"] and "rewrite" not in report["ollama_jobs"] and "hyde" not in report["ollama_jobs"]
-    assert gw.server_report(_cfg(LOCAL_V1, {"rewrite": "nope"}))["error"]
+    assert gw.server_report(_cfg(LOCAL_V1, {"rewrite": "s3cret-value"}))["error"] == gw.SETTINGS_ERROR   # the bad value is logged, never shown
 
 
 def test_status_with_nothing_moved_is_unchanged_apart_from_the_new_fields(tmp_path):
