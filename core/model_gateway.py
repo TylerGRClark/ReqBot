@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 # "hyde" uses the rewrite role's connection unless it is given its own.
 ROLES = ("rewrite", "hyde", "synthesis", "labeling", "questions", "criticality", "titles", "embedding")
 _INHERITS = {"hyde": "rewrite"}
-WIRED_ROLES = ("rewrite", "hyde", "synthesis")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
+WIRED_ROLES = ("rewrite", "hyde", "synthesis", "labeling", "titles")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
 TYPES = ("ollama", "openai")
 DEFAULT_TIMEOUT_SECONDS = 600
 STRUCTURED_MIN_OUTPUT_TOKENS = 1000

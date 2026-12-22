@@ -201,8 +201,8 @@ LOCAL_V1 = {"gate": {"type": "openai", "base_url": "http://models/v1"}}
 
 
 def test_a_job_that_is_not_wired_yet_cannot_be_moved():
-    with pytest.raises(ValueError, match="labeling yet"):
-        gw.connection_for(_cfg(LOCAL_V1, {"labeling": "gate"}), "synthesis")
+    with pytest.raises(ValueError, match="questions yet"):
+        gw.connection_for(_cfg(LOCAL_V1, {"questions": "gate"}), "synthesis")
 
 
 def test_synthesis_goes_to_its_connection_without_asking_ollama_for_its_models(monkeypatch):
@@ -264,3 +264,79 @@ def test_search_on_the_default_uses_only_the_ollama_client(monkeypatch):
 def test_a_connection_cannot_take_the_default_connections_name(roles):
     with pytest.raises(ValueError, match="default connection"):
         gw.connection_for(_cfg({"ollama": {"type": "openai", "base_url": "http://x/v1"}}, roles), "synthesis")
+
+
+# -- ingest: labeling and titles --------------------------------------------------------------------
+
+def _chunks(tmp_path):
+    import json
+
+    path = tmp_path / "doc_chunks.jsonl"
+    path.write_text(json.dumps({"chunk_id": 1, "text": "The unit will report.", "raw_text": "The unit will report.", "section_ref_path": ["1"], "section_title_path": ["One"],
+                                "page_start": 1, "page_end": 1, "document_id": "d" * 16, "source_pdf": "doc.pdf"}) + "\n", encoding="utf-8")
+    return path
+
+
+def _label(tmp_path, monkeypatch, cfg, **kw):
+    from pipeline import clause_labeling as cl
+
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    return cl.run(str(_chunks(tmp_path)), str(tmp_path), model="m", ollama_url="http://ollama:11434", **kw)
+
+
+def test_labeling_on_a_connection_gets_room_and_never_calls_ollama(tmp_path, monkeypatch):
+    listing = _reply(body={"data": [{"id": "m"}]})
+    with patch("requests.get", return_value=listing) as get, patch("requests.post", return_value=_answer('[{"id": 1, "label": "DUTY"}]')) as post:
+        _label(tmp_path, monkeypatch, _cfg(LOCAL_V1, {"labeling": "gate"}))
+    assert get.call_args.args[0] == "http://models/v1/models"
+    assert [c.args[0] for c in post.call_args_list] == ["http://models/v1/chat/completions"]
+    assert post.call_args.kwargs["json"]["max_tokens"] == 1000 and post.call_args.kwargs["json"]["temperature"] == 0
+
+
+def test_saved_labels_are_not_reused_across_model_servers(tmp_path, monkeypatch):
+    from pipeline import clause_labeling as cl
+
+    tags = _reply(body={"models": [{"name": "m"}]})
+    local = _reply(body={"message": {"content": '[{"id": 1, "label": "DUTY"}]'}})
+    with patch("requests.get", return_value=tags), patch("requests.post", return_value=local):
+        _label(tmp_path, monkeypatch, _cfg())
+    with patch("requests.get", return_value=_reply(body={"data": []})), patch("requests.post", return_value=_answer('[{"id": 1, "label": "PERMISSION"}]')) as post:
+        _label(tmp_path, monkeypatch, _cfg(LOCAL_V1, {"labeling": "gate"}))
+    assert post.call_count == 1                      # asked again, not taken from the local run's ledger
+    with patch("requests.get", return_value=_reply(body={"data": []})), patch("requests.post") as post:
+        _label(tmp_path, monkeypatch, _cfg(LOCAL_V1, {"labeling": "gate"}))
+    post.assert_not_called()                         # the same server resumes from its own answers
+    assert cl
+
+
+def test_a_refused_key_stops_labeling_before_the_first_batch(tmp_path, monkeypatch):
+    with patch("requests.get", return_value=_reply(401, body={"error": {"message": "bad key"}})), patch("requests.post") as post, pytest.raises(RuntimeError, match="bad key"):
+        _label(tmp_path, monkeypatch, _cfg(LOCAL_V1, {"labeling": "gate"}))
+    post.assert_not_called()
+
+
+def test_a_job_needs_nothing_from_ollama_for_work_that_moved():
+    from services import job_service
+
+    assert job_service._moved(_cfg(LOCAL_V1, {"labeling": "gate"}), "labeling") is True
+    assert job_service._moved(_cfg(), "labeling") is False
+
+
+def test_labeling_on_another_ollama_server_uses_the_same_request_with_its_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("G_KEY", "k")
+    cfg = _cfg({"gpu": {"type": "ollama", "base_url": "http://gpu:11434", "api_key_env": "G_KEY", "timeout": 30}}, {"labeling": "gpu"})
+    tags = _reply(body={"models": [{"name": "m"}]})
+    chat = _reply(body={"message": {"content": '[{"id": 1, "label": "DUTY"}]'}})
+    with patch("requests.get", return_value=tags) as get, patch("requests.post", return_value=chat) as post:
+        _label(tmp_path, monkeypatch, cfg)
+    assert get.call_args.args[0] == "http://gpu:11434/api/tags" and get.call_args.kwargs["headers"] == {"Authorization": "Bearer k"}
+    assert post.call_args.args[0] == "http://gpu:11434/api/chat" and post.call_args.kwargs["timeout"] == 30.0
+    assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer k"} and post.call_args.kwargs["json"]["options"]["num_ctx"] == 8192
+
+
+def test_label_batch_without_a_ledger_name_keys_by_the_model_as_before():
+    from pipeline import clause_labeling as cl
+
+    batch = {"batch_id": 1, "chunk_ids": [1], "clause_keys": ["1:0"], "clauses": []}
+    rec = cl.label_batch(batch, "p", model="m", call=lambda _prompt: "[]")
+    assert rec["input_hash"] == cl.input_hash("m", "p")
