@@ -201,8 +201,8 @@ LOCAL_V1 = {"gate": {"type": "openai", "base_url": "http://models/v1"}}
 
 
 def test_a_job_that_is_not_wired_yet_cannot_be_moved():
-    with pytest.raises(ValueError, match="embedding yet"):
-        gw.connection_for(_cfg(LOCAL_V1, {"embedding": "gate"}), "synthesis")
+    with patch.object(gw, "WIRED_ROLES", ("rewrite",)), pytest.raises(ValueError, match="synthesis yet"):
+        gw.connection_for(_cfg(LOCAL_V1, {"synthesis": "gate"}), "rewrite")
 
 
 def test_synthesis_goes_to_its_connection_without_asking_ollama_for_its_models(monkeypatch):
@@ -415,3 +415,86 @@ def test_switching_to_a_server_that_cannot_score_clears_the_old_servers_scores(t
     with patch("requests.post", return_value=_answer("3")):
         assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["unavailable"] is True
     assert criticality.load(path) == {}
+
+
+# -- embeddings --------------------------------------------------------------------------------------
+
+def test_large_embedding_requests_are_split_and_stay_in_order():
+    conn = gw.Connection("x", "openai", "http://x/v1", embedding_batch=2)
+    replies = [_reply(body={"data": [{"index": i, "embedding": [float(n)]} for i, n in enumerate(part)]}) for part in ([0, 1], [2, 3], [4])]
+    with patch("requests.post", side_effect=replies) as post:
+        assert gw.OpenAIClient(conn).embed("m", list("abcde")).embeddings == [[0.0], [1.0], [2.0], [3.0], [4.0]]
+    assert [len(c.kwargs["json"]["input"]) for c in post.call_args_list] == [2, 2, 1]
+
+
+def _qdrant(*payloads):
+    q = MagicMock()
+    q.scroll.return_value = ([MagicMock(payload=p) for p in payloads], None)
+    return q
+
+
+@pytest.mark.parametrize("stored,model,tag,refused", [
+    ({"embedding_model": "nomic-embed-text"}, "nomic-embed-text", "", False),
+    ({}, "other-model", "", False),                                                              # default path: behaves as before (search warns)
+    ({"embedding_model": "nomic-embed-text"}, "nomic-embed-text", "gate http://g/v1", True),     # same name, another server
+    ({"embedding_model": "g", "embedding_server": "gate http://g/v1"}, "g", "gate http://g/v1", False),
+    ({"embedding_model": "g", "embedding_server": "gate http://g/v1"}, "h", "gate http://g/v1", True),
+    ({"embedding_model": "g", "embedding_server": "gate http://g/v1"}, "nomic-embed-text", "", True),
+])
+def test_an_index_is_never_extended_with_vectors_from_another_source(stored, model, tag, refused):
+    if refused:
+        with pytest.raises(RuntimeError, match="reqbot reindex"):
+            gw.refuse_mixed_index(_qdrant(stored), "c", model, tag)
+    else:
+        gw.refuse_mixed_index(_qdrant(stored), "c", model, tag)
+
+
+def test_indexing_on_a_connection_records_the_server_and_stops_on_a_bad_key(tmp_path, monkeypatch):
+    import json
+
+    from pipeline import embed_and_index as ei
+
+    reqs = tmp_path / "doc_requirements_normalized.jsonl"
+    reqs.write_text(json.dumps({"requirement_id": "REQ-1", "source_quote": "Units will report.", "document_id": "d" * 16}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"embedding": "gate"}))
+    qdrant = MagicMock()
+    qdrant.collection_exists.return_value = False
+    sparse = MagicMock()
+    sparse.embed.side_effect = lambda texts: iter([MagicMock(indices=MagicMock(tolist=lambda: [0]), values=MagicMock(tolist=lambda: [1.0])) for _ in texts])
+    def vectors(url, **kw):
+        return _reply(body={"data": [{"index": i, "embedding": [0.1, 0.2]} for i in range(len(kw["json"]["input"]))]})
+
+    with patch("pipeline.embed_and_index.QdrantClient", return_value=qdrant), patch("pipeline.embed_and_index.SparseTextEmbedding", return_value=sparse), \
+            patch("requests.post", side_effect=vectors), patch("ollama.Client") as ollama_client:
+        ei.run(str(reqs), qdrant_url="http://q", ollama_url="http://ollama:11434", embedding_model="g")
+    ollama_client.assert_not_called()
+    assert qdrant.upsert.call_args.kwargs["points"][0].payload["embedding_server"] == "gate http://models/v1"
+    with patch("pipeline.embed_and_index.QdrantClient", return_value=qdrant), patch("pipeline.embed_and_index.SparseTextEmbedding", return_value=sparse), \
+            patch("requests.post", return_value=_reply(401, body={"error": {"message": "bad key"}})), pytest.raises(requests.HTTPError, match="bad key"):
+        ei.run(str(reqs), qdrant_url="http://q", ollama_url="http://ollama:11434", embedding_model="g")
+
+
+def test_search_and_compare_embed_on_the_embedding_connection(monkeypatch):
+    reply = _reply(body={"data": [{"index": 0, "embedding": [0.5]}]})
+    with patch("requests.post", return_value=reply) as post:
+        ollama_client = _search(monkeypatch, _cfg(LOCAL_V1, {"embedding": "gate"}), no_rewrite=True, hyde=False)
+    ollama_client.embed.assert_not_called()
+    assert post.call_args.args[0] == "http://models/v1/embeddings"
+
+
+def test_search_uses_keywords_only_while_the_index_is_from_another_source(monkeypatch):
+    import numpy as np
+
+    from core import ask
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"embedding": "gate"}))
+    qdrant = _qdrant({"embedding_model": "nomic-embed-text"})                  # built by the default server, not rebuilt yet
+    qdrant.query_points.return_value.points = []
+    sparse = MagicMock()
+    sparse.embed.side_effect = lambda *_: iter([MagicMock(indices=np.array([0]), values=np.array([1.0]))])
+    with patch("core.ask.QdrantClient", return_value=qdrant), patch("core.ask.ollama.Client"), patch("core.ask.SparseTextEmbedding", return_value=sparse), \
+            patch("requests.post") as post:
+        result = ask.retrieve("access control", no_rewrite=True, hyde=True, embedding_model="nomic-embed-text")
+    post.assert_not_called()                                                   # nothing was embedded or generated
+    assert [leg.using for leg in qdrant.query_points.call_args.kwargs["prefetch"]] == ["sparse"]
+    assert gw.KEYWORD_ONLY_WARNING in result["warnings"]

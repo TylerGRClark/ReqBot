@@ -11,6 +11,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core import config, model_gateway
+
 log = logging.getLogger(__name__)
 
 # Control ID detection: AC-2, IA-5(1), AU-9, AC-2(j), IA-5(1)(a), SA-4(10)
@@ -147,13 +149,19 @@ def compare(
     # -------------------------------------------------------------------
     log.info("Free-text query — using hybrid semantic search for: %s", query)
 
-    try:
-        import ollama as _ollama
-        dense_vector = _ollama.Client(host=ollama_url).embed(
-            model=embedding_model, input=query
-        ).embeddings[0]
-    except Exception as e:
-        raise RuntimeError(f"Dense embedding failed: {e}") from e
+    cfg = config.load()
+    source_warnings: list[str] = []
+    dense_vector = None
+    if model_gateway.other_source(client, "grc_requirements", embedding_model, model_gateway.embedding_tag(cfg, ollama_url)):
+        log.warning(model_gateway.KEYWORD_ONLY_WARNING)
+        source_warnings.append(model_gateway.KEYWORD_ONLY_WARNING)   # the index cannot be searched by meaning with this server's numbers
+    else:
+        try:
+            dense_vector = model_gateway.client_for(cfg, "embedding", ollama_url).embed(
+                model=embedding_model, input=query
+            ).embeddings[0]
+        except Exception as e:
+            raise RuntimeError(f"Dense embedding failed: {e}") from e
 
     try:
         from fastembed import SparseTextEmbedding as _STE
@@ -181,10 +189,10 @@ def compare(
         hits = client.query_points(
             collection_name="grc_requirements",
             prefetch=[
-                _qm.Prefetch(
+                *([] if dense_vector is None else [_qm.Prefetch(
                     query=dense_vector, using="dense",
                     filter=filter_obj, limit=prefetch_limit,
-                ),
+                )]),
                 _qm.Prefetch(
                     query=sparse_vector, using="sparse",
                     filter=filter_obj, limit=prefetch_limit,
@@ -220,5 +228,5 @@ def compare(
         "mode": "semantic",
         "ref_order": ref_order,
         "ref_groups": ref_groups,
-        "warnings": _embedding_warnings(all_payloads, embedding_model),
+        "warnings": source_warnings + _embedding_warnings(all_payloads, embedding_model),
     }

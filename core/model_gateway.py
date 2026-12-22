@@ -29,10 +29,11 @@ log = logging.getLogger(__name__)
 # "hyde" uses the rewrite role's connection unless it is given its own.
 ROLES = ("rewrite", "hyde", "synthesis", "labeling", "questions", "criticality", "titles", "embedding")
 _INHERITS = {"hyde": "rewrite"}
-WIRED_ROLES = ("rewrite", "hyde", "synthesis", "labeling", "titles", "questions", "criticality")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
+WIRED_ROLES = ("rewrite", "hyde", "synthesis", "labeling", "titles", "questions", "criticality", "embedding")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
 TYPES = ("ollama", "openai")
 DEFAULT_TIMEOUT_SECONDS = 600
 STRUCTURED_MIN_OUTPUT_TOKENS = 1000
+EMBEDDING_BATCH = 100        # most hosted services cap how many texts one embedding request may carry
 RATE_LIMIT_RETRIES = 3
 RATE_LIMIT_MAX_WAIT_SECONDS = 60     # a longer Retry-After means a spent daily quota: report it instead of hanging
 _announced: set[tuple[str, str]] = set()
@@ -46,6 +47,7 @@ class Connection:
     api_key_env: str = ""     # name of the environment variable holding the key; "" sends no Authorization header
     timeout: float = DEFAULT_TIMEOUT_SECONDS
     min_output_tokens: int | None = None
+    embedding_batch: int = EMBEDDING_BATCH
 
     def api_key(self) -> str:
         if not self.api_key_env:
@@ -89,7 +91,7 @@ def connection_for(cfg, role: str, ollama_url: str | None = None) -> Connection:
         raise ValueError(f"Model connection '{name}' must not carry a user or password in base_url; name the key's environment variable in api_key_env.")
     floor = spec.get("min_output_tokens")
     return Connection(name, kind, base, str(spec.get("api_key_env") or ""), float(spec.get("timeout") or DEFAULT_TIMEOUT_SECONDS),
-                      int(floor) if floor is not None else None)
+                      int(floor) if floor is not None else None, max(1, int(spec.get("embedding_batch") or EMBEDDING_BATCH)))
 
 
 def client_for(cfg, role: str, ollama_url: str | None = None):
@@ -146,6 +148,40 @@ def ollama_target(conn: Connection, ollama_url: str) -> tuple[str, dict | None]:
     """(address, headers) for code that calls an Ollama server's HTTP API itself."""
     key = conn.api_key()
     return (ollama_url if conn.name == "ollama" else conn.base_url), ({"Authorization": f"Bearer {key}"} if key else None)
+
+
+KEYWORD_ONLY_WARNING = ("The search index was built by a different embedding model or server than the one now configured, so this search used keywords only. "
+                        "Run `reqbot reindex` to rebuild the index.")
+
+
+def other_source(qdrant, collection: str, model: str, tag: str) -> tuple[str, str] | None:
+    """(model, server tag) of stored vectors that did not come from `model` on server `tag`, or None when they match. Numbers from different sources do not compare.
+    Only judged when this run or the stored points use a non-default server: the default path behaves as before (a model change there is only warned about)."""
+    try:
+        points = qdrant.scroll(collection_name=collection, limit=64, with_payload=["embedding_model", "embedding_server"], with_vectors=False)[0]
+    except Exception as e:  # noqa: BLE001 -- the search or upsert that follows reports a missing or unreachable index itself
+        log.debug("Could not read the source of '%s': %s", collection, e)
+        return None
+    for point in points:
+        payload = point.payload or {}
+        stored_tag = payload.get("embedding_server", "")
+        stored_model = payload.get("embedding_model") or "nomic-embed-text"   # points indexed before the field existed
+        if (tag or stored_tag) and (stored_tag, stored_model) != (tag, model):
+            return stored_model, stored_tag
+    return None
+
+
+def refuse_mixed_index(qdrant, collection: str, model: str, tag: str) -> None:
+    """Stop before adding vectors to a collection built by another model server or model: search would degrade without saying so."""
+    found = other_source(qdrant, collection, model, tag)
+    if found:
+        raise RuntimeError(
+            f"The index '{collection}' was built with {found[0]} on {found[1] or 'the default Ollama server'}, but this run would add vectors from {model} on "
+            f"{tag or 'the default Ollama server'}. Vectors from different models do not compare: run `reqbot reindex` to rebuild the whole index with one.")
+
+
+def embedding_tag(cfg, ollama_url: str | None = None) -> str:
+    return server_tag(connection_for(cfg, "embedding", ollama_url))
 
 
 class OpenAIClient:
@@ -217,12 +253,16 @@ class OpenAIClient:
     def embed(self, model: str, input):
         """Vectors in the order of the inputs."""
         texts = [input] if isinstance(input, str) else list(input)
-        resp = self._request("/embeddings", {"model": model, "input": texts})
-        _raise_for_status(resp, self.connection.name)
-        rows = sorted(resp.json().get("data") or [], key=lambda r: r.get("index", 0))
-        vectors = [r.get("embedding") for r in rows]
-        if len(vectors) != len(texts) or not all(vectors):
-            raise ValueError(f"Model connection '{self.connection.name}' returned {len(vectors)} vectors for {len(texts)} texts.")
+        vectors: list = []
+        for start in range(0, len(texts), self.connection.embedding_batch):
+            part = texts[start:start + self.connection.embedding_batch]
+            resp = self._request("/embeddings", {"model": model, "input": part})
+            _raise_for_status(resp, self.connection.name)
+            rows = sorted(resp.json().get("data") or [], key=lambda r: r.get("index", 0))
+            got = [r.get("embedding") for r in rows]
+            if len(got) != len(part) or not all(got):
+                raise ValueError(f"Model connection '{self.connection.name}' returned {len(got)} vectors for {len(part)} texts.")
+            vectors.extend(got)
         return SimpleNamespace(embeddings=vectors)
 
     def first_token_alternatives(self, model: str, prompt: str, top: int = 20, options: dict | None = None) -> list[dict]:

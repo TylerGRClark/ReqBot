@@ -36,6 +36,8 @@ import ollama
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
+from core import config, model_gateway
+
 from core import constants as _const
 
 # Canonical source is core/constants.py — imported above.
@@ -217,14 +219,22 @@ def run(
         log.warning("No chunks to index")
         return 0
 
-    ollama_client = ollama.Client(host=ollama_url)
-    log.info("Using Ollama at: %s", ollama_url)
+    cfg = config.load()
+    connection = model_gateway.connection_for(cfg, "embedding", ollama_url)
+    ollama_client = model_gateway.client_for(cfg, "embedding", ollama_url)
+    server = model_gateway.server_tag(connection)
+    if server:
+        ollama_client.embed(model=embedding_model, input=["connection check"])   # a bad key or address fails here, not as thousands of skipped rows
+    else:
+        log.info("Using Ollama at: %s", ollama_url)
 
     log.info("Loading sparse embedding model: %s", SPARSE_MODEL)
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
     client = QdrantClient(url=qdrant_url)
     needs_creation = prepare_collection(client, collection_name, recreate)
+    if not needs_creation:
+        model_gateway.refuse_mixed_index(client, collection_name, embedding_model, server)
 
     start = time.time()
     total_indexed = 0
@@ -298,6 +308,7 @@ def run(
                     "page_end": chunk.get("page_end"),
                     "text": chunk["text"],
                     "embedding_model": embedding_model,
+                    **({"embedding_server": server} if server else {}),
                     "embedding_dim": len(dense_emb),
                 },
             ))
