@@ -17,6 +17,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import config, model_gateway
 from services import audit_questions
 
 log = logging.getLogger(__name__)
@@ -79,17 +80,22 @@ def expected_score(probs: dict) -> float | None:
     return sum(d * p for d, p in probs.items() if d in (1, 2, 3, 4, 5)) / mass
 
 
-def ollama_digit_probs(prompt: str, model: str, ollama_url: str, timeout: int = 120) -> dict:
+def ollama_digit_probs(prompt: str, model: str, ollama_url: str, timeout: int = 120, headers: dict | None = None) -> dict:
     """{digit: probability} from the first answer token. Raises ProbabilitiesUnavailable when the reply carries no token probabilities; OSError when the server cannot be reached."""
     import requests  # local import, as in audit_questions: reading scores needs no network stack
     body = {"model": model, "stream": False, "logprobs": True, "top_logprobs": 20, "messages": [{"role": "user", "content": prompt}],
             "options": {"temperature": 0, "seed": 1, "num_ctx": NUM_CTX, "num_predict": 1}}
-    resp = requests.post(f"{ollama_url.rstrip('/')}/api/chat", json=body, timeout=timeout)
+    resp = requests.post(f"{ollama_url.rstrip('/')}/api/chat", json=body, timeout=timeout, **({"headers": headers} if headers else {}))
     resp.raise_for_status()
     try:
         top = resp.json()["logprobs"][0]["top_logprobs"]
     except (KeyError, IndexError, TypeError, ValueError) as e:
         raise ProbabilitiesUnavailable("the model service returned no token probabilities") from e
+    return digit_probs(top)
+
+
+def digit_probs(top) -> dict:
+    """{digit: probability} from a server's list of alternatives for the first answer token."""
     probs: dict[int, float] = {}
     try:
         for tok in top:
@@ -99,6 +105,30 @@ def ollama_digit_probs(prompt: str, model: str, ollama_url: str, timeout: int = 
     except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as e:  # a token entry that is not {"token", "logprob"}: the reply is not usable
         raise ProbabilitiesUnavailable("the model service returned token probabilities in an unexpected shape") from e
     return probs
+
+
+def connection_digit_probs(prompt: str, client, model: str) -> dict:
+    """The same from a model connection. A server that refuses or omits probabilities cannot score: no number is made up."""
+    try:
+        top = client.first_token_alternatives(model, prompt, top=20, options={"temperature": 0, "seed": 1})
+    except OSError as e:
+        if getattr(getattr(e, "response", None), "status_code", None) == 400 and "logprob" in str(e).lower():
+            raise ProbabilitiesUnavailable("the model service does not offer token probabilities") from e
+        raise
+    if not top:
+        raise ProbabilitiesUnavailable("the model service returned no token probabilities")
+    return digit_probs(top)
+
+
+def _call_for(model: str, ollama_url: str):
+    cfg = config.load()
+    conn = model_gateway.connection_for(cfg, "criticality", ollama_url)
+    if conn.kind == "ollama":
+        url, headers = model_gateway.ollama_target(conn, ollama_url)
+        limit = 120 if conn.name == "ollama" else conn.timeout   # a named server keeps the time limit the operator gave it
+        return (lambda prompt: ollama_digit_probs(prompt, model, url, timeout=limit, headers=headers)), model_gateway.server_tag(conn)
+    client = model_gateway.client_for(cfg, "criticality", ollama_url)
+    return (lambda prompt: connection_digit_probs(prompt, client, model)), model_gateway.server_tag(conn)
 
 
 def withheld_ids(questions_path: Path) -> set[str]:
@@ -134,9 +164,12 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
     A server that cannot be reached 5 times in a row, or that returns no token probabilities, stops the run (`aborted` / `unavailable`); rows already written are kept."""
     if call is None and not ollama_url:
         raise ValueError("ollama_url is required when no call function is given")
-    call = call or (lambda prompt: ollama_digit_probs(prompt, model, ollama_url))
+    server = ""
+    if call is None:
+        call, server = _call_for(model, ollama_url)
     context = context_for(document)
-    records = load(path)
+    # scores from another model server are dropped up front: if this server cannot score, the column is blank, not left showing the old server's ranking
+    records = {k: v for k, v in load(path).items() if v.get("model_server", "") == server}
     counts = {"rows": 0, "scored": 0, "skipped_by_code": 0, "reused": 0, "errors": 0}
     total_rows = sum(1 for it in items if (it.get("source_quote") or "").strip())
     failures = 0
@@ -169,7 +202,7 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
                     error = f"model call failed: {e}"
                 if not error and len(scores) == len(WORDINGS):  # a mean over fewer wordings is never stored: it would be reused as if complete
                     records[item_id] = {"checklist_item_id": item_id, "score": sum(scores) / len(scores), "scores": [round(s, 4) for s in scores], "model": model, "context": context, "input_hash": h,
-                                        "generated_at": datetime.now(timezone.utc).isoformat()}
+                                        "generated_at": datetime.now(timezone.utc).isoformat(), **({"model_server": server} if server else {})}
                     counts["scored"] += 1
                     failures = 0
                 else:

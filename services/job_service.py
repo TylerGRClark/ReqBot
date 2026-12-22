@@ -1016,11 +1016,15 @@ def enqueue_questions(doc_key: str, *, store: JobStore | None = None, cfg=None, 
         resolve_requirement_file(cfg.processed_dir_path(), key)
     except (ValueError, FileNotFoundError, OSError):
         raise LookupError(f"No document {key!r} is in the library.") from None
-    argv = [sys.executable, str(CLI_SCRIPT), "questions", "--doc", key, "--profile", profile, "--model", QUESTIONS_MODEL, "--ollama-url", cfg.ollama_url, "--progress-json"]
-    requires = {"ollama_url": cfg.ollama_url, "ollama_models": [QUESTIONS_MODEL], "qdrant_url": ""}
+    model = getattr(cfg, "questions_model", None) or QUESTIONS_MODEL
+    argv = [sys.executable, str(CLI_SCRIPT), "questions", "--doc", key, "--profile", profile, "--model", model, "--ollama-url", cfg.ollama_url, "--progress-json"]
+    needed = [] if _moved(cfg, "questions") else [model]
+    if not _moved(cfg, "criticality"):
+        needed.append(getattr(cfg, "criticality_model", None) or (model if not _moved(cfg, "questions") else QUESTIONS_MODEL))
+    requires = {"ollama_url": cfg.ollama_url if needed else "", "ollama_models": sorted(set(needed)), "qdrant_url": ""}
     # one per document and profile: the checklist rows (and so the questions) depend on the profile
     return store.enqueue("questions", argv, title=f"Draft questions for {key}", requires=requires,
-                         params={"doc_key": key, "profile": profile, "model": QUESTIONS_MODEL, "questions_key": f"{key}|{profile}"},
+                         params={"doc_key": key, "profile": profile, "model": model, "questions_key": f"{key}|{profile}"},
                          requested_by=requested_by, exclusive=("questions_key", f"{key}|{profile}"))
 
 

@@ -201,8 +201,8 @@ LOCAL_V1 = {"gate": {"type": "openai", "base_url": "http://models/v1"}}
 
 
 def test_a_job_that_is_not_wired_yet_cannot_be_moved():
-    with pytest.raises(ValueError, match="questions yet"):
-        gw.connection_for(_cfg(LOCAL_V1, {"questions": "gate"}), "synthesis")
+    with pytest.raises(ValueError, match="embedding yet"):
+        gw.connection_for(_cfg(LOCAL_V1, {"embedding": "gate"}), "synthesis")
 
 
 def test_synthesis_goes_to_its_connection_without_asking_ollama_for_its_models(monkeypatch):
@@ -340,3 +340,78 @@ def test_label_batch_without_a_ledger_name_keys_by_the_model_as_before():
     batch = {"batch_id": 1, "chunk_ids": [1], "clause_keys": ["1:0"], "clauses": []}
     rec = cl.label_batch(batch, "p", model="m", call=lambda _prompt: "[]")
     assert rec["input_hash"] == cl.input_hash("m", "p")
+
+
+# -- audit questions and criticality ----------------------------------------------------------------
+
+ITEM = {"checklist_item_id": "CHK-1", "source_quote": "The unit commander will review the access list monthly.", "source_ref": "1.1", "passage": "1.1. The unit commander will review the access list monthly."}
+
+
+def test_questions_on_a_connection_send_the_schema_and_are_not_reused_by_another_server(tmp_path, monkeypatch):
+    from services import audit_questions as aq
+
+    path = tmp_path / "q.jsonl"
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"questions": "gate"}))
+    with patch("requests.post", return_value=_answer('{"question": "Is the list reviewed monthly?"}')) as post:
+        counts = aq.draft_questions([ITEM], path, model="m", ollama_url="http://ollama:11434")
+    assert counts["questions"] == 1 and post.call_args.args[0] == "http://models/v1/chat/completions"
+    assert post.call_args.kwargs["json"]["response_format"]["type"] == "json_schema" and post.call_args.kwargs["json"]["max_tokens"] >= 1000
+    assert aq.load(path)["CHK-1"]["model_server"] == "gate http://models/v1"
+    with patch("requests.post") as post:
+        assert aq.draft_questions([ITEM], path, model="m", ollama_url="http://ollama:11434")["reused"] == 1
+    post.assert_not_called()
+    monkeypatch.setattr(config, "load", lambda: _cfg())
+    local = _reply(body={"response": '{"question": "Is it?"}'})
+    with patch("requests.post", return_value=local) as post:
+        assert aq.draft_questions([ITEM], path, model="m", ollama_url="http://ollama:11434")["reused"] == 0
+    assert "model_server" not in aq.load(path)["CHK-1"]
+
+
+def test_criticality_uses_first_token_probabilities_from_a_connection(tmp_path, monkeypatch):
+    from services import criticality
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"criticality": "gate"}))
+    top = {"choices": [{"logprobs": {"content": [{"top_logprobs": [{"token": "4", "logprob": -0.1}, {"token": "x", "logprob": -3}]}]}}]}
+    with patch("requests.post", return_value=_reply(body=top)):
+        counts = criticality.score_rows([ITEM], tmp_path / "c.jsonl", model="m", ollama_url="http://ollama:11434")
+    assert counts["scored"] == 1 and criticality.load(tmp_path / "c.jsonl")["CHK-1"]["score"] == 4.0
+
+
+@pytest.mark.parametrize("reply", [_answer("4"), _reply(400, body={"error": {"message": "logprobs is not supported"}})])
+def test_a_server_without_probabilities_writes_no_scores_and_says_so(tmp_path, monkeypatch, reply):
+    from services import criticality
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"criticality": "gate"}))
+    with patch("requests.post", return_value=reply):
+        counts = criticality.score_rows([ITEM], tmp_path / "c.jsonl", model="m", ollama_url="http://ollama:11434")
+    assert counts.get("unavailable") is True and counts["scored"] == 0 and criticality.load(tmp_path / "c.jsonl") == {}
+
+
+@pytest.mark.parametrize("spec,expected", [({}, 120), ({"gpu": {"type": "ollama", "base_url": "http://gpu:11434", "timeout": 900}}, 900.0)])
+def test_questions_and_criticality_keep_the_connections_time_limit(monkeypatch, spec, expected):
+    from services import audit_questions as aq
+    from services import criticality
+
+    roles = {"questions": "gpu", "criticality": "gpu"} if spec else {}
+    monkeypatch.setattr(config, "load", lambda: _cfg(spec, roles))
+    ask, score, _ = aq._calls_for("m", "http://ollama:11434")
+    rank, _tag = criticality._call_for("m", "http://ollama:11434")
+    with patch("requests.post", return_value=_reply(body={"response": "{}", "logprobs": [{"top_logprobs": []}]})) as post:
+        ask("p")
+        score("p")
+        rank("p")
+    assert [c.kwargs["timeout"] for c in post.call_args_list] == [expected] * 3
+
+
+def test_switching_to_a_server_that_cannot_score_clears_the_old_servers_scores(tmp_path, monkeypatch):
+    from services import criticality
+
+    path = tmp_path / "c.jsonl"
+    monkeypatch.setattr(config, "load", lambda: _cfg())
+    local = _reply(body={"logprobs": [{"top_logprobs": [{"token": "3", "logprob": -0.1}]}]})
+    with patch("requests.post", return_value=local):
+        assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["scored"] == 1
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"criticality": "gate"}))
+    with patch("requests.post", return_value=_answer("3")):
+        assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["unavailable"] is True
+    assert criticality.load(path) == {}

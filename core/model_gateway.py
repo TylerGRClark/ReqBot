@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 # "hyde" uses the rewrite role's connection unless it is given its own.
 ROLES = ("rewrite", "hyde", "synthesis", "labeling", "questions", "criticality", "titles", "embedding")
 _INHERITS = {"hyde": "rewrite"}
-WIRED_ROLES = ("rewrite", "hyde", "synthesis", "labeling", "titles")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
+WIRED_ROLES = ("rewrite", "hyde", "synthesis", "labeling", "titles", "questions", "criticality")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
 TYPES = ("ollama", "openai")
 DEFAULT_TIMEOUT_SECONDS = 600
 STRUCTURED_MIN_OUTPUT_TOKENS = 1000
@@ -135,6 +135,17 @@ def _raise_for_status(resp, connection: str) -> None:
     if request_id:
         parts.append(f"request id {request_id}")
     raise requests.HTTPError(": ".join(parts), response=resp)
+
+
+def server_tag(conn: Connection) -> str:
+    """"" for the default server, else what identifies the server, so saved answers from one server are never reused for another."""
+    return "" if conn.name == "ollama" else f"{conn.name} {conn.base_url}"
+
+
+def ollama_target(conn: Connection, ollama_url: str) -> tuple[str, dict | None]:
+    """(address, headers) for code that calls an Ollama server's HTTP API itself."""
+    key = conn.api_key()
+    return (ollama_url if conn.name == "ollama" else conn.base_url), ({"Authorization": f"Bearer {key}"} if key else None)
 
 
 class OpenAIClient:
