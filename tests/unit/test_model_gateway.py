@@ -171,3 +171,25 @@ def test_a_locked_key_error_says_where_to_unlock_it():
     body = {"error": {"message": "API key locked", "unlock_url": "https://models.example/unlock/1"}}
     with patch("requests.post", return_value=_reply(401, body=body)), pytest.raises(requests.HTTPError, match="unlock at https://models.example/unlock/1"):
         _local().generate("m", "p")
+
+
+def test_a_named_ollama_connection_gets_its_timeout_and_key(monkeypatch):
+    spec = {"type": "ollama", "base_url": "http://gpu:11434", "timeout": 30}
+    with patch("ollama.Client") as client:
+        gw.client_for(_cfg({"g": spec}, {"rewrite": "g"}), "rewrite")
+    client.assert_called_once_with(host="http://gpu:11434", timeout=30.0)
+    monkeypatch.setenv("G_KEY", "k")
+    with patch("ollama.Client") as client:
+        gw.client_for(_cfg({"g": {**spec, "api_key_env": "G_KEY"}}, {"rewrite": "g"}), "rewrite")
+    client.assert_called_once_with(host="http://gpu:11434", timeout=30.0, headers={"Authorization": "Bearer k"}, follow_redirects=False)
+    monkeypatch.delenv("G_KEY")
+    with patch("ollama.Client") as client, pytest.raises(RuntimeError, match="G_KEY"):
+        gw.client_for(_cfg({"g": {**spec, "api_key_env": "G_KEY"}}, {"rewrite": "g"}), "rewrite")
+    client.assert_not_called()
+
+
+def test_the_real_ollama_client_accepts_those_settings():
+    import ollama
+
+    client = ollama.Client(host="http://gpu:11434", timeout=30.0, headers={"Authorization": "Bearer k"}, follow_redirects=False)
+    assert client._client.headers["authorization"] == "Bearer k" and client._client.follow_redirects is False

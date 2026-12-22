@@ -93,7 +93,12 @@ def client_for(cfg, role: str, ollama_url: str | None = None):
         log.warning("The %s step sends its text to model connection '%s' (%s).", role, conn.name, urlsplit(conn.base_url).netloc)
     if conn.kind == "ollama":
         import ollama
-        return ollama.Client(host=conn.base_url)
+        if conn.name == "ollama":
+            return ollama.Client(host=conn.base_url)          # the default connection, exactly as before the gateway
+        extra: dict = {"timeout": conn.timeout}
+        if key := conn.api_key():                             # an Ollama server behind a bearer-token proxy
+            extra.update(headers={"Authorization": f"Bearer {key}"}, follow_redirects=False)
+        return ollama.Client(host=conn.base_url, **extra)
     return OpenAIClient(conn)
 
 
