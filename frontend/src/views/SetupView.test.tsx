@@ -201,3 +201,20 @@ describe('SetupView', () => {
     await screen.findByText(/only be changed from the server machine itself/)
   })
 })
+
+describe('models that were moved to another server', () => {
+  it('shows the server, and never suggests installing a moved model with ollama', async () => {
+    checkSetup.mockResolvedValue(checked({
+      ollama: { url: 'http://ollama:11434', ok: true, message: 'Not needed: every model job uses another server.', models: [], needed: false },
+      connections: [{ name: 'gate', host: 'models.example', reachable: true, message: 'OK (3 models listed)', jobs: ['embedding'] }],
+      models: [{ role: 'embedding', name: 'their-embedder', needed_for: 'searching and adding documents', required: true, installed: false, server: 'gate' }],
+      ready: false,
+    }))
+    show()
+    await waitFor(() => expect(screen.getByText(/Model server gate \(models.example\)/)).toBeTruthy())
+    expect(screen.getByText(/Not needed: every model job uses another server/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /2\. Models/ }))
+    await waitFor(() => expect(screen.getByText(/not listed by model server gate/)).toBeTruthy())
+    expect(screen.queryByText(/ollama pull/)).toBeNull()
+  })
+})

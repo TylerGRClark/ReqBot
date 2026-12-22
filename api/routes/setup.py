@@ -52,4 +52,7 @@ def post_setup_check(req: CheckRequest, request: Request) -> dict:
         for role in ("extraction_model", "rewrite_model"):  # a role that was following the default keeps following it (config resolves it the same way)
             if role not in given and getattr(cfg, role) == cfg.default_model:
                 values[role] = given["default_model"]
-    return setup_service.run_check(values, cfg.processed_dir_path(), QUESTIONS_MODEL)
+    import dataclasses
+
+    tried = dataclasses.replace(cfg, **{k: v for k, v in values.items() if k in given or k in ("extraction_model", "rewrite_model")}) if dataclasses.is_dataclass(cfg) else cfg
+    return setup_service.run_check(values, cfg.processed_dir_path(), QUESTIONS_MODEL, cfg=tried)

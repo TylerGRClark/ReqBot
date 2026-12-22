@@ -12,6 +12,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core import model_gateway  # noqa: E402
 from core.artifact_resolver import resolve_latest_requirement_files  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ def check(
     qdrant_url: str,
     processed_dir: Path,
     configured_models: dict | None = None,
+    cfg=None,
 ) -> dict:
     """Check system status and return structured results.
 
@@ -43,6 +45,12 @@ def check(
         "processed_documents": [],
         "configured_models": configured_models or {},
     }
+    if cfg is not None:
+        report = model_gateway.server_report(cfg)
+        result["connections"] = [{k: v for k, v in c.items() if k != "models"} for c in report["connections"]]
+        result["ollama_jobs"] = report["ollama_jobs"]
+        result["ollama_needed"] = bool(report["ollama_jobs"]) or bool(report["error"])
+        result["settings_error"] = report["error"]
 
     # --- Ollama ---
     try:

@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from core import model_gateway
+
 TIMEOUT_SECONDS = 5.0
 NOT_AN_ADDRESS = "That is not a web address. Use the form http://host:port"
 NOT_OLLAMA = "Something answered there, but not like Ollama (the reply was not a list of models)."
@@ -135,26 +137,45 @@ def model_roles(values: dict, questions_model: str) -> list[dict]:
     return roles
 
 
-def run_check(values: dict, processed_dir: str | Path, questions_model: str) -> dict:
+# the gateway job behind each model line of the setup screen
+_JOB_OF_ROLE = {"embedding": "embedding", "extraction": "labeling", "rewrite": "rewrite", "questions": "questions", "synthesis": "synthesis"}
+
+
+def run_check(values: dict, processed_dir: str | Path, questions_model: str, cfg=None) -> dict:
     """The whole picture for the values given (the config as it would be): both services, each model, the documents folder, and whether it is ready to use.
 
     `ready` means the two services answer, every required model is installed and the folder is writable; an optional model that is missing only costs its own feature.
     """
     ollama_url = values.get("ollama_url") or ""
     qdrant_url = values.get("qdrant_url") or ""
-    ok_o, msg_o, names = test_ollama(ollama_url)
+    report = model_gateway.server_report(cfg) if cfg is not None else {"ollama_jobs": list(model_gateway.ROLES), "connections": [], "error": ""}
+    moved = {job: c for c in report["connections"] for job in c["jobs"]}
+    ollama_needed = bool(report["ollama_jobs"]) or bool(report["error"])
+    if ollama_needed:
+        ok_o, msg_o, names = test_ollama(ollama_url)
+    else:
+        ok_o, msg_o, names = True, "Not needed: every model job uses another server.", []
     ok_q, msg_q = test_qdrant(qdrant_url)
     installed = installed_names(names)
     models = []
-    for role in model_roles(values, questions_model):
-        present = has_model(role["name"], installed) if ok_o else None  # unknown while the model machine cannot be asked
-        models.append({**role, "installed": present})
+    for role in model_roles(values, (getattr(cfg, "questions_model", None) or questions_model)):
+        server = moved.get(_JOB_OF_ROLE.get(role["role"], ""))
+        if server is None:
+            present = has_model(role["name"], installed) if ok_o and ollama_needed else None  # unknown while the model machine cannot be asked
+        elif not server["reachable"]:
+            present = None
+        else:  # a server that lists no models cannot be checked further than answering
+            present = True if server["models"] is None else has_model(role["name"], installed_names(server["models"]))   # same "name:latest" rule as Ollama
+        models.append({**role, "installed": present, "server": server["name"] if server else ""})
     folder = check_folder(processed_dir)
     required_ok = all(m["installed"] for m in models if m["required"])
+    local_required = any(m["required"] and not m["server"] for m in models)   # searching or ingesting still runs on Ollama
     return {
-        "ollama": {"url": ollama_url, "ok": ok_o, "message": msg_o, "models": names},
+        "ollama": {"url": ollama_url, "ok": ok_o, "message": msg_o, "models": names, "needed": ollama_needed},
         "qdrant": {"url": qdrant_url, "ok": ok_q, "message": msg_q},
+        "connections": [{k: v for k, v in c.items() if k != "models"} for c in report["connections"]],
+        "settings_error": report["error"],
         "models": models,
         "folder": folder,
-        "ready": bool(ok_o and ok_q and required_ok and folder["writable"]),
+        "ready": bool((ok_o or not local_required) and ok_q and required_ok and folder["writable"] and not report["error"]),
     }

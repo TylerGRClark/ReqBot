@@ -4,7 +4,7 @@ import { status } from '../api/client'
 
 /**
  * Polls /api/status on mount and every 30 s.
- * Green dot = Ollama + Qdrant both reachable; red = either down.
+ * Green dot = Qdrant and every model server in use are reachable; red = something is down.
  * Renders nothing until the first check completes.
  * Links to /system for the full health detail page.
  */
@@ -16,16 +16,18 @@ export default function StatusDot() {
     function check() {
       status()
         .then(s => {
-          const ok = s.ollama.reachable && s.qdrant.reachable
+          const needed = s.ollama_needed !== false
+          const others = s.connections ?? []
+          const services = [
+            ...(needed ? [{ name: 'Ollama', ok: s.ollama.reachable }] : []),
+            ...others.map(c => ({ name: c.name, ok: c.reachable })),
+            { name: 'Qdrant', ok: s.qdrant.reachable },
+          ]
+          const ok = services.every(x => x.ok) && !s.settings_error
           setHealthy(ok)
-          if (ok) {
-            setLabel('Ollama ✓  Qdrant ✓')
-          } else {
-            const parts = []
-            if (!s.ollama.reachable) parts.push('Ollama ✗')
-            if (!s.qdrant.reachable) parts.push('Qdrant ✗')
-            setLabel(parts.join('  '))
-          }
+          const parts = services.filter(x => ok || !x.ok).map(x => `${x.name} ${x.ok ? '✓' : '✗'}`)
+          if (s.settings_error) parts.push('Model settings ✗')
+          setLabel(parts.join('  '))
         })
         .catch(() => {
           setHealthy(false)

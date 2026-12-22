@@ -233,7 +233,7 @@ the old numbers do not compare with the new server's.
 ReqBot refuses to add documents to an index built by another source. A hosted service receives **every requirement and document chunk** during the rebuild, and each
 search question afterwards; check that your publications may be sent there. Optional per connection: `embedding_batch` (texts per request, default 100).
 
-With every role moved, ReqBot needs no local model server (the optional re-ranker is a separate service).
+With every role moved, ReqBot needs no local model server (the optional re-ranker is a separate service). `reqbot status`, the System page and the setup check list each other server, whether it answers and which jobs use it (checking asks only for its model list), and stop asking for Ollama when no job needs it.
 
 ## Changing models
 

@@ -886,15 +886,24 @@ def cmd_status(args: argparse.Namespace) -> int:
         "rewrite": _cfg.rewrite_model,
         "synthesis": _cfg.synthesis_model,
     }
-    result = status_service.check(ollama_url, qdrant_url, processed_dir, configured_models)
+    result = status_service.check(ollama_url, qdrant_url, processed_dir, configured_models, cfg=_cfg)
 
     print("=" * 60)
     print("ReqBot System Status")
     print("=" * 60)
 
+    if result.get("settings_error"):
+        print(f"\n--- Model connection settings ---\n  WRONG: {result['settings_error']}")
+    for server in result.get("connections") or []:
+        print(f"\n--- Model server '{server['name']}' ({server['host']}) ---")
+        print(f"  Status: {'Reachable' if server['reachable'] else 'NOT REACHABLE'}. {server['message']}")
+        print(f"  Jobs: {', '.join(server['jobs'])}")
+
     ollama = result["ollama"]
     print(f"\n--- Ollama ({ollama_url}) ---")
-    if ollama["reachable"]:
+    if not result.get("ollama_needed", True):
+        print("  Not needed: every model job uses another server.")
+    elif ollama["reachable"]:
         print(f"  Status: Running ({len(ollama['models'])} models)")
         for m in ollama["models"]:
             print(f"  - {m['name']} ({m['size_gb']:.1f} GB)")
@@ -1502,10 +1511,12 @@ def _print_setup_check(result: dict) -> None:
     print(f"{mark(result['ollama']['ok'])} Ollama  {result['ollama']['url']}  {result['ollama']['message']}")
     print(f"{mark(result['qdrant']['ok'])} Qdrant  {result['qdrant']['url']}  {result['qdrant']['message']}")
     for m in result["models"]:
-        state = "installed" if m["installed"] else "NOT INSTALLED" if m["installed"] is False else "unknown (Ollama did not answer)"
+        where = m.get("server") or ""
+        missing = f"NOT LISTED by server '{where}'" if where else "NOT INSTALLED"
+        state = (f"available on '{where}'" if where else "installed") if m["installed"] else missing if m["installed"] is False else "unknown (the model server did not answer)"
         need = "needed" if m["required"] else "optional"
         print(f"{mark(m['installed'])} Model  {m['name'] or '(not set)'}  {state}  [{need}: {m['needed_for']}]")
-        if m["installed"] is False and m["name"]:  # an unset model has no name to pull
+        if m["installed"] is False and m["name"] and not where:  # an unset model has no name to pull
             print(f"       to install it, on the machine that runs Ollama: ollama pull {m['name']}")
     folder = result["folder"]
     print(f"{mark(folder['writable'])} Folder {folder['path']}  {folder['message']}")
@@ -1519,7 +1530,7 @@ def _cmd_init_check() -> int:
 
     values = {k: getattr(_cfg, k, None) for k in ("ollama_url", "qdrant_url", "embedding_model", "default_model", "extraction_model", "rewrite_model", "synthesis_model",
                                                     "synthesis_backend")}
-    result = setup_service.run_check(values, _cfg.processed_dir_path(), QUESTIONS_MODEL)
+    result = setup_service.run_check(values, _cfg.processed_dir_path(), QUESTIONS_MODEL, cfg=_cfg)
     _print_setup_check(result)
     return 0 if result["ready"] else 1
 
@@ -1772,8 +1783,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     cmd_status(status_args)
 
     from services import status_service as _status_service
-    health = _status_service.check(ollama_url, qdrant_url, resolved_processed_dir)
-    if not health["ollama"]["reachable"] or not health["qdrant"]["reachable"]:
+    health = _status_service.check(ollama_url, qdrant_url, resolved_processed_dir, cfg=_config.load())
+    models_ok = ((health["ollama"]["reachable"] or not health.get("ollama_needed", True)) and all(c["reachable"] for c in health.get("connections") or [])
+                 and not health.get("settings_error"))
+    if not models_ok or not health["qdrant"]["reachable"]:
         print("[-] Config saved, but the environment is not healthy yet.")
         print("    Fix the status issues above, then run 'reqbot status' to re-check.")
         return 1

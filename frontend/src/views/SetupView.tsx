@@ -230,6 +230,10 @@ export default function SetupView() {
             {check && (
               <ul className="space-y-1 text-sm">
                 <li><Mark ok={check.ollama.ok} /> Ollama: {check.ollama.message}</li>
+                {(check.connections ?? []).map(c => (
+                  <li key={c.name}><Mark ok={c.reachable} /> Model server {c.name} ({c.host}): {c.message}</li>
+                ))}
+                {check.settings_error && <li><Mark ok={false} /> Model connection settings: {check.settings_error}</li>}
                 <li><Mark ok={check.qdrant.ok} /> Qdrant: {check.qdrant.message}</li>
               </ul>
             )}
@@ -257,10 +261,12 @@ export default function SetupView() {
                       <Mark ok={m.installed} /> <span className="font-medium">{ROLE_LABELS[m.role] ?? m.role}</span>:{' '}
                       <span className="font-mono">{m.name || '(not set)'}</span>{' '}
                       <span className="text-xs text-gray-500">
-                        {m.installed === true ? 'installed' : m.installed === false ? 'not installed' : 'not known: Ollama did not answer'} · {m.required ? 'needed' : 'optional'} for {m.needed_for}
+                        {m.server
+                          ? (m.installed === true ? `on model server ${m.server}` : m.installed === false ? `not listed by model server ${m.server}` : `not known: model server ${m.server} did not answer`)
+                          : (m.installed === true ? 'installed' : m.installed === false ? 'not installed' : 'not known: Ollama did not answer')} · {m.required ? 'needed' : 'optional'} for {m.needed_for}
                       </span>
                     </div>
-                    {m.installed === false && m.name && (
+                    {m.installed === false && m.name && !m.server && (
                       <div className="ml-5 text-xs text-gray-600">
                         On the machine that runs Ollama:
                         <Command>{`ollama pull ${m.name}`}</Command>

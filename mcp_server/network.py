@@ -127,7 +127,11 @@ def public_status() -> dict:
     full = _stdio.get_status()
     qdrant = full.get("qdrant") or {}
     documents = full.get("processed_documents") or []
+    moved = full.get("connections") or []
+    servers = {} if not moved else {"model_servers": {   # yes/no only: no names or addresses
+        "reachable": all(c.get("reachable") for c in moved), "local_needed": bool(full.get("ollama_needed"))}}
     return {
+        **servers,
         "ollama": {"reachable": bool((full.get("ollama") or {}).get("reachable"))},
         "qdrant": {
             "reachable": bool(qdrant.get("reachable")),
