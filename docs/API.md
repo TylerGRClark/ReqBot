@@ -247,7 +247,7 @@ The checklist envelope contains:
 
 | Field | Shape / meaning |
 |---|---|
-| `format`, `format_version` | `"reqbot-checklist"`, `"1.4"` (1.1 added `applies_to`, `passage`, `item_flags` and `summary.items_with_flags`; 1.2 removed `possible_missed`, `summary.possible_missed` and `summary.found_by_text_scan` with the text scan; 1.3 added `heads_up` to each item; 1.4 added `row_kind` (`requirement` or `context`) and, for context rows, `context_reason` (`heading` or `example`), plus `summary.context_rows`: over HTTP and the CLI the context rows stay in `items` in document order and a client shows them apart; only the MCP `generate_checklist` tool moves them into a separate `context_items` list). |
+| `format`, `format_version` | `"reqbot-checklist"`, `"1.4"` (1.1 added `applies_to`, `passage`, `item_flags` and `summary.items_with_flags`; 1.2 removed `possible_missed`, `summary.possible_missed` and `summary.found_by_text_scan` with the text scan; 1.3 added `heads_up` to each item; 1.4 added a `heads_up` note on rows that the publication's own guidance memorandum rewrites or deletes (Air Force style instructions only; other memorandum styles get none) and `row_kind` (`requirement` or `context`) and, for context rows, `context_reason` (`heading` or `example`), plus `summary.context_rows`: over HTTP and the CLI the context rows stay in `items` in document order and a client shows them apart; only the MCP `generate_checklist` tool moves them into a separate `context_items` list). |
 | `generated_at` | UTC ISO 8601 timestamp. |
 | `generator` | `{tool, command}`. |
 | `document` | `{document_id, source_pdf}`. |

@@ -24,7 +24,14 @@ if str(_ROOT) not in sys.path:
 
 from core.artifact_resolver import doc_key_from_requirements_path, resolve_requirement_file
 from core.profiles import load_profile
-from services import audit_questions, checklist_audit, checklist_rows, criticality, heading_repair
+from services import (
+    audit_questions,
+    checklist_audit,
+    checklist_rows,
+    criticality,
+    heading_repair,
+    memo_changes,
+)
 
 log = logging.getLogger(__name__)
 
@@ -361,8 +368,12 @@ def generate(processed_dir: Path, doc_key: str, profile_name: str) -> dict:
     drafted = audit_questions.apply(items, audit_questions.sidecar_path(jsonl_path))
     criticality.apply(items, criticality.sidecar_path(jsonl_path), skip_ids=criticality.withheld_ids(audit_questions.sidecar_path(jsonl_path)))  # rough "look first" flag from the sidecar `reqbot questions` writes (no model call here)
     context_rows = checklist_rows.label_rows(items)  # headings and example-list rows are marked `context` (kept in the sheet, shown apart from the requirements)
+    changes = memo_changes.memo_changes(list(chunks.values()))   # paragraphs the publication's own guidance memorandum rewrites or deletes
     for item in items:
         item["heads_up"] = checklist_audit.heads_up(item)  # plain-English "double-check this" notes, after the question step has added its own reasons
+        note = memo_changes.memo_note(changes, item["citation"], (item["page_refs"] or [None])[0])
+        if note:
+            item["heads_up"] = [note, *item["heads_up"]]
 
     return {
         "format": "reqbot-checklist",
