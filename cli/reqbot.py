@@ -34,6 +34,7 @@ from datetime import datetime as _dt
 
 import requests
 
+from core import model_gateway
 from core import config as _config
 from core.display import requirement_citation as _requirement_citation
 from core.display import requirement_text
@@ -1352,6 +1353,7 @@ def cmd_questions(args: argparse.Namespace) -> int:
     if getattr(args, "progress_json", False):
         _progress.enable()
     processed_dir = _cfg.processed_dir_path()
+    model = args.model or getattr(_cfg, "questions_model", None) or audit_questions.MODEL
     try:
         checklist = checklist_service.generate(processed_dir, args.doc, args.profile)
         path = audit_questions.sidecar_path(checklist_service.requirements_path(processed_dir, args.doc))
@@ -1359,7 +1361,7 @@ def cmd_questions(args: argparse.Namespace) -> int:
         log.error("%s", e)
         return 1
     counts = audit_questions.draft_questions(
-        checklist["items"], path, model=args.model, ollama_url=args.ollama_url,
+        checklist["items"], path, model=model, ollama_url=args.ollama_url,
         progress=lambda c: log.info("questions so far: %s", c),
         on_row=lambda done, total: _progress.emit("questions", done, total),
     )
@@ -1368,8 +1370,10 @@ def cmd_questions(args: argparse.Namespace) -> int:
         log.error("Stopped: the model could not be reached %d times in a row (%s). Rows already written were kept.", audit_questions.MAX_CONSECUTIVE_FAILURES, args.ollama_url)
     elif not getattr(args, "no_criticality", False):
         # second job, its own model call per row: a rough "look first" score (docs/CRITICALITY_FLAG_PLAN.md). A model service without token probabilities leaves the column blank
+        same_server = model_gateway.connection_for(_cfg, "criticality") == model_gateway.connection_for(_cfg, "questions")
+        crit_model = getattr(_cfg, "criticality_model", None) or (model if same_server else audit_questions.MODEL)
         crit = criticality.score_rows(
-            checklist["items"], criticality.sidecar_path(checklist_service.requirements_path(processed_dir, args.doc)), model=args.model, ollama_url=args.ollama_url, document=args.doc, skip_ids=criticality.withheld_ids(path),
+            checklist["items"], criticality.sidecar_path(checklist_service.requirements_path(processed_dir, args.doc)), model=crit_model, ollama_url=args.ollama_url, document=args.doc, skip_ids=criticality.withheld_ids(path),
             progress=lambda c: log.info("criticality so far: %s", c), on_row=lambda done, total: _progress.emit("criticality", done, total),
         )
         print(f"Rough criticality for {args.doc}: {crit}", file=sys.stderr if _progress.enabled() else sys.stdout)
@@ -2376,7 +2380,7 @@ def main() -> None:
     )
     p_questions.add_argument("--doc", type=str, required=True, help="Document key (PDF stem), as shown by reqbot docs")
     p_questions.add_argument("--profile", type=str, default="cybersecurity", help="Domain profile name (default: cybersecurity)")
-    p_questions.add_argument("--model", type=str, default="qwen2.5:14b", help="Ollama model that writes the questions (default: qwen2.5:14b)")
+    p_questions.add_argument("--model", type=str, default=None, help="Model that writes the questions (default: questions_model, else qwen2.5:14b)")
     p_questions.add_argument("--ollama-url", type=str, default=_cfg.ollama_url, dest="ollama_url")
     p_questions.add_argument("--no-criticality", action="store_true", dest="no_criticality", help="Skip the rough criticality score (a second model call per row) that is written beside the questions")
     p_questions.add_argument("--progress-json", action="store_true", dest="progress_json", help="Print one JSON progress line per row on stdout (used by the job runner)")

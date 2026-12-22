@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import config, model_gateway
 from services import checklist_audit, requirement_kind
 
 log = logging.getLogger(__name__)
@@ -211,10 +212,10 @@ def parse_score(text) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 10 else None
 
 
-def ollama_score_call(prompt: str, model: str, ollama_url: str, timeout: int = 120) -> str:
+def ollama_score_call(prompt: str, model: str, ollama_url: str, timeout: int = 120, headers: dict | None = None) -> str:
     import requests
     payload = {"model": model, "prompt": prompt, "stream": False, "format": SCORE_SCHEMA, "options": {"temperature": 0.1, "num_predict": 20, "num_ctx": NUM_CTX}}
-    resp = requests.post(f"{ollama_url.rstrip('/')}/api/generate", json=payload, timeout=timeout)
+    resp = requests.post(f"{ollama_url.rstrip('/')}/api/generate", json=payload, timeout=timeout, **({"headers": headers} if headers else {}))
     resp.raise_for_status()
     return resp.json()["response"]
 
@@ -236,12 +237,12 @@ def input_hash(prompt: str, model: str) -> str:
     return hashlib.sha256(f"{model}\n{json.dumps(SCHEMA, sort_keys=True)}\n{prompt}".encode("utf-8")).hexdigest()[:16]
 
 
-def ollama_call(prompt: str, model: str, ollama_url: str, timeout: int = 120, retries: int = 2) -> str:
+def ollama_call(prompt: str, model: str, ollama_url: str, timeout: int = 120, retries: int = 2, headers: dict | None = None) -> str:
     import requests  # local import: services stay importable without the network stack when questions are only read
     payload = {"model": model, "prompt": prompt, "stream": False, "format": SCHEMA, "options": {"temperature": 0.1, "num_predict": NUM_PREDICT, "num_ctx": NUM_CTX}}
     for attempt in range(retries + 1):
         try:
-            resp = requests.post(f"{ollama_url.rstrip('/')}/api/generate", json=payload, timeout=timeout)
+            resp = requests.post(f"{ollama_url.rstrip('/')}/api/generate", json=payload, timeout=timeout, **({"headers": headers} if headers else {}))
             resp.raise_for_status()
             return resp.json()["response"]
         except requests.RequestException as e:
@@ -250,6 +251,32 @@ def ollama_call(prompt: str, model: str, ollama_url: str, timeout: int = 120, re
             log.warning("Ollama request failed (%s); retrying in %ds", e, 2 ** (attempt + 1))
             time.sleep(2 ** (attempt + 1))
     raise RuntimeError("unreachable")
+
+
+def connection_call(prompt: str, client, model: str, schema: dict, temperature: float, num_predict: int, retries: int = 2) -> str:
+    """The same question asked of a model connection, with the same bounded retries (its errors are OSError subclasses)."""
+    for attempt in range(retries + 1):
+        try:
+            return client.generate(model=model, prompt=prompt, format=schema, options={"temperature": temperature, "num_predict": num_predict}).response
+        except OSError as e:
+            if attempt == retries:
+                raise
+            log.warning("Model request failed (%s); retrying in %ds", e, 2 ** (attempt + 1))
+            time.sleep(2 ** (attempt + 1))
+    raise RuntimeError("unreachable")
+
+
+def _calls_for(model: str, ollama_url: str):
+    """(question call, second-opinion call, server tag) for the server the `questions` role uses."""
+    cfg = config.load()
+    conn = model_gateway.connection_for(cfg, "questions", ollama_url)
+    if conn.kind == "ollama":
+        url, headers = model_gateway.ollama_target(conn, ollama_url)
+        return (lambda prompt: ollama_call(prompt, model, url, headers=headers),
+                lambda prompt: ollama_score_call(prompt, model, url, headers=headers), model_gateway.server_tag(conn))
+    client = model_gateway.client_for(cfg, "questions", ollama_url)
+    return (lambda prompt: connection_call(prompt, client, model, SCHEMA, 0.1, NUM_PREDICT),
+            lambda prompt: connection_call(prompt, client, model, SCORE_SCHEMA, 0.1, 20, retries=0), model_gateway.server_tag(conn))
 
 
 _NO_QUESTION = frozenset({"", "null", "none", "n/a", "na"})
@@ -302,9 +329,10 @@ def draft_questions(items: list[dict], path: Path, *, model: str = MODEL, ollama
     below SECOND_OPINION_THRESHOLD is recorded without a question and with `skipped_because: ["low_requirement_score"]`."""
     if call is None and not ollama_url:
         raise ValueError("ollama_url is required when no call function is given")
-    if call is None and score_call is None:
-        score_call = lambda prompt: ollama_score_call(prompt, model, ollama_url)  # noqa: E731
-    call = call or (lambda prompt: ollama_call(prompt, model, ollama_url))
+    server = ""   # "" for the default server and for a caller's own call
+    if call is None:
+        call, default_score_call, server = _calls_for(model, ollama_url)
+        score_call = score_call or default_score_call
     existing = load(path)
     records: dict[str, dict] = dict(existing)  # rows not in this run (another profile, an interrupted run) keep their records; apply() checks each against its row
     consecutive_failures = 0
@@ -319,6 +347,8 @@ def draft_questions(items: list[dict], path: Path, *, model: str = MODEL, ollama
         h = input_hash(prompt, model)
         skipped = skipped_because(item)
         old = existing.get(item_id)
+        if old and old.get("model_server", "") != server:
+            old = None   # written by another model server: ask again
         score, h2 = None, None
         if score_call is not None and not skipped and wants_second_opinion(item):
             sp = score_prompt(item)
@@ -357,6 +387,8 @@ def draft_questions(items: list[dict], path: Path, *, model: str = MODEL, ollama
                                 "generated_at": datetime.now(timezone.utc).isoformat(), **({"error": error} if error else {}),
                                 **({"requirement_score": score, "score_hash": h2} if score is not None else {})}
         rec = records[item_id]
+        if server:
+            rec["model_server"] = server
         consecutive_failures = consecutive_failures + 1 if str(rec.get("error", "")).startswith("model call failed") else 0
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
             counts["aborted"] = True

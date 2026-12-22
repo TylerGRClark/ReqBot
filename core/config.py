@@ -49,6 +49,8 @@ _DEFAULTS: dict = {
     # Which model server each job uses (core/model_gateway.py). Empty = every job uses the Ollama server at ollama_url, as before.
     "connections": None,        # {"name": {"type": "openai"|"ollama", "base_url": ..., "api_key_env": ..., "timeout": ...}}
     "role_connections": None,   # {"synthesis": "name", ...}
+    "questions_model": None,    # None = the model `reqbot questions` has always used (services.audit_questions.MODEL)
+    "criticality_model": None,  # None = the questions model when both run on the same server, else the default questions model
 }
 
 _ENV_MAP: dict[str, str] = {
@@ -67,6 +69,8 @@ _ENV_MAP: dict[str, str] = {
     "rerank_url": "REQBOT_RERANK_URL",
     "connections": "REQBOT_CONNECTIONS",             # JSON, the same shape as the config file
     "role_connections": "REQBOT_ROLE_CONNECTIONS",   # "synthesis=name,rewrite=name"
+    "questions_model": "REQBOT_QUESTIONS_MODEL",
+    "criticality_model": "REQBOT_CRITICALITY_MODEL",
 }
 
 
@@ -101,6 +105,8 @@ class ReqBotConfig:
     rerank_url: Optional[str] = None
     connections: dict = field(default_factory=dict)
     role_connections: dict = field(default_factory=dict)
+    questions_model: Optional[str] = None
+    criticality_model: Optional[str] = None
     authority: dict = field(default_factory=dict)  # source_pdf -> AuthorityEntry
 
     def processed_dir_path(self) -> Path:
@@ -238,6 +244,8 @@ def load() -> ReqBotConfig:
         rerank_url=values.get("rerank_url") or None,
         connections=values.get("connections") or {},
         role_connections=values.get("role_connections") or {},
+        questions_model=values.get("questions_model") or None,
+        criticality_model=values.get("criticality_model") or None,
     )
 
     # Load authority registry (optional — graceful if missing)

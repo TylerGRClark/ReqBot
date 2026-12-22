@@ -54,6 +54,8 @@ column means no dedicated `REQBOT_*` override is implemented.
 | `remote_provider` | `anthropic` | Remote provider: `anthropic` or `openai`. | None |
 | `remote_model` | `claude-sonnet-4-6` | Model identifier used for remote synthesis. | None |
 | `api_key_env` | `ANTHROPIC_API_KEY` | Name of the environment variable containing the provider key. | None |
+| `questions_model` | `qwen2.5:14b` | Model that drafts audit questions. | `REQBOT_QUESTIONS_MODEL` |
+| `criticality_model` | the questions model | Model that scores criticality (it must give token probabilities). | `REQBOT_CRITICALITY_MODEL` |
 | `connections` | none | Other model servers, by name (see "Model connections"). | `REQBOT_CONNECTIONS` (JSON) |
 | `role_connections` | none | Which of those servers each job uses; a job not listed uses `ollama_url`. | `REQBOT_ROLE_CONNECTIONS` (`job=name,...`) |
 
@@ -197,7 +199,8 @@ the llama.cpp server, LM Studio, a company gateway, or Ollama's own `/v1`):
 ```
 
 Jobs that can be moved so far: `rewrite` (query rewriting), `hyde` (follows `rewrite` unless set), `synthesis` (answers and evidence packs), `labeling` (finding the
-requirements during ingest; the model is `extraction_model`) and `titles` (document titles; `default_model`). Naming any other job is an error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
+requirements during ingest; the model is `extraction_model`) `titles` (document titles; `default_model`), `questions` (draft audit questions; `questions_model`) and `criticality` (`criticality_model`). Naming any other job is an
+error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
 
 - **What leaves your network.** A moved job sends its text to that server: your question for rewriting, and your question plus the retrieved requirement text for
   synthesis, the document's text for labeling and its cover page for titles. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.
