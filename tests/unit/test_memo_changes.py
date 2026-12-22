@@ -33,6 +33,8 @@ def test_the_note_goes_only_on_the_publication_own_rows_and_matches_exactly():
     assert "rewrites paragraph 1.1.1 (p. 3)" in memo_note(got, "1.1.1 (inferred)", 30)
     assert "deletes paragraph 2.2.2" in memo_note(got, "2.2.2", 40)
     assert "replaces Chapter 3 (p. 4)" in memo_note(got, "3.4.7", 70)
+    assert "replaces Chapter 3" in memo_note(got, "Table 3.1", 70) and "replaces Chapter 3" in memo_note(got, "Figure 3.2", 70)
+    assert memo_note(got, "Table 13.1", 70) == "" and memo_note(got, "Table A3.1", 70) == ""
     assert memo_note(got, "1.1.1", 3) == ""                               # the memorandum's own rows
     assert memo_note(got, "1.1.1.2", 30) == ""                            # a sub-paragraph of a rewritten one may stand
     assert memo_note(got, "3", 70) == "" and memo_note(got, "13.1", 70) == "" and memo_note(got, "", 30) == ""

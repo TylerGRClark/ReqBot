@@ -60,10 +60,11 @@ def memo_note(changes: dict, citation: str, page: int | None) -> str:
     number = re.sub(r"\s*\(inferred\)\s*$", "", str(citation or "").strip()).rstrip(".")
     if not number:
         return ""
+    table = re.match(r"(?:Table|Figure)\s+(\d+)\.\d+", number, re.IGNORECASE)   # a row from a table or figure is numbered by its chapter
     if number in changes["paragraphs"]:
         verb, memo_page = changes["paragraphs"][number]
         return f"The guidance memorandum in front of this publication {verb} paragraph {number} (p. {memo_page}). Check the memorandum before using this wording."
-    chapter = number.split(".")[0]
+    chapter = table.group(1) if table else number.split(".")[0]
     if "." in number and chapter in changes["chapters"]:
         verb, memo_page = changes["chapters"][chapter]
         return f"The guidance memorandum in front of this publication {verb} Chapter {chapter} (p. {memo_page}). Check the memorandum before using this wording."
