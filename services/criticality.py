@@ -168,7 +168,8 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
     if call is None:
         call, server = _call_for(model, ollama_url)
     context = context_for(document)
-    records = load(path)
+    # scores from another model server are dropped up front: if this server cannot score, the column is blank, not left showing the old server's ranking
+    records = {k: v for k, v in load(path).items() if v.get("model_server", "") == server}
     counts = {"rows": 0, "scored": 0, "skipped_by_code": 0, "reused": 0, "errors": 0}
     total_rows = sum(1 for it in items if (it.get("source_quote") or "").strip())
     failures = 0
@@ -183,7 +184,7 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
         else:
             h = input_hash(item, model, context)
             old = records.get(item_id)
-            if old and old.get("input_hash") == h and old.get("score") is not None and old.get("model_server", "") == server:
+            if old and old.get("input_hash") == h and old.get("score") is not None:
                 counts["reused"] += 1
             else:
                 scores, error = [], None
