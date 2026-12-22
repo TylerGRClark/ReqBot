@@ -4,7 +4,15 @@
 It speaks only when it can be sure where the memorandum ends and the publication begins, and only for that explicit wording. Other memorandum styles get no note:
 a missing note is the behaviour ReqBot has always had; a wrong one would mislead.
 """
+import json
+import logging
 import re
+from pathlib import Path
+
+from core.artifact_resolver import resolve_latest_requirement_files
+
+log = logging.getLogger(__name__)
+_cache: dict[tuple[str, float], dict] = {}   # (chunk file, its modification time) -> memo_changes(), so a search reads a document once
 
 _INSTRUCTION = re.compile(r"\((CHANGE|ADD|DELETE)\)", re.IGNORECASE)
 _NUMBER = r"([A-Z]?\d+(?:\.\d+)+)"
@@ -73,3 +81,32 @@ def memo_note(changes: dict, citation: str, page: int | None) -> str:
         verb, memo_page = changes["chapters"][chapter]
         return f"The guidance memorandum in front of this publication {verb} Chapter {chapter} (p. {memo_page}). Check the memorandum before using this wording."
     return ""
+
+
+def _changes_for(chunk_file: Path) -> dict:
+    key = (str(chunk_file), chunk_file.stat().st_mtime)
+    if key not in _cache:
+        lines = chunk_file.read_text(encoding="utf-8").splitlines()
+        _cache[key] = memo_changes([json.loads(line) for line in lines if line.strip()])
+    return _cache[key]
+
+
+def annotate(results: list[dict], processed_dir: Path) -> None:
+    """Add `memo_note` to search results the publication's memorandum changes. A label only: nothing is removed or reordered, and any problem leaves results as they were."""
+    try:
+        files = resolve_latest_requirement_files(Path(processed_dir))
+    except Exception as e:  # noqa: BLE001 -- never fail a search over a note
+        log.debug("No memorandum notes: %s", e)
+        return
+    for result in results:
+        key = Path(str(result.get("source_pdf") or "")).stem
+        path = files.get(key)
+        if path is None:
+            continue
+        try:
+            note = memo_note(_changes_for(path.parent / f"{key}_chunks.jsonl"), result.get("citation") or result.get("source_ref") or "", result.get("page_start"))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.debug("No memorandum note for %s: %s", key, e)
+            continue
+        if note:
+            result["memo_note"] = note

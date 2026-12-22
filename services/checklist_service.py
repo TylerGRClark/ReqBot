@@ -22,6 +22,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core import memo_changes
 from core.artifact_resolver import doc_key_from_requirements_path, resolve_requirement_file
 from core.profiles import load_profile
 from services import (
@@ -30,7 +31,6 @@ from services import (
     checklist_rows,
     criticality,
     heading_repair,
-    memo_changes,
 )
 
 log = logging.getLogger(__name__)

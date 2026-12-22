@@ -51,6 +51,7 @@ export default function ResultCard({ result, index }: Props) {
         </div>
       </div>
       <p className="text-sm text-gray-700 leading-snug">{snippet}</p>
+      {result.memo_note && <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">{result.memo_note}</p>}
     </Link>
   )
 }
