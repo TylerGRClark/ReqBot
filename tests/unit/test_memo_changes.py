@@ -1,8 +1,8 @@
 """A publication's own guidance memorandum is read by rule, and ReqBot says nothing when it cannot be sure."""
 import json
 
+from core.memo_changes import memo_changes, memo_note
 from services import checklist_service
-from services.memo_changes import memo_changes, memo_note
 
 
 def _chunk(i, page, text):
@@ -55,3 +55,18 @@ def test_the_checklist_row_carries_the_note_first_in_its_heads_up(tmp_path):
     (run / "pub_chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in CHUNKS), encoding="utf-8")
     [item] = checklist_service.generate(tmp_path, "pub", "cybersecurity")["items"]
     assert item["heads_up"][0].startswith("The guidance memorandum in front of this publication rewrites paragraph 1.1.1")
+
+
+def test_search_results_get_the_note_and_nothing_else_changes(tmp_path):
+    from core.memo_changes import annotate
+
+    run = tmp_path / "pub_20260101_120000"
+    run.mkdir()
+    (run / "pub_requirements_normalized.jsonl").write_text("{}\n", encoding="utf-8")
+    (run / "pub_chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in CHUNKS), encoding="utf-8")
+    results = [{"source_pdf": "pub.pdf", "citation": "1.1.1", "page_start": 30}, {"source_pdf": "pub.pdf", "citation": "9.9", "page_start": 30},
+               {"source_pdf": "other.pdf", "citation": "1.1.1", "page_start": 30}, {}]
+    before = [dict(r) for r in results]
+    annotate(results, tmp_path)
+    assert "rewrites paragraph 1.1.1" in results[0].pop("memo_note") and results == before
+    annotate(results, tmp_path / "missing")                               # never an error

@@ -24,6 +24,7 @@ export interface Requirement {
   source_quote: string
   explained_text?: string     // the whole-sentence layer beside the root quote; absent on older records
   source_ref: string
+  memo_note?: string          // the publication's guidance memorandum rewrites or deletes this paragraph
   citation?: string           // the label read from the document at index time (paragraph number, "Table 3.1", "Front matter"); absent on an index built before it
   document_id: string
   source_pdf: string

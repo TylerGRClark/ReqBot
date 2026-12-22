@@ -34,6 +34,7 @@ from core.display import requirement_citation, requirement_text
 from core.profiles import default_profile
 from core.fragments import rank_bare_headings_last
 from core.reranker import DEFAULT_RERANK_MODEL, rerank as rerank_candidates
+from core import memo_changes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -333,6 +334,8 @@ def print_results_table(results: list[dict]) -> None:
             print("    " + " | ".join(meta))
         primary = requirement_text(hit)
         print(f"    {primary}")
+        if hit.get("memo_note"):
+            print(f"    NOTE: {hit['memo_note']}")
         if hit.get("source_quote") and primary != hit.get("source_quote"):
             quote = hit["source_quote"]
             if len(quote) > 120:
@@ -839,6 +842,7 @@ def retrieve(
             if ctx:
                 d["context_text"] = ctx
         result_dicts.append(d)
+    memo_changes.annotate(result_dicts, cfg.processed_dir_path())   # "a guidance memorandum rewrites this paragraph", where one does
 
     # Checkpoint: everything above this line is pure retrieval.
     _retrieval_ms = int((_time.monotonic() - _t0) * 1000)
