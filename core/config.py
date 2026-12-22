@@ -46,6 +46,9 @@ _DEFAULTS: dict = {
     # Base URL of a reranker service (rerank_server/, the optional "reranker" Compose service).
     # None = search is unchanged. When set, search re-orders its top 50 with a cross-encoder.
     "rerank_url": None,
+    # Which model server each job uses (core/model_gateway.py). Empty = every job uses the Ollama server at ollama_url, as before.
+    "connections": None,        # {"name": {"type": "openai"|"ollama", "base_url": ..., "api_key_env": ..., "timeout": ...}}
+    "role_connections": None,   # {"synthesis": "name", ...}
 }
 
 _ENV_MAP: dict[str, str] = {
@@ -62,6 +65,8 @@ _ENV_MAP: dict[str, str] = {
     "processed_dir": "REQBOT_PROCESSED_DIR",
     "synthesis_backend": "REQBOT_SYNTHESIS_BACKEND",
     "rerank_url": "REQBOT_RERANK_URL",
+    "connections": "REQBOT_CONNECTIONS",             # JSON, the same shape as the config file
+    "role_connections": "REQBOT_ROLE_CONNECTIONS",   # "synthesis=name,rewrite=name"
 }
 
 
@@ -94,6 +99,8 @@ class ReqBotConfig:
     remote_model: str = "claude-sonnet-4-6"
     api_key_env: str = "ANTHROPIC_API_KEY"
     rerank_url: Optional[str] = None
+    connections: dict = field(default_factory=dict)
+    role_connections: dict = field(default_factory=dict)
     authority: dict = field(default_factory=dict)  # source_pdf -> AuthorityEntry
 
     def processed_dir_path(self) -> Path:
@@ -138,6 +145,29 @@ def _load_authority_registry(registry_path: str) -> dict:
         return {}
 
 
+def _json_table(env_var: str, text: str) -> dict:
+    """A malformed value must stop the program: ignoring it would send text to a different server than the operator meant."""
+    if not text.strip():
+        return {}
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{env_var} is not valid JSON: {e}") from e
+    if not isinstance(value, dict):
+        raise ValueError(f"{env_var} must be a JSON object")
+    return value
+
+
+def _role_pairs(env_var: str, text: str) -> dict:
+    pairs = {}
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        role, sep, name = part.partition("=")
+        if not sep or not role.strip() or not name.strip():
+            raise ValueError(f"{env_var} must look like role=connection,role=connection")
+        pairs[role.strip()] = name.strip()
+    return pairs
+
+
 def load() -> ReqBotConfig:
     """Load config with three-layer fallback: defaults → file → env vars."""
     values: dict = dict(_DEFAULTS)
@@ -166,6 +196,10 @@ def load() -> ReqBotConfig:
                     values[key] = float(val)
                 except ValueError:
                     pass  # ignore malformed float, keep file/default value
+            elif key == "connections":
+                values[key] = _json_table(env_var, val)
+            elif key == "role_connections":
+                values[key] = _role_pairs(env_var, val)
             else:
                 values[key] = val
 
@@ -202,6 +236,8 @@ def load() -> ReqBotConfig:
         remote_model=values.get("remote_model") or "claude-sonnet-4-6",
         api_key_env=values.get("api_key_env") or "ANTHROPIC_API_KEY",
         rerank_url=values.get("rerank_url") or None,
+        connections=values.get("connections") or {},
+        role_connections=values.get("role_connections") or {},
     )
 
     # Load authority registry (optional — graceful if missing)
