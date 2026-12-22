@@ -54,16 +54,20 @@ def memo_changes(chunks: list[dict]) -> dict:
 
 def memo_note(changes: dict, citation: str, page: int | None) -> str:
     """The sentence to show beside a row of the publication that the memorandum changes, else "". A rewritten paragraph is matched exactly (its sub-paragraphs may
-    stand); a deleted chapter covers everything in it. Rows from the memorandum's own pages get no note."""
+    stand); a deleted paragraph or chapter covers everything in it. Rows from the memorandum's own pages get no note."""
     if not changes.get("base_page") or not page or page < changes["base_page"]:
         return ""
     number = re.sub(r"\s*\(inferred\)\s*$", "", str(citation or "").strip()).rstrip(".")
     if not number:
         return ""
     table = re.match(r"(?:Table|Figure)\s+(\d+)\.\d+", number, re.IGNORECASE)   # a row from a table or figure is numbered by its chapter
-    if number in changes["paragraphs"]:
-        verb, memo_page = changes["paragraphs"][number]
-        return f"The guidance memorandum in front of this publication {verb} paragraph {number} (p. {memo_page}). Check the memorandum before using this wording."
+    named = number if number in changes["paragraphs"] else ""
+    if not named:   # a deleted paragraph takes its sub-paragraphs with it; a rewritten one does not
+        parts = number.split(".")
+        named = next((p for p in (".".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if changes["paragraphs"].get(p, ("",))[0] == "deletes"), "")
+    if named:
+        verb, memo_page = changes["paragraphs"][named]
+        return f"The guidance memorandum in front of this publication {verb} paragraph {named} (p. {memo_page}). Check the memorandum before using this wording."
     chapter = table.group(1) if table else number.split(".")[0]
     if "." in number and chapter in changes["chapters"]:
         verb, memo_page = changes["chapters"][chapter]
