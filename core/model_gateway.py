@@ -69,6 +69,9 @@ def connection_for(cfg, role: str, ollama_url: str | None = None) -> Connection:
     waiting = sorted(r for r, n in chosen.items() if n and r not in WIRED_ROLES)
     if waiting:
         raise ValueError(f"role_connections cannot move {', '.join(waiting)} yet; only {', '.join(WIRED_ROLES)} can use another connection so far.")
+    table = getattr(cfg, "connections", None) or {}
+    if isinstance(table, dict) and "ollama" in table:
+        raise ValueError("'ollama' is the name of the default connection (ollama_url); give your connection another name.")
     name = chosen.get(role) or (chosen.get(_INHERITS[role]) if role in _INHERITS else None)
     if not name:
         return Connection("ollama", "ollama", (ollama_url or cfg.ollama_url).rstrip("/"))

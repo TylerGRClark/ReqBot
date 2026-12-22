@@ -258,3 +258,9 @@ def test_search_on_the_default_uses_only_the_ollama_client(monkeypatch):
         ollama_client = _search(monkeypatch, _cfg(), hyde=True)
     post.assert_not_called()
     assert ollama_client.generate.call_count == 2
+
+
+@pytest.mark.parametrize("roles", [{}, {"synthesis": "ollama"}])
+def test_a_connection_cannot_take_the_default_connections_name(roles):
+    with pytest.raises(ValueError, match="default connection"):
+        gw.connection_for(_cfg({"ollama": {"type": "openai", "base_url": "http://x/v1"}}, roles), "synthesis")
