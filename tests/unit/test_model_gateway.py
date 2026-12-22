@@ -193,3 +193,68 @@ def test_the_real_ollama_client_accepts_those_settings():
 
     client = ollama.Client(host="http://gpu:11434", timeout=30.0, headers={"Authorization": "Bearer k"}, follow_redirects=False)
     assert client._client.headers["authorization"] == "Bearer k" and client._client.follow_redirects is False
+
+
+# -- the search jobs that can use another connection -------------------------------------------------
+
+LOCAL_V1 = {"gate": {"type": "openai", "base_url": "http://models/v1"}}
+
+
+def test_a_job_that_is_not_wired_yet_cannot_be_moved():
+    with pytest.raises(ValueError, match="labeling yet"):
+        gw.connection_for(_cfg(LOCAL_V1, {"labeling": "gate"}), "synthesis")
+
+
+def test_synthesis_goes_to_its_connection_without_asking_ollama_for_its_models(monkeypatch):
+    from core import synthesis
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"synthesis": "gate"}))
+    with patch("requests.post", return_value=_answer("an answer [1]")) as post, patch("requests.get") as get, patch("ollama.Client") as ollama_client:
+        assert synthesis.synthesize_local("q?", "[1] evidence", "big-model", "http://ollama:11434") == "an answer [1]"
+    get.assert_not_called()
+    ollama_client.assert_not_called()
+    assert post.call_args.args[0] == "http://models/v1/chat/completions"
+    sent = post.call_args.kwargs["json"]
+    assert sent["model"] == "big-model" and "[1] evidence" in sent["messages"][0]["content"] and sent["max_tokens"] == 2048
+
+
+def test_a_failing_connection_is_an_error_not_a_quiet_return_to_the_local_model(monkeypatch):
+    from core import ask
+
+    monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"synthesis": "gate"}))
+    client = MagicMock()
+    with patch("requests.post", return_value=_reply(500)), pytest.raises(requests.HTTPError):
+        ask.synthesize_answer("q?", "e", "m", client, ollama_url="http://ollama:11434")
+    client.generate.assert_not_called()
+
+
+def _search(monkeypatch, cfg, **options):
+    import numpy as np
+
+    from core import ask
+
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    qdrant, ollama_client, sparse = MagicMock(), MagicMock(), MagicMock()
+    qdrant.query_points.return_value.points = []
+    ollama_client.embed.return_value.embeddings = [[0.1]]
+    ollama_client.generate.return_value.response = '{"expanded_query": "local words"}'
+    emb = MagicMock(indices=np.array([0]), values=np.array([1.0]))
+    sparse.embed.side_effect = lambda *_: iter([emb])
+    with patch("core.ask.QdrantClient", return_value=qdrant), patch("core.ask.ollama.Client", return_value=ollama_client), patch("core.ask.SparseTextEmbedding", return_value=sparse):
+        ask.retrieve("access control", top_k=3, **options)
+    return ollama_client
+
+
+def test_search_rewrite_and_hyde_go_to_their_connection_and_embedding_stays_local(monkeypatch):
+    with patch("requests.post", return_value=_answer('{"expanded_query": "remote words"}')) as post:
+        ollama_client = _search(monkeypatch, _cfg(LOCAL_V1, {"rewrite": "gate"}), hyde=True)
+    assert post.call_count == 2                                  # the rewrite, and the HyDE passage that follows the rewrite role
+    ollama_client.generate.assert_not_called()
+    assert any("remote words" in str(c.kwargs.get("input")) for c in ollama_client.embed.call_args_list)
+
+
+def test_search_on_the_default_uses_only_the_ollama_client(monkeypatch):
+    with patch("requests.post") as post:
+        ollama_client = _search(monkeypatch, _cfg(), hyde=True)
+    post.assert_not_called()
+    assert ollama_client.generate.call_count == 2

@@ -54,6 +54,8 @@ column means no dedicated `REQBOT_*` override is implemented.
 | `remote_provider` | `anthropic` | Remote provider: `anthropic` or `openai`. | None |
 | `remote_model` | `claude-sonnet-4-6` | Model identifier used for remote synthesis. | None |
 | `api_key_env` | `ANTHROPIC_API_KEY` | Name of the environment variable containing the provider key. | None |
+| `connections` | none | Other model servers, by name (see "Model connections"). | `REQBOT_CONNECTIONS` (JSON) |
+| `role_connections` | none | Which of those servers each job uses; a job not listed uses `ollama_url`. | `REQBOT_ROLE_CONNECTIONS` (`job=name,...`) |
 
 The loader also exposes `authority`, derived from the registry. It is not a
 persisted config setting.
@@ -177,6 +179,34 @@ support a local fallback. Request `synthesize=false` when you only want retrieve
 records. Remote synthesis sends selected requirement text to the provider;
 `context`/`show_context` can add source text. An external AI client can also send
 MCP tool results to its own model provider regardless of ReqBot's synthesis mode.
+
+## Model connections
+
+By default every model job uses the Ollama server at `ollama_url`. You can point a job at a different server that speaks the OpenAI-style HTTP API (OpenAI, vLLM,
+the llama.cpp server, LM Studio, a company gateway, or Ollama's own `/v1`):
+
+```json
+{
+  "connections": {
+    "gateway": {"type": "openai", "base_url": "https://models.example.com/v1", "api_key_env": "REQBOT_GATEWAY_KEY"}
+  },
+  "role_connections": {"rewrite": "gateway", "synthesis": "gateway"},
+  "rewrite_model": "the-model-id-on-that-server",
+  "synthesis_model": "the-model-id-on-that-server"
+}
+```
+
+Jobs that can be moved so far: `rewrite` (query rewriting), `hyde` (follows `rewrite` unless set) and `synthesis` (answers and evidence packs). Naming any other job is
+an error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
+
+- **What leaves your network.** A moved job sends its text to that server: your question for rewriting, and your question plus the retrieved requirement text for
+  synthesis. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.
+- **Keys** are read from the environment variable named in `api_key_env`; they are never written to the config file.
+- **No silent fall back.** A misspelled connection or job, or a missing key, is an error. A failed rewrite only skips the rewrite (the search still runs with your own
+  words); a failed synthesis is reported.
+- **Model names** are the usual settings (`rewrite_model`, `synthesis_model`), using the ids of the server you chose.
+- Optional per connection: `timeout` (seconds) and `min_output_tokens` (models that reason before answering can use up a small limit and return nothing).
+- `synthesis_backend: "none"` still turns answers off; `"remote"` (below) takes precedence over `role_connections`.
 
 ## Changing models
 
