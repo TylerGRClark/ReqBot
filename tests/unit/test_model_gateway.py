@@ -5,7 +5,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from core import config, model_gateway as gw
+from core import config
+from core import model_gateway as gw
 
 
 def _cfg(connections=None, roles=None):
@@ -15,10 +16,9 @@ def _cfg(connections=None, roles=None):
 GATE = {"gate": {"type": "openai", "base_url": "https://models.example/v1/", "api_key_env": "GATE_KEY"}}
 
 
-def _reply(status=200, body=None, text=""):
-    r = MagicMock(status_code=status, text=text)
+def _reply(status=200, body=None, text="", headers=None):
+    r = MagicMock(status_code=status, text=text, headers=headers or {})
     r.json.return_value = body or {}
-    r.raise_for_status.side_effect = requests.HTTPError(f"{status}", response=r) if status >= 400 else None
     return r
 
 
@@ -80,7 +80,7 @@ def test_generate_translates_the_ollama_style_request():
     with patch("requests.post", return_value=_answer('{"a":1}')) as post:
         _local().generate("m", "prompt", format="json", options={"temperature": 0.1, "num_predict": 9, "num_ctx": 8192, "seed": 1})
     assert post.call_args.args[0] == "http://llama/v1/chat/completions"
-    assert post.call_args.kwargs["json"] == {"model": "m", "messages": [{"role": "user", "content": "prompt"}], "temperature": 0.1, "max_tokens": 9,
+    assert post.call_args.kwargs["json"] == {"model": "m", "messages": [{"role": "user", "content": "prompt"}], "temperature": 0.1, "max_tokens": 1000,
                                              "seed": 1, "response_format": {"type": "json_object"}}
     assert post.call_args.kwargs["headers"] == {}
 
@@ -142,3 +142,32 @@ def test_a_malformed_environment_setting_stops_loading(tmp_path, monkeypatch, va
     monkeypatch.setenv(var, value)
     with pytest.raises(ValueError, match=var):
         config.load()
+
+
+def test_a_structured_answer_gets_room_and_plain_text_keeps_its_limit():
+    with patch("requests.post", return_value=_answer()) as post:
+        _local().generate("m", "p", format="json", options={"num_predict": 20})
+        _local().generate("m", "p", options={"num_predict": 20})
+        gw.OpenAIClient(gw.Connection("x", "openai", "http://x/v1", min_output_tokens=500)).generate("m", "p", options={"num_predict": 20})
+    assert [c.kwargs["json"]["max_tokens"] for c in post.call_args_list] == [1000, 20, 500]
+
+
+def test_a_short_rate_limit_is_waited_out():
+    with patch("requests.post", side_effect=[_reply(429, headers={"Retry-After": "2"}), _answer("ok")]) as post, patch("time.sleep") as sleep:
+        assert _local().generate("m", "p").response == "ok"
+    sleep.assert_called_once_with(2.0)
+    assert post.call_count == 2
+
+
+def test_a_long_rate_limit_is_reported_at_once_with_what_the_server_said():
+    reply = _reply(429, body={"error": {"message": "daily allowance used up"}}, headers={"Retry-After": "3600", "x-request-id": "abc-1"})
+    with patch("requests.post", return_value=reply) as post, patch("time.sleep") as sleep, pytest.raises(requests.HTTPError, match="daily allowance used up.*abc-1"):
+        _local().generate("m", "p")
+    sleep.assert_not_called()
+    assert post.call_count == 1
+
+
+def test_a_locked_key_error_says_where_to_unlock_it():
+    body = {"error": {"message": "API key locked", "unlock_url": "https://models.example/unlock/1"}}
+    with patch("requests.post", return_value=_reply(401, body=body)), pytest.raises(requests.HTTPError, match="unlock at https://models.example/unlock/1"):
+        _local().generate("m", "p")

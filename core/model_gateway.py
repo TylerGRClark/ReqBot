@@ -7,6 +7,9 @@ gateway, or Ollama's own `/v1`) with two settings:
     "connections":      {"gateway": {"type": "openai", "base_url": "https://models.example.mil/v1", "api_key_env": "REQBOT_GATEWAY_KEY"}}
     "role_connections": {"synthesis": "gateway", "rewrite": "gateway"}
 
+Optional per connection: "timeout" (seconds) and "min_output_tokens" (the least room to answer in; models that reason before answering can spend a small limit
+entirely on reasoning and return nothing; structured answers get at least 1000 unless set).
+
 A connection holds the NAME of the environment variable with the key, never the key. A role that names a connection which does not exist, or an OpenAI-style connection
 whose key variable is empty, is an error: there is no silent fall back to another server. Jobs move onto it one at a time.
 
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -27,6 +31,9 @@ ROLES = ("rewrite", "hyde", "synthesis", "labeling", "questions", "criticality",
 _INHERITS = {"hyde": "rewrite"}
 TYPES = ("ollama", "openai")
 DEFAULT_TIMEOUT_SECONDS = 600
+STRUCTURED_MIN_OUTPUT_TOKENS = 1000
+RATE_LIMIT_RETRIES = 3
+RATE_LIMIT_MAX_WAIT_SECONDS = 60     # a longer Retry-After means a spent daily quota: report it instead of hanging
 _announced: set[tuple[str, str]] = set()
 
 
@@ -37,6 +44,7 @@ class Connection:
     base_url: str             # for "openai": up to and including the version segment, e.g. https://host/v1
     api_key_env: str = ""     # name of the environment variable holding the key; "" sends no Authorization header
     timeout: float = DEFAULT_TIMEOUT_SECONDS
+    min_output_tokens: int | None = None
 
     def api_key(self) -> str:
         if not self.api_key_env:
@@ -72,7 +80,9 @@ def connection_for(cfg, role: str, ollama_url: str | None = None) -> Connection:
         raise ValueError(f"Model connection '{name}' needs a base_url that starts with http:// or https://.")
     if "@" in urlsplit(base).netloc:
         raise ValueError(f"Model connection '{name}' must not carry a user or password in base_url; name the key's environment variable in api_key_env.")
-    return Connection(name, kind, base, str(spec.get("api_key_env") or ""), float(spec.get("timeout") or DEFAULT_TIMEOUT_SECONDS))
+    floor = spec.get("min_output_tokens")
+    return Connection(name, kind, base, str(spec.get("api_key_env") or ""), float(spec.get("timeout") or DEFAULT_TIMEOUT_SECONDS),
+                      int(floor) if floor is not None else None)
 
 
 def client_for(cfg, role: str, ollama_url: str | None = None):
@@ -87,6 +97,34 @@ def client_for(cfg, role: str, ollama_url: str | None = None):
     return OpenAIClient(conn)
 
 
+def _retry_after(resp) -> float | None:
+    try:
+        return max(0.0, float(resp.headers.get("Retry-After")))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _raise_for_status(resp, connection: str) -> None:
+    """Like raise_for_status, but saying what the server said: its message, the request id to quote to its support desk, and an unlock address for a locked key."""
+    import requests
+
+    if resp.status_code < 400:
+        return
+    parts = [f"Model connection '{connection}' answered {resp.status_code}"]
+    try:
+        error = resp.json()["error"]
+        for key, label in (("message", ""), ("unlock_url", "unlock at ")):
+            value = error.get(key) if isinstance(error, dict) else (error if key == "message" else None)
+            if value:
+                parts.append(label + str(value)[:300])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    request_id = getattr(resp, "headers", {}).get("x-request-id")
+    if request_id:
+        parts.append(f"request id {request_id}")
+    raise requests.HTTPError(": ".join(parts), response=resp)
+
+
 class OpenAIClient:
     """The few calls ReqBot makes, over the OpenAI-style HTTP API. Errors are requests exceptions, so call sites' retry handling applies."""
 
@@ -99,11 +137,17 @@ class OpenAIClient:
         key = self.connection.api_key()
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         url = self.connection.base_url + path
-        # no redirects: a key must never follow a server to another address
-        if body is None:
-            resp = requests.get(url, headers=headers, timeout=self.connection.timeout, allow_redirects=False)
-        else:
-            resp = requests.post(url, json=body, headers=headers, timeout=self.connection.timeout, allow_redirects=False)
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            # no redirects: a key must never follow a server to another address
+            if body is None:
+                resp = requests.get(url, headers=headers, timeout=self.connection.timeout, allow_redirects=False)
+            else:
+                resp = requests.post(url, json=body, headers=headers, timeout=self.connection.timeout, allow_redirects=False)
+            wait = _retry_after(resp) if resp.status_code == 429 else None
+            if wait is None or wait > RATE_LIMIT_MAX_WAIT_SECONDS or attempt == RATE_LIMIT_RETRIES:
+                break
+            log.warning("Model connection '%s' is rate limiting; waiting %.0fs.", self.connection.name, wait)
+            time.sleep(wait)
         if 300 <= resp.status_code < 400:
             raise requests.HTTPError(f"Model connection '{self.connection.name}' answered with a redirect; set base_url to the final address.", response=resp)
         return resp
@@ -122,7 +166,7 @@ class OpenAIClient:
             else:
                 break
             resp = self._request("/chat/completions", body)
-        resp.raise_for_status()
+        _raise_for_status(resp, self.connection.name)
         return resp.json()
 
     def generate(self, model: str, prompt: str, format=None, options: dict | None = None):
@@ -136,6 +180,11 @@ class OpenAIClient:
             body["response_format"] = {"type": "json_object"}
         elif isinstance(format, dict):
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": format}}
+        floor = self.connection.min_output_tokens
+        if floor is None and format:
+            floor = STRUCTURED_MIN_OUTPUT_TOKENS
+        if floor and "max_tokens" in body:
+            body["max_tokens"] = max(body["max_tokens"], floor)
         data = self._chat(body)
         choice = (data.get("choices") or [{}])[0]
         if choice.get("finish_reason") == "length":
@@ -146,7 +195,7 @@ class OpenAIClient:
         """Vectors in the order of the inputs."""
         texts = [input] if isinstance(input, str) else list(input)
         resp = self._request("/embeddings", {"model": model, "input": texts})
-        resp.raise_for_status()
+        _raise_for_status(resp, self.connection.name)
         rows = sorted(resp.json().get("data") or [], key=lambda r: r.get("index", 0))
         vectors = [r.get("embedding") for r in rows]
         if len(vectors) != len(texts) or not all(vectors):
@@ -168,5 +217,5 @@ class OpenAIClient:
 
     def list_models(self) -> list[str]:
         resp = self._request("/models")
-        resp.raise_for_status()
+        _raise_for_status(resp, self.connection.name)
         return [str(m.get("id")) for m in resp.json().get("data") or [] if isinstance(m, dict)]
