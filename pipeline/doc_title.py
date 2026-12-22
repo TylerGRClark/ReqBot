@@ -15,6 +15,7 @@ from typing import Optional
 
 import ollama
 
+from core import config, model_gateway
 from core import doc_titles
 
 log = logging.getLogger(__name__)
@@ -281,7 +282,7 @@ def ensure(run_dir: Path | str, doc_key: str, ollama_url: str, model: str, force
         return existing
     page = first_page_text(run_dir, doc_key)
     try:
-        title = extract_title(page, ollama.Client(host=ollama_url), model)
+        title = extract_title(page, model_gateway.client_for(config.load(), "titles", ollama_url), model)
     except TitleError as e:
         log.warning("Title extraction failed (%s)", e)
         if raise_errors:

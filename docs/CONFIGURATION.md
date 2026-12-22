@@ -196,11 +196,13 @@ the llama.cpp server, LM Studio, a company gateway, or Ollama's own `/v1`):
 }
 ```
 
-Jobs that can be moved so far: `rewrite` (query rewriting), `hyde` (follows `rewrite` unless set) and `synthesis` (answers and evidence packs). Naming any other job is
-an error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
+Jobs that can be moved so far: `rewrite` (query rewriting), `hyde` (follows `rewrite` unless set), `synthesis` (answers and evidence packs), `labeling` (finding the
+requirements during ingest; the model is `extraction_model`) and `titles` (document titles; `default_model`). Naming any other job is an error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
 
 - **What leaves your network.** A moved job sends its text to that server: your question for rewriting, and your question plus the retrieved requirement text for
-  synthesis. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.
+  synthesis, the document's text for labeling and its cover page for titles. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.
+- **Labeling quality was measured with the local model.** Another model may label differently; compare on a document you know before relying on it. Ingest sends one
+  request per few sentences, so mind the server's rate limits.
 - **Keys** are read from the environment variable named in `api_key_env`; they are never written to the config file.
 - **No silent fall back.** A misspelled connection or job, or a missing key, is an error. A failed rewrite only skips the rewrite (the search still runs with your own
   words); a failed synthesis is reported.

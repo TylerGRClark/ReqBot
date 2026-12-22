@@ -42,6 +42,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import config as _config
+from core import model_gateway
 from core import scratch as _scratch
 
 log = logging.getLogger(__name__)
@@ -724,8 +725,9 @@ def enqueue_ingest(pdf_path: str | Path, *, store: JobStore | None = None, cfg=N
         argv += ["--max-chunks", str(max_chunks)]
     if replace:
         argv.append("--replace")
-    models = [cfg.extraction_model] + ([] if no_index else [cfg.embedding_model])
-    requires = {"ollama_url": cfg.ollama_url, "ollama_models": [m for m in models if m], "qdrant_url": "" if no_index else cfg.qdrant_url}
+    models = ([] if _moved(cfg, "labeling") else [cfg.extraction_model]) + ([] if no_index else [cfg.embedding_model])
+    requires = {"ollama_url": cfg.ollama_url if models or not _moved(cfg, "labeling") else "", "ollama_models": [m for m in models if m],
+                "qdrant_url": "" if no_index else cfg.qdrant_url}
     env = {} if no_index else {"REQBOT_EMBEDDING_MODEL": cfg.embedding_model}  # the ingest command has no flag for it; the environment overrides config
     try:
         title = f"Ingest {pdf.name}" + (", then write draft questions" if then_questions else "")
@@ -739,6 +741,11 @@ def enqueue_ingest(pdf_path: str | Path, *, store: JobStore | None = None, cfg=N
         except OSError:
             pass
         raise
+
+
+def _moved(cfg, role: str) -> bool:
+    """True when the operator pointed this job at a model connection, so Ollama need not have its model. A wrong setting raises here, before the job is queued."""
+    return model_gateway.connection_for(cfg, role).name != "ollama"
 
 
 # -- the public checklist: a PDF in, a workbook out, nothing kept (docs/PUBLIC_CHECKLIST_PLAN.md) --
@@ -773,7 +780,8 @@ def enqueue_checklist(job_dir: Path | str, *, store: JobStore | None = None, cfg
     argv = [sys.executable, str(CLI_SCRIPT), "checklist-run", str(job_dir / "upload.pdf"), "--job-dir", str(job_dir), "--ollama-url", cfg.ollama_url, "--progress-json"]
     if cfg.extraction_model:
         argv += ["--extraction-model", str(cfg.extraction_model)]
-    requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model else [], "qdrant_url": ""}
+    moved = _moved(cfg, "labeling")   # labeling on another model server: an uploaded PDF then needs nothing from Ollama
+    requires = {"ollama_url": "" if moved else cfg.ollama_url, "ollama_models": [cfg.extraction_model] if cfg.extraction_model and not moved else [], "qdrant_url": ""}
     return store.enqueue(CHECKLIST_KIND, argv, title="Checklist from an uploaded PDF", run_dir="", requires=requires,
                          params={"job_dir": str(job_dir), "submitter": digest, "ticket_hash": _digest(ticket) if ticket else "", "key": key_name,
                                  "callback_url": callback_url, "callback_ref": callback_ref, "pages": max(0, int(pages))}, requested_by=requested_by,

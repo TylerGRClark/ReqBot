@@ -28,6 +28,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import config, model_gateway
 from pipeline.clauses import _as_list, chunk_clauses
 from pipeline.lead_in import find_lead_in
 from pipeline.sentence_expand import tidy
@@ -140,6 +141,41 @@ def ollama_chat(prompt: str, *, model: str, ollama_url: str, timeout: int = 600)
             _sleep(backoff)
 
 
+# Models that reason before answering spend output on reasoning; with the local model's limit every batch could come back cut off and every clause UNSURE.
+CONNECTION_NUM_PREDICT = 1000
+
+
+def connection_chat(prompt: str, *, client, model: str) -> str:
+    """One answer from a model connection, with the same bounded retries as ollama_chat."""
+    attempt = 0
+    while True:
+        try:
+            return client.generate(model=model, prompt=prompt, options={"temperature": 0, "num_predict": max(NUM_PREDICT, CONNECTION_NUM_PREDICT)}).response
+        except OSError as e:
+            attempt += 1
+            if attempt > MAX_RETRIES:
+                log.error("Model request failed after %d retries: %s", MAX_RETRIES, e)
+                raise
+            backoff = 2 ** attempt
+            log.warning("Model request failed (%s); retrying in %ds (attempt %d/%d)", e, backoff, attempt, MAX_RETRIES)
+            _sleep(backoff)
+
+
+def check_connection(client, model: str) -> None:
+    """Before labeling on a model connection: fail at once on an unreachable server or a refused key; a server with no model list only gets a warning."""
+    try:
+        names = set(client.list_models())
+    except OSError as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in (404, 405):
+            log.warning("This model server has no model list; continuing without checking for '%s'.", model)
+            return
+        log.error("Cannot use the model connection: %s", e)
+        raise RuntimeError(f"Cannot use the model connection for labeling: {e}") from e
+    if names and model not in names:
+        log.warning("Model '%s' is not in the server's list: %s", model, sorted(names))
+
+
 def check_server(ollama_url: str, model: str, timeout: int = 10) -> None:
     """Before labeling: raise RuntimeError when the model server cannot be reached (as the deleted list-writing step did), so a run with the server down fails at once with
     a clear message instead of writing an empty extraction file; a model the server does not list only gets a warning (its name may be spelled with a tag)."""
@@ -191,11 +227,11 @@ def make_batches(clauses: list[dict], size: int = BATCH_SIZE) -> list[dict]:
     return out
 
 
-def label_batch(batch: dict, prompt: str, *, model: str, call) -> dict:
+def label_batch(batch: dict, prompt: str, *, model: str, call, ledger_model: str | None = None) -> dict:
     """Ledger record for one batch. `call(prompt) -> str` asks the model; an OSError from it (a request error after backoff) makes the batch `failed`."""
     n = len(batch["clauses"])
     rec = {"batch_id": batch["batch_id"], "chunk_ids": batch["chunk_ids"], "clause_keys": batch["clause_keys"], "model": model, "prompt_sha": PROMPT_SHA256,
-           "input_hash": input_hash(model, prompt), "raw_answer": "", "attempts": 0, "labels": None, "status": STATUS_FAILED}
+           "input_hash": input_hash(ledger_model, prompt), "raw_answer": "", "attempts": 0, "labels": None, "status": STATUS_FAILED}
     answers = []
     for _ in range(ATTEMPTS):
         rec["attempts"] += 1
@@ -360,9 +396,21 @@ def run(chunks_jsonl: str, output_dir: str, *, model: str, ollama_url: str = "",
     requirements path."""
     if call is None and not ollama_url:
         raise ValueError("ollama_url is required when no call function is given")
+    ledger_model = model   # what a saved answer is keyed by: a different model server must not reuse another's labels
     if call is None:
-        check_server(ollama_url, model)
-    call = call or (lambda prompt: ollama_chat(prompt, model=model, ollama_url=ollama_url, timeout=timeout))
+        cfg = config.load()
+        connection = model_gateway.connection_for(cfg, "labeling", ollama_url)
+        if connection.name == "ollama":
+            check_server(ollama_url, model)
+            def call(prompt):
+                return ollama_chat(prompt, model=model, ollama_url=ollama_url, timeout=timeout)
+        else:
+            client = model_gateway.client_for(cfg, "labeling", ollama_url)
+            check_connection(client, model)
+            ledger_model = f"{connection.name}\n{connection.base_url}\n{model}"
+
+            def call(prompt):
+                return connection_chat(prompt, client=client, model=model)
     chunks_path = Path(chunks_jsonl).resolve()
     out_dir = Path(output_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -390,7 +438,7 @@ def run(chunks_jsonl: str, output_dir: str, *, model: str, ollama_url: str = "",
         for i, batch in enumerate(batches):
             progress.emit("finding", i, len(batches))
             prompt = build_prompt(template, batch["clauses"])
-            old = done.get((json.dumps(batch["clause_keys"]), input_hash(model, prompt)))
+            old = done.get((json.dumps(batch["clause_keys"]), input_hash(ledger_model, prompt)))
             if old is not None:
                 counts["reused"] += 1
                 finished.append(old)
@@ -400,10 +448,10 @@ def run(chunks_jsonl: str, output_dir: str, *, model: str, ollama_url: str = "",
                 counts["not_attempted"] += 1
                 failed_chunks.update(batch["chunk_ids"])
                 current.append({"batch_id": batch["batch_id"], "chunk_ids": batch["chunk_ids"], "clause_keys": batch["clause_keys"], "model": model,
-                                "prompt_sha": PROMPT_SHA256, "input_hash": input_hash(model, prompt), "raw_answer": "", "attempts": 0, "labels": None,
+                                "prompt_sha": PROMPT_SHA256, "input_hash": input_hash(ledger_model, prompt), "raw_answer": "", "attempts": 0, "labels": None,
                                 "status": STATUS_FAILED, "error": "not_attempted"})
                 continue
-            rec = label_batch(batch, prompt, model=model, call=call)
+            rec = label_batch(batch, prompt, model=model, call=call, ledger_model=ledger_model)
             rec["timestamp"] = datetime.now(timezone.utc).isoformat()
             ledger.write(json.dumps(rec, ensure_ascii=False) + "\n")
             ledger.flush()
