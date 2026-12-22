@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "All Rights Reserved" }
 requires-python = ">=3.12"
 dependencies = [
-    "docling==2.94.0",
+    "docling==2.132.0",
     # WP-45.11: docling's own pins on these are open ranges, so a fresh install could resolve a
     # newer chunker/parser than the one every Phase 45 measurement used. Held at the resolved
     # versions of the known-good set (docling 2.94.0 stays the last version we measured as clean;
@@ -25,7 +25,7 @@ dependencies = [
     # 2026-12-19: named so it is held on purpose. 12.3.0 is the newest Pillow Docling 2.94.0 accepts (it requires <13); extraction of three library PDFs was byte-identical to 11.3.0 (reads
     # only; 11.3.0 had 59 known flaws, 12.3.0 leaves the ones fixed only in 13, in image formats a PDF reader does not use). Moving to 13 waits for a Docling move.
     # fastembed 0.7.4 capped Pillow below 12; 0.10.0 does not, and its keyword (BM25) vectors were byte-identical on a sample, so no re-index.
-    "pillow==12.3.0",
+    "pillow==13.0.0",
     "fastembed==0.10.0",
     "qdrant-client==1.17.0",
     "ollama==0.6.1",
