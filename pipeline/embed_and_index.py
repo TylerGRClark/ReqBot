@@ -17,9 +17,15 @@ import time
 import uuid
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:   # run as a standalone script from pipeline/
+    sys.path.insert(0, str(_ROOT))
+
 import ollama
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
+
+from core import config, model_gateway
 
 # Fixed namespace for deterministic uuid5 generation from requirement_id.
 # This must never change, or all existing point IDs become invalid.
@@ -255,14 +261,22 @@ def run(
         log.warning("No requirements to index%s", "; replace was asked for, so the old points are kept" if prune_stale else "")
         return 0
 
-    ollama_client = ollama.Client(host=ollama_url)
-    log.info("Using Ollama at: %s", ollama_url)
+    cfg = config.load()
+    connection = model_gateway.connection_for(cfg, "embedding", ollama_url)
+    ollama_client = model_gateway.client_for(cfg, "embedding", ollama_url)
+    server = model_gateway.server_tag(connection)
+    if server:
+        ollama_client.embed(model=embedding_model, input=["connection check"])   # a bad key or address fails here, not as thousands of skipped rows
+    else:
+        log.info("Using Ollama at: %s", ollama_url)
 
     log.info("Loading sparse embedding model: %s", SPARSE_MODEL)
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
     client = QdrantClient(url=qdrant_url)
     needs_creation = prepare_collection(client, collection_name, recreate)
+    if not needs_creation:
+        model_gateway.refuse_mixed_index(client, collection_name, embedding_model, server)
 
     start = time.time()
     total_indexed = 0
@@ -338,7 +352,7 @@ def run(
             points.append(models.PointStruct(
                 id=requirement_point_id(req),
                 vector={"dense": dense_emb, "sparse": sparse_emb},
-                payload=build_payload(req, embedding_model, len(dense_emb), (payload_extras or {}).get(req.get("requirement_id", ""))),
+                payload=build_payload(req, embedding_model, len(dense_emb), {**((payload_extras or {}).get(req.get("requirement_id", "")) or {}), **({"embedding_server": server} if server else {})}),
             ))
 
         total_skipped += batch_skipped

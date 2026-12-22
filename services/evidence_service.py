@@ -16,6 +16,7 @@ if str(_ROOT) not in sys.path:
 
 log = logging.getLogger(__name__)
 
+from core import config, model_gateway
 from core import constants as _const
 from core.display import requirement_citation, requirement_text
 from core.profiles import load_profile as _load_profile
@@ -250,8 +251,7 @@ def build(
 
     # --- Dense embedding ---
     try:
-        import ollama as _ollama
-        dense_vector = _ollama.Client(host=ollama_url).embed(
+        dense_vector = model_gateway.client_for(config.load(), "embedding", ollama_url).embed(
             model=embedding_model, input=query
         ).embeddings[0]
     except Exception as e:

@@ -11,6 +11,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core import config, model_gateway
+
 log = logging.getLogger(__name__)
 
 # Control ID detection: AC-2, IA-5(1), AU-9, AC-2(j), IA-5(1)(a), SA-4(10)
@@ -148,8 +150,7 @@ def compare(
     log.info("Free-text query — using hybrid semantic search for: %s", query)
 
     try:
-        import ollama as _ollama
-        dense_vector = _ollama.Client(host=ollama_url).embed(
+        dense_vector = model_gateway.client_for(config.load(), "embedding", ollama_url).embed(
             model=embedding_model, input=query
         ).embeddings[0]
     except Exception as e:

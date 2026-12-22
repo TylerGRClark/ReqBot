@@ -198,9 +198,21 @@ the llama.cpp server, LM Studio, a company gateway, or Ollama's own `/v1`):
 }
 ```
 
-Jobs that can be moved so far: `rewrite` (query rewriting), `hyde` (follows `rewrite` unless set), `synthesis` (answers and evidence packs), `labeling` (finding the
-requirements during ingest; the model is `extraction_model`) `titles` (document titles; `default_model`), `questions` (draft audit questions; `questions_model`) and `criticality` (`criticality_model`). Naming any other job is an
-error. Embeddings stay on `ollama_url`: changing the embedding model means rebuilding the indexes.
+Jobs that can be moved:
+
+| Job | What it does | Model setting |
+|---|---|---|
+| `rewrite` | Query rewriting | `rewrite_model` |
+| `hyde` | Follows `rewrite` unless set | `rewrite_model` |
+| `synthesis` | Answers and evidence packs | `synthesis_model` |
+| `labeling` | Finding the requirements during ingest | `extraction_model` |
+| `titles` | Document titles | `default_model` |
+| `questions` | Draft audit questions | `questions_model` |
+| `criticality` | Criticality scoring | `criticality_model` |
+| `embedding` | The search index and search queries (see "Moving embeddings") | `embedding_model` |
+
+Naming any other job is an error. **Criticality needs token probabilities**, which some servers do not offer: ReqBot then writes no scores and says so. Leaving
+`criticality` on Ollama while `questions` moves works.
 
 - **What leaves your network.** A moved job sends its text to that server: your question for rewriting, and your question plus the retrieved requirement text for
   synthesis, the document's text for labeling and its cover page for titles. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.
@@ -212,6 +224,15 @@ error. Embeddings stay on `ollama_url`: changing the embedding model means rebui
 - **Model names** are the usual settings (`rewrite_model`, `synthesis_model`), using the ids of the server you chose.
 - Optional per connection: `timeout` (seconds) and `min_output_tokens` (models that reason before answering can use up a small limit and return nothing).
 - `synthesis_backend: "none"` still turns answers off; `"remote"` (below) takes precedence over `role_connections`.
+
+### Moving embeddings
+
+Embeddings turn text into the numbers the search index is built from, and numbers from different models or servers do not compare. So moving `embedding` means
+rebuilding the whole index: set `role_connections.embedding` and `embedding_model`, then run `reqbot reindex`. The old index keeps serving until the new one is complete.
+ReqBot refuses to add documents to an index built by another source. A hosted service receives **every requirement and document chunk** during the rebuild, and each
+search question afterwards; check that your publications may be sent there. Optional per connection: `embedding_batch` (texts per request, default 100).
+
+With every role moved, ReqBot needs no local model server (the optional re-ranker is a separate service).
 
 ## Changing models
 

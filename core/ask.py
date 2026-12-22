@@ -620,9 +620,11 @@ def retrieve(
         if dense_query != question:
             log.info("Expanded query: %s", dense_query)
 
+    embed_client = client_for_role("embedding")
+
     # Dense embed — clean semantic phrase only (no keyword stuffing)
     log.info("Embedding question: %s", question)
-    dense_result = ollama_client.embed(model=embedding_model, input=dense_query)
+    dense_result = embed_client.embed(model=embedding_model, input=dense_query)
     dense_vector = dense_result.embeddings[0]
 
     # Keep the user's own words as their own search leg -- a rewrite must never fully
@@ -633,7 +635,7 @@ def retrieve(
     # legitimately helps elsewhere.
     raw_dense_vector = None
     if dense_query != question:
-        raw_dense_vector = ollama_client.embed(model=embedding_model, input=question).embeddings[0]
+        raw_dense_vector = embed_client.embed(model=embedding_model, input=question).embeddings[0]
 
     # HyDE — generate a hypothetical requirement and embed it as a second dense leg.
     # The hypothesis is intentionally answer-shaped so its embedding aligns more closely
@@ -649,7 +651,7 @@ def retrieve(
         )
         if hypothesis:
             try:
-                hyde_result = ollama_client.embed(model=embedding_model, input=hypothesis)
+                hyde_result = embed_client.embed(model=embedding_model, input=hypothesis)
                 hyde_vector = hyde_result.embeddings[0]
                 log.info("HyDE: hypothesis embedded successfully")
             except Exception as e:

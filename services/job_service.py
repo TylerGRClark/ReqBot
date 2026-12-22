@@ -725,8 +725,8 @@ def enqueue_ingest(pdf_path: str | Path, *, store: JobStore | None = None, cfg=N
         argv += ["--max-chunks", str(max_chunks)]
     if replace:
         argv.append("--replace")
-    models = ([] if _moved(cfg, "labeling") else [cfg.extraction_model]) + ([] if no_index else [cfg.embedding_model])
-    requires = {"ollama_url": cfg.ollama_url if models or not _moved(cfg, "labeling") else "", "ollama_models": [m for m in models if m],
+    models = ([] if _moved(cfg, "labeling") else [cfg.extraction_model]) + ([] if no_index or _moved(cfg, "embedding") else [cfg.embedding_model])
+    requires = {"ollama_url": cfg.ollama_url if models else "", "ollama_models": [m for m in models if m],
                 "qdrant_url": "" if no_index else cfg.qdrant_url}
     env = {} if no_index else {"REQBOT_EMBEDDING_MODEL": cfg.embedding_model}  # the ingest command has no flag for it; the environment overrides config
     try:
@@ -1036,7 +1036,8 @@ def enqueue_reindex(*, store: JobStore | None = None, cfg=None, requirements_onl
     argv = [sys.executable, str(CLI_SCRIPT), "reindex", "--ollama-url", cfg.ollama_url, "--qdrant-url", cfg.qdrant_url, "--progress-json"]
     if requirements_only:
         argv.append("--requirements-only")
-    requires = {"ollama_url": cfg.ollama_url, "ollama_models": [cfg.embedding_model], "qdrant_url": cfg.qdrant_url}
+    moved = _moved(cfg, "embedding")
+    requires = {"ollama_url": "" if moved else cfg.ollama_url, "ollama_models": [] if moved else [cfg.embedding_model], "qdrant_url": cfg.qdrant_url}
     return store.enqueue("reindex", argv, title="Rebuild the search library" + (" (requirements only)" if requirements_only else ""), requires=requires,
                          env={"REQBOT_EMBEDDING_MODEL": cfg.embedding_model}, params={"requirements_only": requirements_only, "kind": "reindex"},
                          requested_by=requested_by, exclusive=("kind", "reindex"))
