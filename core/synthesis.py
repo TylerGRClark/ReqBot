@@ -28,6 +28,8 @@ Usage:
 
 import logging
 
+from core import config, model_gateway
+
 log = logging.getLogger(__name__)
 
 SYNTHESIS_PROMPT = """You are a GRC (Governance, Risk, Compliance) analyst. Answer the user's question using ONLY the evidence provided below. Follow these rules strictly:
@@ -63,7 +65,17 @@ def synthesize_local(
 
     If raw_prompt is provided it is sent as-is, bypassing SYNTHESIS_PROMPT.
     This allows callers (like cmd_evidence) to supply specialist prompts.
+
+    When the operator has pointed the synthesis role at a model connection (core/model_gateway.py), the prompt goes there instead; `ollama_url` then does not apply.
     """
+    cfg = config.load()
+    connection = model_gateway.connection_for(cfg, "synthesis", ollama_url)
+    if connection.name != "ollama":
+        prompt = raw_prompt if raw_prompt else SYNTHESIS_PROMPT.format(evidence=evidence, question=question)
+        log.info("Synthesizing answer with model connection '%s': %s", connection.name, model)
+        client = model_gateway.client_for(cfg, "synthesis", ollama_url)
+        return client.generate(model=model, prompt=prompt, options={"temperature": temperature, "num_predict": num_predict}).response
+
     try:
         import ollama as _ollama
     except ImportError:

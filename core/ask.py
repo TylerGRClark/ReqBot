@@ -27,7 +27,9 @@ import ollama
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
+from core import config as _config
 from core import constants as _constants
+from core import model_gateway
 from core.display import requirement_citation, requirement_text
 from core.profiles import default_profile
 from core.fragments import rank_bare_headings_last
@@ -445,30 +447,20 @@ def synthesize_answer(
 ) -> str:
     """Send evidence to LLM for synthesis with grounding safeguards.
 
-    Routes to synthesis.py for pluggable local/remote backend support.
-    Falls back to direct Ollama call if synthesis module is unavailable.
+    Routes to synthesis.py, which picks the backend and the model connection. There is deliberately no direct-call fallback here: it could send evidence to a
+    server other than the one the operator chose.
     """
-    try:
-        from core import synthesis as _syn
-        return _syn.synthesize(
-            question=question,
-            evidence=evidence,
-            backend=backend,
-            model=model,
-            ollama_url=ollama_url or str(client._client.base_url).rstrip("/"),
-            provider=provider,
-            api_key=api_key,
-        )
-    except ImportError:
-        # Fallback: direct Ollama call (synthesis.py not present)
-        log.info("Synthesizing answer with model: %s", model)
-        prompt = SYNTHESIS_PROMPT.format(evidence=evidence, question=question)
-        response = client.generate(
-            model=model,
-            prompt=prompt,
-            options={"temperature": 0.2, "num_predict": 2048},
-        )
-        return response.response
+    from core import synthesis as _syn
+
+    return _syn.synthesize(
+        question=question,
+        evidence=evidence,
+        backend=backend,
+        model=model,
+        ollama_url=ollama_url or str(client._client.base_url).rstrip("/"),
+        provider=provider,
+        api_key=api_key,
+    )
 
 
 def _embedding_mismatch_warnings(result_dicts: list[dict], configured_embedding_model: str) -> list[str]:
@@ -598,6 +590,13 @@ def retrieve(
         document_ids = resolved_document_ids
 
     ollama_client = ollama.Client(host=ollama_url)
+    cfg = _config.load()
+
+    def client_for_role(role: str):
+        """The model server this step uses: the Ollama client above unless the operator pointed the role elsewhere."""
+        if model_gateway.connection_for(cfg, role, ollama_url).name == "ollama":
+            return ollama_client
+        return model_gateway.client_for(cfg, role, ollama_url)
 
     # Query rewriting: expand acronyms, extract control IDs and domain hints.
     # dense_query  → clean natural language / keyword phrase for semantic embedding
@@ -607,7 +606,7 @@ def retrieve(
     effective_domain_tags = list(domain_tags) if domain_tags else []
     if not no_rewrite:
         log.info("Rewriting query with model: %s", rewrite_model)
-        rewrite = rewrite_query(question, rewrite_model, ollama_client)
+        rewrite = rewrite_query(question, rewrite_model, client_for_role("rewrite"))
         dense_query = rewrite["expanded_query"]
         # Append control IDs only to the sparse (BM25) input — keeps dense embedding clean
         if rewrite["control_ids"]:
@@ -642,12 +641,11 @@ def retrieve(
     # BM25 stays on the raw/expanded query — it already handles exact term matching well.
     hyde_vector = None
     if hyde:
-        # Use rewrite_model (always a local Ollama model) — not the synthesis model,
-        # which may be a remote backend name (e.g. claude-sonnet-4-6) incompatible
-        # with a direct ollama.generate() call.
+        # Use rewrite_model — not the synthesis model, which may be a remote backend
+        # name (e.g. claude-sonnet-4-6). The hyde role follows the rewrite role's connection.
         log.info("HyDE: generating hypothesis with model: %s", rewrite_model)
         hypothesis = generate_hyde_hypothesis(
-            question, rewrite_model, ollama_client, enabled=hyde_debug_log,
+            question, rewrite_model, client_for_role("hyde"), enabled=hyde_debug_log,
         )
         if hypothesis:
             try:

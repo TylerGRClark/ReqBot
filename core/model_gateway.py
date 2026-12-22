@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 # "hyde" uses the rewrite role's connection unless it is given its own.
 ROLES = ("rewrite", "hyde", "synthesis", "labeling", "questions", "criticality", "titles", "embedding")
 _INHERITS = {"hyde": "rewrite"}
+WIRED_ROLES = ("rewrite", "hyde", "synthesis")   # the jobs that read their connection so far; naming another is an error, not a setting that silently does nothing
 TYPES = ("ollama", "openai")
 DEFAULT_TIMEOUT_SECONDS = 600
 STRUCTURED_MIN_OUTPUT_TOKENS = 1000
@@ -65,6 +66,12 @@ def connection_for(cfg, role: str, ollama_url: str | None = None) -> Connection:
     unknown = sorted(set(chosen) - set(ROLES))
     if unknown:
         raise ValueError(f"role_connections names unknown role(s): {', '.join(unknown)}. Roles: {', '.join(ROLES)}")
+    waiting = sorted(r for r, n in chosen.items() if n and r not in WIRED_ROLES)
+    if waiting:
+        raise ValueError(f"role_connections cannot move {', '.join(waiting)} yet; only {', '.join(WIRED_ROLES)} can use another connection so far.")
+    table = getattr(cfg, "connections", None) or {}
+    if isinstance(table, dict) and "ollama" in table:
+        raise ValueError("'ollama' is the name of the default connection (ollama_url); give your connection another name.")
     name = chosen.get(role) or (chosen.get(_INHERITS[role]) if role in _INHERITS else None)
     if not name:
         return Connection("ollama", "ollama", (ollama_url or cfg.ollama_url).rstrip("/"))
