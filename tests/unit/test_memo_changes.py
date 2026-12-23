@@ -30,11 +30,11 @@ def test_each_way_of_naming_a_changed_paragraph_is_read():
 
 def test_the_note_goes_only_on_the_publication_own_rows_and_matches_exactly():
     got = memo_changes(CHUNKS)
-    assert "rewrites paragraph 1.1.1 (p. 3)" in memo_note(got, "1.1.1 (inferred)", 30)
-    assert "deletes paragraph 2.2.2" in memo_note(got, "2.2.2", 40)
-    assert "deletes paragraph 2.2.2 " in memo_note(got, "2.2.2.1", 40) and "deletes paragraph 2.2.2 " in memo_note(got, "2.2.2.1.1", 40)
+    assert "May be superseded: the guidance memorandum (p. 3) rewrites paragraph 1.1.1." in memo_note(got, "1.1.1 (inferred)", 30)
+    assert "deletes paragraph 2.2.2." in memo_note(got, "2.2.2", 40)
+    assert "deletes paragraph 2.2.2." in memo_note(got, "2.2.2.1", 40) and "deletes paragraph 2.2.2." in memo_note(got, "2.2.2.1.1", 40)
     assert memo_note(got, "2.2.20", 40) == "" and memo_note(got, "2.2", 40) == ""
-    assert "replaces Chapter 3 (p. 4)" in memo_note(got, "3.4.7", 70)
+    assert "(p. 4) replaces Chapter 3." in memo_note(got, "3.4.7", 70)
     assert "replaces Chapter 3" in memo_note(got, "Table 3.1", 70) and "replaces Chapter 3" in memo_note(got, "Figure 3.2", 70)
     assert memo_note(got, "Table 13.1", 70) == "" and memo_note(got, "Table A3.1", 70) == ""
     assert memo_note(got, "1.1.1", 3) == ""                               # the memorandum's own rows
@@ -54,7 +54,7 @@ def test_the_checklist_row_carries_the_note_first_in_its_heads_up(tmp_path):
     (run / "pub_requirements_normalized.jsonl").write_text(json.dumps(req) + "\n", encoding="utf-8")
     (run / "pub_chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in CHUNKS), encoding="utf-8")
     [item] = checklist_service.generate(tmp_path, "pub", "cybersecurity")["items"]
-    assert item["heads_up"][0].startswith("The guidance memorandum in front of this publication rewrites paragraph 1.1.1")
+    assert item["heads_up"][0].startswith("May be superseded: ")
 
 
 def test_search_results_get_the_note_and_nothing_else_changes(tmp_path):

@@ -75,11 +75,11 @@ def memo_note(changes: dict, citation: str, page: int | None) -> str:
         named = next((p for p in (".".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if changes["paragraphs"].get(p, ("",))[0] == "deletes"), "")
     if named:
         verb, memo_page = changes["paragraphs"][named]
-        return f"The guidance memorandum in front of this publication {verb} paragraph {named} (p. {memo_page}). Check the memorandum before using this wording."
+        return f"May be superseded: the guidance memorandum (p. {memo_page}) {verb} paragraph {named}."
     chapter = table.group(1) if table else number.split(".")[0]
     if "." in number and chapter in changes["chapters"]:
         verb, memo_page = changes["chapters"][chapter]
-        return f"The guidance memorandum in front of this publication {verb} Chapter {chapter} (p. {memo_page}). Check the memorandum before using this wording."
+        return f"May be superseded: the guidance memorandum (p. {memo_page}) {verb} Chapter {chapter}."
     return ""
 
 

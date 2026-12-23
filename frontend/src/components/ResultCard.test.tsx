@@ -10,11 +10,11 @@ const show = (extra = {}) => render(<MemoryRouter><ResultCard result={{ ...resul
 
 describe('the memorandum note on a search result', () => {
   it('is shown when the result carries one', () => {
-    show({ memo_note: 'The guidance memorandum in front of this publication rewrites paragraph 1.1 (p. 3).' })
-    expect(screen.getByText(/rewrites paragraph 1\.1/)).toBeTruthy()
+    show({ memo_note: 'May be superseded: the guidance memorandum (p. 3) rewrites paragraph 1.1.' })
+    expect(screen.getByText(/May be superseded.*1\.1/)).toBeTruthy()
   })
   it('is absent otherwise', () => {
     show()
-    expect(screen.queryByText(/guidance memorandum/)).toBeNull()
+    expect(screen.queryByText(/superseded/)).toBeNull()
   })
 })
