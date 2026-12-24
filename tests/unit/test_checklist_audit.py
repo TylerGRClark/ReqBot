@@ -396,3 +396,4 @@ def test_a_records_own_paragraph_beats_a_figure_caption_only_when_paragraphs_hav
     assert build("1.  I will abide by the rules.\nSessions are segregated.", "2.1") == "Figure 1"   # a letter's own numbered items are not the body resuming
     assert build("16.  CLASSIFIED MEETINGS.\n(4)  Sessions are segregated.", "") == "Figure 1"
     assert build("Sessions are segregated.\n(4)  Next ordinary paragraph.", "2.1") == "Figure 1"   # what comes after the row says nothing about it
+    assert build("a.  General instructions.\nFigure 1.  Layout.\nSessions are segregated.", "2.1") == "Figure 1"   # nor does a paragraph before the caption

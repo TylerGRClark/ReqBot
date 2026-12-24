@@ -447,16 +447,21 @@ def caption_is_inherited(chunks: dict, chunk_id, label: str, quote: str = "") ->
     while carries(origin - 1):
         origin -= 1
 
-    def before_row(i) -> str:
+    def between(i) -> str:
+        """The part of chunk i that lies after the caption and before the row: only that can show paragraphs resuming between them."""
         raw = (chunks.get(i) or {}).get("raw_text") or ""
+        start, end = 0, len(raw)
         pattern = _flex_pattern(quote) if i == chunk_id else None
         hit = pattern.search(raw) if pattern else None
-        if not hit:
-            return raw
-        end = raw.find("\n", hit.start())                 # up to and including the line the row opens on; what follows it says nothing about the row
-        return raw if end < 0 else raw[:end]
+        if hit:
+            line_end = raw.find("\n", hit.start())         # up to and including the line the row opens on
+            end = len(raw) if line_end < 0 else line_end
+        if i == origin:
+            caption = re.search(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", raw[:end])
+            start = caption.end() if caption else 0
+        return raw[start:end]
 
-    return any(_OUTLINE_START.search(before_row(i)) for i in range(origin, chunk_id + 1))
+    return any(_OUTLINE_START.search(between(i)) for i in range(origin, chunk_id + 1))
 
 
 def unnumbered_label(chunks: dict, chunk_id, quote: str = "", first_numbered=_UNSET) -> str:
