@@ -377,13 +377,21 @@ def test_notes_after_ordinary_text_are_not_the_earlier_tables():
     assert A.table_label(chunks, 1) == ("", "")
 
 
-def test_a_records_own_paragraph_beats_a_figure_caption_inherited_from_a_heading(tmp_path):
+def test_a_records_own_paragraph_beats_a_figure_caption_only_when_paragraphs_have_started_since(tmp_path):
     run = tmp_path / "man_20260101_120000"
     run.mkdir()
-    chunk = {"chunk_id": 1, "page_start": 2, "page_end": 2, "text": "Sessions are segregated.", "raw_text": "Sessions are segregated.", "section_title_path": ["Figure 1.  Layout."], "section_ref_path": []}
-    row = {"requirement_id": "REQ-1", "source_quote": "Sessions are segregated.", "source_ref": "", "page_start": 2, "page_end": 2, "chunk_id": 1}
-    (run / "man_chunks.jsonl").write_text(json.dumps(chunk) + "\n", encoding="utf-8")
-    for reference, expected in (("Encl 2, 16.a(4)", "Encl 2, 16.a(4)"), ("", "Figure 1")):
-        (run / "man_requirements_normalized.jsonl").write_text(json.dumps({**row, "reference": reference}) + "\n", encoding="utf-8")
+    path = ["Figure 1.  Layout."]
+
+    def build(second_text, reference):
+        chunks = [{"chunk_id": i, "page_start": 2, "page_end": 2, "text": t, "raw_text": t, "section_title_path": path, "section_ref_path": []}
+                  for i, t in ((1, "Figure 1.  Layout."), (2, second_text))]
+        row = {"requirement_id": "REQ-1", "source_quote": "Sessions are segregated.", "source_ref": "", "page_start": 2, "page_end": 2, "chunk_id": 2, "reference": reference}
+        (run / "man_chunks.jsonl").write_text("".join(json.dumps(c) + "\n" for c in chunks), encoding="utf-8")
+        (run / "man_requirements_normalized.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
         [item] = generate(tmp_path, "man", "cybersecurity")["items"]
-        assert item["citation"] == expected
+        return item["citation"]
+
+    assert build("16.  CLASSIFIED MEETINGS.\n(4)  Sessions are segregated.", "Encl 2, 16.a(4)") == "Encl 2, 16.a(4)"
+    assert build("Sessions are segregated.", "2.1") == "Figure 1"             # inside the figure: its caption stands
+    assert build("1.  I will abide by the rules.\nSessions are segregated.", "2.1") == "Figure 1"   # a letter's own numbered items are not the body resuming
+    assert build("16.  CLASSIFIED MEETINGS.\n(4)  Sessions are segregated.", "") == "Figure 1"

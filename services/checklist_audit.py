@@ -427,6 +427,28 @@ def first_numbered_chunk(chunks: dict):
     return None
 
 
+# a lettered or bracketed paragraph opening ("a.  General", "(1)  Sessions", "- e.  Appointees"), as DoD issuances number below their sections. Plain "1." is left out:
+# letters and templates inside figures number their own items that way.
+_OUTLINE_START = re.compile(r"(?m)^[ \t]*(?:-[ \t]+)?(?:[a-z]\.|\(\d{1,2}\)|\([a-z]\))[ \t]+\*?[A-Z(]")
+
+
+def caption_is_inherited(chunks: dict, chunk_id, label: str) -> bool:
+    """True when `label` ("Figure 1") comes from a heading that started before this row and lettered or bracketed paragraphs have begun since: the row is ordinary text
+    that was left under, or after, the figure's heading. Text that really is in a figure or template has no such paragraph after its caption."""
+    if not isinstance(chunk_id, int):
+        return False
+
+    def carries(i) -> bool:
+        return any(str(p).strip().startswith(label) for p in (chunks.get(i) or {}).get("section_title_path") or [])
+
+    origin = next((i for i in range(chunk_id, chunk_id - MAX_CAPTION_CHUNKS, -1) if carries(i)), None)
+    if origin is None:
+        return False
+    while carries(origin - 1):
+        origin -= 1
+    return any(_OUTLINE_START.search((chunks.get(i) or {}).get("raw_text") or "") for i in range(origin, chunk_id + 1))
+
+
 def unnumbered_label(chunks: dict, chunk_id, quote: str = "", first_numbered=_UNSET) -> str:
     """"Figure A3.1" for a row on the unnumbered pages that follow a captioned figure or table, "Front matter" for a row ahead of the document's first numbered paragraph, else "".
     `first_numbered` is `first_numbered_chunk(chunks)`, passed in so a document with many such rows reads its chunks once."""
