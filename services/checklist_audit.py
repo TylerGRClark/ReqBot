@@ -432,7 +432,7 @@ def first_numbered_chunk(chunks: dict):
 _OUTLINE_START = re.compile(r"(?m)^[ \t]*(?:-[ \t]+)?(?:[a-z]\.|\(\d{1,2}\)|\([a-z]\))[ \t]+\*?[A-Z(]")
 
 
-def caption_is_inherited(chunks: dict, chunk_id, label: str) -> bool:
+def caption_is_inherited(chunks: dict, chunk_id, label: str, quote: str = "") -> bool:
     """True when `label` ("Figure 1") comes from a heading that started before this row and lettered or bracketed paragraphs have begun since: the row is ordinary text
     that was left under, or after, the figure's heading. Text that really is in a figure or template has no such paragraph after its caption."""
     if not isinstance(chunk_id, int):
@@ -446,7 +446,17 @@ def caption_is_inherited(chunks: dict, chunk_id, label: str) -> bool:
         return False
     while carries(origin - 1):
         origin -= 1
-    return any(_OUTLINE_START.search((chunks.get(i) or {}).get("raw_text") or "") for i in range(origin, chunk_id + 1))
+
+    def before_row(i) -> str:
+        raw = (chunks.get(i) or {}).get("raw_text") or ""
+        pattern = _flex_pattern(quote) if i == chunk_id else None
+        hit = pattern.search(raw) if pattern else None
+        if not hit:
+            return raw
+        end = raw.find("\n", hit.start())                 # up to and including the line the row opens on; what follows it says nothing about the row
+        return raw if end < 0 else raw[:end]
+
+    return any(_OUTLINE_START.search(before_row(i)) for i in range(origin, chunk_id + 1))
 
 
 def unnumbered_label(chunks: dict, chunk_id, quote: str = "", first_numbered=_UNSET) -> str:
