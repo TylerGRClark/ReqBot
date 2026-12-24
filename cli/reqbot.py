@@ -34,6 +34,7 @@ from datetime import datetime as _dt
 
 import requests
 
+from core import qdrant_access  # noqa: E402
 from core import model_gateway
 from core import config as _config
 from core.display import requirement_citation as _requirement_citation
@@ -597,7 +598,7 @@ def _reindex_requirements(req_files: dict, qdrant_url: str, ollama_url: str, emb
             log.error("Indexing failed for %s: %s", jsonl_path.name, e)
             failed.append(jsonl_path.name)
 
-    qdrant = _QC(url=qdrant_url)
+    qdrant = _QC(url=qdrant_url, **qdrant_access.auth(qdrant_url))
 
     if failed:
         log.error("=" * 60)
@@ -699,7 +700,7 @@ def _reindex_context(req_files: dict, qdrant_url: str, ollama_url: str, embeddin
             log.error("Context indexing failed for %s: %s", doc_key, e)
             failed.append(doc_key)
 
-    qdrant = _QC(url=qdrant_url)
+    qdrant = _QC(url=qdrant_url, **qdrant_access.auth(qdrant_url))
 
     if failed:
         log.error("=" * 60)
@@ -1960,7 +1961,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
     from qdrant_client import QdrantClient
 
     try:
-        out = _library.remove_document(processed_dir, args.doc, confirm=True, confirm_name=args.doc, client=QdrantClient(url=args.qdrant_url),
+        out = _library.remove_document(processed_dir, args.doc, confirm=True, confirm_name=args.doc, client=QdrantClient(url=args.qdrant_url, **qdrant_access.auth(args.qdrant_url)),
                                        active_jobs=_jobs.default_store(processed_dir).list_jobs())
     except _library.RemoveBlocked as e:
         log.error("A job for %s is queued or running (%s); cancel it or wait for it first.", args.doc, ", ".join(e.job_ids))

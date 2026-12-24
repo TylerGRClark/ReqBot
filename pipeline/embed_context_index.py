@@ -36,7 +36,7 @@ import ollama
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
-from core import config, model_gateway
+from core import config, model_gateway, qdrant_access
 
 from core import constants as _const
 
@@ -231,7 +231,7 @@ def run(
     log.info("Loading sparse embedding model: %s", SPARSE_MODEL)
     sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL)
 
-    client = QdrantClient(url=qdrant_url)
+    client = QdrantClient(url=qdrant_url, **qdrant_access.auth(qdrant_url))
     needs_creation = prepare_collection(client, collection_name, recreate)
     if not needs_creation:
         model_gateway.refuse_mixed_index(client, collection_name, embedding_model, server)

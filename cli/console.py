@@ -24,6 +24,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import config as _config
+from core import qdrant_access
 from core.artifact_resolver import find_run_files
 from core.profiles import default_profile as _default_profile
 from cli import reqbot as _reqbot
@@ -373,7 +374,7 @@ class GrcaiConsole(cmd.Cmd):
 
         qdrant_url = self._session["qdrant_url"]
         try:
-            client = QdrantClient(url=qdrant_url, timeout=10)
+            client = QdrantClient(url=qdrant_url, timeout=10, **qdrant_access.auth(qdrant_url))
         except Exception as e:
             err(f"Could not connect to Qdrant: {e}")
             return

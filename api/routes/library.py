@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from api.deps import require_admin
 from core import config as _config
+from core import qdrant_access
 from services import job_service, library_service
 
 router = APIRouter(dependencies=[Depends(require_admin)])
@@ -18,7 +19,7 @@ class RemoveRequest(BaseModel):
 def _qdrant(url: str):
     from qdrant_client import QdrantClient
 
-    return QdrantClient(url=url)
+    return QdrantClient(url=url, **qdrant_access.auth(url))
 
 
 @router.post("/documents/remove")

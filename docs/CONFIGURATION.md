@@ -182,6 +182,22 @@ records. Remote synthesis sends selected requirement text to the provider;
 `context`/`show_context` can add source text. An external AI client can also send
 MCP tool results to its own model provider regardless of ReqBot's synthesis mode.
 
+## A database on another machine
+
+Point `qdrant_url` (or `REQBOT_QDRANT_URL`) at it, **with the port** (`https://db.example.com:6333`; without one ReqBot's parts disagree about which to use). A database that asks for a key gets it from the
+environment variable `REQBOT_QDRANT_API_KEY`. The key is never written to the config file and is sent only to the configured address, not to one typed into a settings check or given with `--qdrant-url`.
+Use `https` whenever the connection leaves a network you trust: over `http` the key travels unencrypted. ReqBot's documents folder stays on the machine ReqBot runs on.
+
+With Docker Compose, put both in the `.env` file beside `docker-compose.yml`; no file needs editing:
+
+```
+REQBOT_QDRANT_URL=https://db.example.com:6333
+REQBOT_QDRANT_API_KEY=...
+```
+
+The database needs no special settings: a plain Qdrant of the version `docker-compose.example.yml` pins, with a key if you want one. ReqBot creates its own collections. The bundled `qdrant` service still starts and
+stays empty; you may remove it, together with the `- qdrant` lines under `depends_on`.
+
 ## Model connections
 
 By default every model job uses the Ollama server at `ollama_url`. You can point a job at a different server that speaks the OpenAI-style HTTP API (OpenAI, vLLM,
