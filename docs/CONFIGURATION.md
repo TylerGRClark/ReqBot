@@ -55,7 +55,7 @@ column means no dedicated `REQBOT_*` override is implemented.
 | `remote_model` | `claude-sonnet-4-6` | Model identifier used for remote synthesis. | None |
 | `api_key_env` | `ANTHROPIC_API_KEY` | Name of the environment variable containing the provider key. | None |
 | `questions_model` | `qwen2.5:14b` | Model that drafts audit questions. | `REQBOT_QUESTIONS_MODEL` |
-| `criticality_model` | the questions model | Model that scores criticality (it must give token probabilities). | `REQBOT_CRITICALITY_MODEL` |
+| `criticality_model` | the questions model | Model that scores criticality. | `REQBOT_CRITICALITY_MODEL` |
 | `connections` | none | Other model servers, by name (see "Model connections"). | `REQBOT_CONNECTIONS` (JSON) |
 | `role_connections` | none | Which of those servers each job uses; a job not listed uses `ollama_url`. | `REQBOT_ROLE_CONNECTIONS` (`job=name,...`) |
 
@@ -227,8 +227,7 @@ Jobs that can be moved:
 | `criticality` | Criticality scoring | `criticality_model` |
 | `embedding` | The search index and search queries (see "Moving embeddings") | `embedding_model` |
 
-Naming any other job is an error. **Criticality needs token probabilities**, which some servers do not offer: ReqBot then writes no scores and says so. Leaving
-`criticality` on Ollama while `questions` moves works.
+Naming any other job is an error. **Criticality** is read from token probabilities where the server gives them (Ollama). An OpenAI-style server that gives none is asked for a number from 0 to 100 instead. That was measured on Gemini Flash-Lite only; a small model on such a server may rank poorly, and `criticality` can be left on Ollama while `questions` moves.
 
 - **What leaves your network.** A moved job sends its text to that server: your question for rewriting, and your question plus the retrieved requirement text for
   synthesis, the document's text for labeling and its cover page for titles. ReqBot logs the server's name the first time. With no `role_connections`, nothing changes.

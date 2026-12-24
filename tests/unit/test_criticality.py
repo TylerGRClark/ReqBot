@@ -196,3 +196,41 @@ def test_rows_the_questions_job_withheld_get_no_score_and_no_flag(tmp_path):
     CR.score_rows(items, tmp_path / "c2.jsonl", call=lambda p: {4: 1.0})  # scored before the questions result was known
     CR.apply(items, tmp_path / "c2.jsonl", skip_ids=withheld)
     assert "criticality" not in items[1] and "criticality" in items[0]
+
+
+def _no_probabilities(prompt):
+    raise CR.ProbabilitiesUnavailable("none")
+
+
+@pytest.mark.parametrize("text,want", [("0", 1.0), ("100", 5.0), (" 50.\n", 3.0), ("**75**", 4.0), ("101", None), ("-5", None), ("I would say 50", None), ("4 out of 100", None), ("", None)])
+def test_a_number_reply_is_put_on_the_same_scale_and_prose_is_refused(text, want):
+    assert CR.number_score(text) == want
+
+
+def test_a_service_without_probabilities_is_asked_for_a_number_and_the_bands_read_it(tmp_path):
+    items, path, asked = [_item(1), _item(2)], tmp_path / "d_criticality.jsonl", []
+
+    def number(prompt):
+        asked.append(prompt)
+        return "75"
+
+    counts = CR.score_rows(items, path, model="m", call=_no_probabilities, number_call=number)
+    assert counts["scored"] == 2 and "unavailable" not in counts
+    assert len(asked) == 6 and all(p.endswith(CR.HUNDRED) for p in asked)
+    assert {(r["score"], r["method"]) for r in CR.load(path).values()} == {(4.0, "hundred")}
+    assert CR.apply(items, path) == 2
+
+
+def test_a_second_run_reuses_the_numbers_without_asking_for_probabilities_again(tmp_path):
+    items, path = [_item(1)], tmp_path / "d_criticality.jsonl"
+    CR.score_rows(items, path, model="m", call=_no_probabilities, number_call=lambda p: "25")
+    calls = []
+    counts = CR.score_rows(items, path, model="m", call=calls.append, number_call=calls.append)
+    assert counts["reused"] == 1 and calls == []
+
+
+def test_one_ranking_never_mixes_the_two_methods(tmp_path):
+    path = tmp_path / "d_criticality.jsonl"
+    CR.score_rows([_item(1)], path, model="m", call=lambda p: {4: 1.0})
+    counts = CR.score_rows([_item(1), _item(2, "Units must test backups.")], path, model="m", call=_no_probabilities, number_call=lambda p: "90")
+    assert counts["unavailable"] and counts["reused"] == 1 and len(CR.load(path)) == 1

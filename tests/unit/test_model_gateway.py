@@ -377,14 +377,15 @@ def test_criticality_uses_first_token_probabilities_from_a_connection(tmp_path, 
     assert counts["scored"] == 1 and criticality.load(tmp_path / "c.jsonl")["CHK-1"]["score"] == 4.0
 
 
-@pytest.mark.parametrize("reply", [_answer("4"), _reply(400, body={"error": {"message": "logprobs is not supported"}})])
-def test_a_server_without_probabilities_writes_no_scores_and_says_so(tmp_path, monkeypatch, reply):
+@pytest.mark.parametrize("refusal", [_answer("4"), _reply(400, body={"error": {"message": "logprobs is not supported"}})])
+def test_a_server_without_probabilities_is_asked_for_a_number(tmp_path, monkeypatch, refusal):
     from services import criticality
 
     monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"criticality": "gate"}))
-    with patch("requests.post", return_value=reply):
+    with patch("requests.post", side_effect=lambda url, json, **kw: refusal if json.get("logprobs") else _answer("50")):
         counts = criticality.score_rows([ITEM], tmp_path / "c.jsonl", model="m", ollama_url="http://ollama:11434")
-    assert counts.get("unavailable") is True and counts["scored"] == 0 and criticality.load(tmp_path / "c.jsonl") == {}
+    record = criticality.load(tmp_path / "c.jsonl")["CHK-1"]
+    assert counts["scored"] == 1 and (record["score"], record["method"]) == (3.0, "hundred")
 
 
 @pytest.mark.parametrize("spec,expected", [({}, 120), ({"gpu": {"type": "ollama", "base_url": "http://gpu:11434", "timeout": 900}}, 900.0)])
@@ -395,7 +396,8 @@ def test_questions_and_criticality_keep_the_connections_time_limit(monkeypatch, 
     roles = {"questions": "gpu", "criticality": "gpu"} if spec else {}
     monkeypatch.setattr(config, "load", lambda: _cfg(spec, roles))
     ask, score, _ = aq._calls_for("m", "http://ollama:11434")
-    rank, _tag = criticality._call_for("m", "http://ollama:11434")
+    rank, _tag, number = criticality._call_for("m", "http://ollama:11434")
+    assert number is None   # an Ollama server is never asked for a 0 to 100 number
     with patch("requests.post", return_value=_reply(body={"response": "{}", "logprobs": [{"top_logprobs": []}]})) as post:
         ask("p")
         score("p")
@@ -403,7 +405,7 @@ def test_questions_and_criticality_keep_the_connections_time_limit(monkeypatch, 
     assert [c.kwargs["timeout"] for c in post.call_args_list] == [expected] * 3
 
 
-def test_switching_to_a_server_that_cannot_score_clears_the_old_servers_scores(tmp_path, monkeypatch):
+def test_switching_to_another_server_replaces_the_old_servers_scores(tmp_path, monkeypatch):
     from services import criticality
 
     path = tmp_path / "c.jsonl"
@@ -412,8 +414,8 @@ def test_switching_to_a_server_that_cannot_score_clears_the_old_servers_scores(t
     with patch("requests.post", return_value=local):
         assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["scored"] == 1
     monkeypatch.setattr(config, "load", lambda: _cfg(LOCAL_V1, {"criticality": "gate"}))
-    with patch("requests.post", return_value=_answer("3")):
-        assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["unavailable"] is True
+    with patch("requests.post", return_value=_answer("I cannot say")):
+        assert criticality.score_rows([ITEM], path, model="m", ollama_url="http://ollama:11434")["errors"] == 1
     assert criticality.load(path) == {}
 
 
