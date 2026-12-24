@@ -369,3 +369,9 @@ def test_notes_under_a_table_belong_to_it():
 def test_the_walk_back_never_crosses_an_earlier_tables_notes():
     chunks = _chunks((_grid(caption="Table 8.1. Earlier."), "x"), ("A note of the earlier table.", "Note:"), (_grid(), "x"))
     assert A.table_label(chunks, 2) == ("", "")   # the later grid's caption is missing: no label, never the previous table's
+
+
+def test_notes_after_ordinary_text_are_not_the_earlier_tables():
+    table_then_prose = _grid(caption="Table 3.1. Matrix.") + "\n3.2. Reporting procedure. Units will report."
+    chunks = _chunks((table_then_prose, "x"), ("A note about the procedure.", "Notes:"))
+    assert A.table_label(chunks, 1) == ("", "")

@@ -384,7 +384,8 @@ def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
             return _list_key_label(chunks, chunk_id) if back == 0 else ("", "")
         from_own_notes, in_own_notes = in_own_notes, False
         later = chunks.get(chunk_id - back + 1)
-        if back and not (from_own_notes and _is_table_note(later)) and not _continues(raw, (later or {}).get("raw_text") or ""):
+        joins_notes = from_own_notes and _is_table_note(later) and _grid_end(raw, True) is not None   # the grid must run right up to the notes
+        if back and not joins_notes and not _continues(raw, (later or {}).get("raw_text") or ""):
             return "", ""  # the chunk after this one is not a continuation of its grid
         captions = list(_TABLE_CAPTION.finditer(raw))
         caption = captions[-1] if captions else None  # a chunk behind this one: the table that runs on from it is the last one it holds
