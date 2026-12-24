@@ -12,10 +12,15 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core import model_gateway  # noqa: E402
+from core import model_gateway, qdrant_access  # noqa: E402
 from core.artifact_resolver import resolve_latest_requirement_files  # noqa: E402
 
 log = logging.getLogger(__name__)
+
+
+def _no_redirect(url: str) -> dict:
+    extra = qdrant_access.headers(url)
+    return {**extra, "allow_redirects": False} if extra else {}
 
 
 def check(
@@ -69,14 +74,14 @@ def check(
 
     # --- Qdrant ---
     try:
-        resp = requests.get(f"{qdrant_url}/collections", timeout=5)
+        resp = requests.get(f"{qdrant_url}/collections", timeout=5, **_no_redirect(qdrant_url))
         resp.raise_for_status()
         collections = resp.json().get("result", {}).get("collections", [])
         coll_list = []
         for c in collections:
             name = c.get("name", "?")
             points: int | str = "?"
-            detail_resp = requests.get(f"{qdrant_url}/collections/{name}", timeout=5)
+            detail_resp = requests.get(f"{qdrant_url}/collections/{name}", timeout=5, **_no_redirect(qdrant_url))
             if detail_resp.ok:
                 points = detail_resp.json().get("result", {}).get("points_count", "?")
             coll_list.append({"name": name, "points": points})

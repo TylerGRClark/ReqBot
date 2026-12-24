@@ -16,7 +16,7 @@ if str(_ROOT) not in sys.path:
 
 log = logging.getLogger(__name__)
 
-from core import config, model_gateway
+from core import config, model_gateway, qdrant_access
 from core import constants as _const
 from core.display import requirement_citation, requirement_text
 from core.profiles import load_profile as _load_profile
@@ -229,7 +229,7 @@ def build(
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     try:
-        client = QdrantClient(url=qdrant_url, timeout=10)
+        client = QdrantClient(url=qdrant_url, timeout=10, **qdrant_access.auth(qdrant_url))
     except Exception as e:
         raise RuntimeError(f"Could not connect to Qdrant: {e}") from e
 

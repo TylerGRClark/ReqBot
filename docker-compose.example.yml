@@ -33,6 +33,8 @@ services:
       # Always on: the PDF is read by a separate locked-down process with none of the app's environment (the wall implies it). It is what stays in force if the wall is turned off above.
       REQBOT_SEALED_READ: "1"
       REQBOT_QDRANT_URL: "http://qdrant:6333"
+      # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
+      REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       # Default assumes Ollama runs on the Docker host itself (see extra_hosts below).
       # If you uncomment the "ollama" service further down instead, change this to
       # "http://ollama:11434" — host.docker.internal won't reach a Compose-managed service.
@@ -126,6 +128,8 @@ services:
     environment:
       REQBOT_MCP_CODES: "connect-front=${REQBOT_CONNECT_INNER_CODE:-}"
       REQBOT_QDRANT_URL: "http://qdrant:6333"
+      # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
+      REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
       - ./documents/processed:/root/documents/processed

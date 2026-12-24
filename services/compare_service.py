@@ -11,7 +11,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from core import config, model_gateway
+from core import config, model_gateway, qdrant_access
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ def compare(
     is_control_id = bool(CONTROL_ID_RE.match(query.strip()))
 
     try:
-        client = QdrantClient(url=qdrant_url, timeout=10)
+        client = QdrantClient(url=qdrant_url, timeout=10, **qdrant_access.auth(qdrant_url))
     except Exception as e:
         raise RuntimeError(f"Could not connect to Qdrant: {e}") from e
 

@@ -37,12 +37,15 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import requests
+
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import config as _config
 from core import model_gateway
+from core import qdrant_access
 from core import scratch as _scratch
 
 log = logging.getLogger(__name__)
@@ -177,7 +180,12 @@ def _stop_recorded_child(job: dict, grace: float = TERM_GRACE_SECONDS) -> bool:
 # Reachability checks, before any work is spawned
 # ---------------------------------------------------------------------------
 
-def _get_json(url: str, timeout: float) -> dict:
+def _get_json(url: str, timeout: float, headers: dict | None = None) -> dict:
+    if headers:  # a key must not follow a redirect to another address, which urllib would do
+        reply = requests.get(url, timeout=timeout, allow_redirects=False, headers=headers)
+        if reply.status_code >= 300:
+            raise OSError(f"HTTP {reply.status_code}")
+        return reply.json()
     with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 (the URLs are the operator's configured service addresses)
         return json.loads(resp.read().decode("utf-8") or "{}")
 
@@ -202,7 +210,7 @@ def preflight(requires: dict | None, timeout: float = 5.0) -> str | None:
     qdrant = (requires.get("qdrant_url") or "").rstrip("/")
     if qdrant:
         try:
-            _get_json(f"{qdrant}/collections", timeout)
+            _get_json(f"{qdrant}/collections", timeout, **qdrant_access.headers(qdrant))
         except (OSError, ValueError, urllib.error.URLError) as e:
             return f"Qdrant (the search index) did not answer at {qdrant}: {e}"
     return None

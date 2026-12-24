@@ -34,6 +34,7 @@ from datetime import datetime as _dt
 
 import requests
 
+from core import qdrant_access  # noqa: E402
 from core import model_gateway
 from core import config as _config
 from core.display import requirement_citation as _requirement_citation
@@ -1960,7 +1961,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
     from qdrant_client import QdrantClient
 
     try:
-        out = _library.remove_document(processed_dir, args.doc, confirm=True, confirm_name=args.doc, client=QdrantClient(url=args.qdrant_url),
+        out = _library.remove_document(processed_dir, args.doc, confirm=True, confirm_name=args.doc, client=QdrantClient(url=args.qdrant_url, **qdrant_access.auth(args.qdrant_url)),
                                        active_jobs=_jobs.default_store(processed_dir).list_jobs())
     except _library.RemoveBlocked as e:
         log.error("A job for %s is queued or running (%s); cancel it or wait for it first.", args.doc, ", ".join(e.job_ids))

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from core import model_gateway
+from core import model_gateway, qdrant_access
 
 TIMEOUT_SECONDS = 5.0
 NOT_AN_ADDRESS = "That is not a web address. Use the form http://host:port"
@@ -82,7 +82,7 @@ def test_qdrant(url: str) -> tuple[bool, str]:
     except ValueError:
         return False, NOT_AN_ADDRESS
     try:
-        resp = requests.get(f"{base}/collections", timeout=TIMEOUT_SECONDS, allow_redirects=False)
+        resp = requests.get(f"{base}/collections", timeout=TIMEOUT_SECONDS, allow_redirects=False, **qdrant_access.headers(url))
         if resp.status_code >= 400:
             return False, f"Qdrant answered with an error (HTTP {resp.status_code}) at that address."
         data = resp.json()

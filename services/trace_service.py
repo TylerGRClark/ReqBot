@@ -14,6 +14,7 @@ if str(_ROOT) not in sys.path:
 log = logging.getLogger(__name__)
 
 from core import constants as _const
+from core import qdrant_access
 
 
 def trace(req_id: str, qdrant_url: str, show_context: bool = False) -> dict:
@@ -38,7 +39,7 @@ def trace(req_id: str, qdrant_url: str, show_context: bool = False) -> dict:
         ) from e
 
     try:
-        client = QdrantClient(url=qdrant_url, timeout=10)
+        client = QdrantClient(url=qdrant_url, timeout=10, **qdrant_access.auth(qdrant_url))
     except Exception as e:
         raise RuntimeError(f"Could not connect to Qdrant: {e}") from e
 

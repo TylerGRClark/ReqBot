@@ -35,6 +35,7 @@ from core.profiles import default_profile
 from core.fragments import rank_bare_headings_last
 from core.reranker import DEFAULT_RERANK_MODEL, rerank as rerank_candidates
 from core import memo_changes
+from core import qdrant_access
 
 logging.basicConfig(
     level=logging.INFO,
@@ -579,7 +580,7 @@ def retrieve(
         domain_tags, requirement_types = None, None
         filter_warnings.append(_constants.TAG_TYPE_FILTERS_OFF_WARNING)
 
-    qdrant_client = QdrantClient(url=qdrant_url)
+    qdrant_client = QdrantClient(url=qdrant_url, **qdrant_access.auth(qdrant_url))
 
     if document_ids:
         resolved_document_ids, unknown_document_ids = resolve_document_ids(
