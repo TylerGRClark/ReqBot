@@ -565,3 +565,20 @@ def test_the_outside_connector_hears_only_yes_or_no_about_model_servers():
     with patch.object(network._stdio, "get_status", return_value=full):
         public = network.public_status()
     assert public["model_servers"] == {"reachable": True, "local_needed": False} and "secret" not in str(public)
+
+
+@pytest.mark.parametrize("body", [{"error": {"message": 'Unknown name "logprobs"'}}, [{"error": {"message": 'Unknown name "logprobs"'}}]])
+def test_the_servers_reason_is_kept_whether_or_not_the_error_is_wrapped_in_a_list(body):
+    with pytest.raises(requests.HTTPError, match="logprobs"):
+        gw._raise_for_status(_reply(400, body), "gate")
+
+
+def test_an_empty_error_list_still_reports_the_status():
+    reply = _reply(500)
+    reply.json.return_value = []
+    with pytest.raises(requests.HTTPError, match="answered 500"):
+        gw._raise_for_status(reply, "gate")
+
+
+def test_a_model_listed_under_models_slash_is_found_by_its_plain_name():
+    assert {"gemini-x", "models/gemini-x", "qwen"} <= gw.with_bare_names(["models/gemini-x", "qwen"])
