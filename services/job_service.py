@@ -44,8 +44,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from core import config as _config
-from core import model_gateway
-from core import qdrant_access
+from core import model_gateway, qdrant_access
 from core import scratch as _scratch
 
 log = logging.getLogger(__name__)
