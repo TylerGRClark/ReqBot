@@ -375,3 +375,15 @@ def test_notes_after_ordinary_text_are_not_the_earlier_tables():
     table_then_prose = _grid(caption="Table 3.1. Matrix.") + "\n3.2. Reporting procedure. Units will report."
     chunks = _chunks((table_then_prose, "x"), ("A note about the procedure.", "Notes:"))
     assert A.table_label(chunks, 1) == ("", "")
+
+
+def test_a_records_own_paragraph_beats_a_figure_caption_inherited_from_a_heading(tmp_path):
+    run = tmp_path / "man_20260101_120000"
+    run.mkdir()
+    chunk = {"chunk_id": 1, "page_start": 2, "page_end": 2, "text": "Sessions are segregated.", "raw_text": "Sessions are segregated.", "section_title_path": ["Figure 1.  Layout."], "section_ref_path": []}
+    row = {"requirement_id": "REQ-1", "source_quote": "Sessions are segregated.", "source_ref": "", "page_start": 2, "page_end": 2, "chunk_id": 1}
+    (run / "man_chunks.jsonl").write_text(json.dumps(chunk) + "\n", encoding="utf-8")
+    for reference, expected in (("Encl 2, 16.a(4)", "Encl 2, 16.a(4)"), ("", "Figure 1")):
+        (run / "man_requirements_normalized.jsonl").write_text(json.dumps({**row, "reference": reference}) + "\n", encoding="utf-8")
+        [item] = generate(tmp_path, "man", "cybersecurity")["items"]
+        assert item["citation"] == expected
