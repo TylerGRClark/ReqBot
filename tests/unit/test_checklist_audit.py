@@ -346,3 +346,26 @@ def test_every_hint_the_pipeline_can_raise_has_wording():
         assert flag in A._HEADS_UP_FLAGS
     for reason in ("missing-source-ref", "missing-section-title-path", "missing-page-refs", "profile-mismatch"):
         assert reason in A._HEADS_UP_REASONS
+
+
+def _grid(cols=2, caption="", rows=2):
+    return (caption + "\n" if caption else "") + "\n".join("| " + " | ".join(["cell"] * cols) + " |" for _ in range(rows))
+
+
+def _chunks(*specs):
+    return {i: {"chunk_id": i, "raw_text": raw, "section_title_path": [leaf]} for i, (raw, leaf) in enumerate(specs)}
+
+
+def test_a_long_table_keeps_its_number_past_six_pieces():
+    chunks = _chunks((_grid(caption="Table 4.9. Instructions."), "x"), *[(_grid(), "x")] * 12)
+    assert A.table_label(chunks, 12)[0] == "Table 4.9"
+
+
+def test_notes_under_a_table_belong_to_it():
+    chunks = _chunks((_grid(caption="Table 6.1. Instructions."), "x"), ("1. First note.", "Notes:"), ("2. Second note.", "Notes:"))
+    assert A.table_label(chunks, 2)[0] == "Table 6.1"
+
+
+def test_the_walk_back_never_crosses_an_earlier_tables_notes():
+    chunks = _chunks((_grid(caption="Table 8.1. Earlier."), "x"), ("A note of the earlier table.", "Note:"), (_grid(), "x"))
+    assert A.table_label(chunks, 2) == ("", "")   # the later grid's caption is missing: no label, never the previous table's
