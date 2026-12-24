@@ -50,3 +50,21 @@ def test_status_presents_the_key(monkeypatch, tmp_path):
     monkeypatch.setattr(status_service.requests, "get", get)
     status_service.check("http://ollama:11434", "https://db.example:6333", tmp_path)
     assert ("https://db.example:6333/collections", {"api-key": "s3cret"}) in seen
+
+
+def test_every_place_that_connects_to_the_database_presents_the_key():
+    """The first real three-machine run found connections made under another import name; this looks at every construction, whatever it is called."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    missed, found = [], 0
+    for folder in ("api", "cli", "core", "mcp_server", "pipeline", "services"):
+        for path in (root / folder).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "qdrant_client" for a in n.names if a.name == "QdrantClient"}
+            for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names):
+                found += 1
+                if not any(k.arg is None and "qdrant_access.auth(" in ast.unparse(k.value) for k in call.keywords):
+                    missed.append(f"{path.relative_to(root)}:{call.lineno}")
+    assert found >= 8 and not missed, missed

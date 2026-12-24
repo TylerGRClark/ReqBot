@@ -598,7 +598,7 @@ def _reindex_requirements(req_files: dict, qdrant_url: str, ollama_url: str, emb
             log.error("Indexing failed for %s: %s", jsonl_path.name, e)
             failed.append(jsonl_path.name)
 
-    qdrant = _QC(url=qdrant_url)
+    qdrant = _QC(url=qdrant_url, **qdrant_access.auth(qdrant_url))
 
     if failed:
         log.error("=" * 60)
@@ -700,7 +700,7 @@ def _reindex_context(req_files: dict, qdrant_url: str, ollama_url: str, embeddin
             log.error("Context indexing failed for %s: %s", doc_key, e)
             failed.append(doc_key)
 
-    qdrant = _QC(url=qdrant_url)
+    qdrant = _QC(url=qdrant_url, **qdrant_access.auth(qdrant_url))
 
     if failed:
         log.error("=" * 60)
