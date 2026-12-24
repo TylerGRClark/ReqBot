@@ -173,7 +173,7 @@ def check_connection(client, model: str) -> None:
             return
         log.error("Cannot use the model connection: %s", e)
         raise RuntimeError(f"Cannot use the model connection for labeling: {e}") from e
-    if names and model not in names:
+    if names and model not in model_gateway.with_bare_names(names):
         log.warning("Model '%s' is not in the server's list: %s", model, sorted(names))
 
 

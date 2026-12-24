@@ -126,17 +126,23 @@ def _raise_for_status(resp, connection: str) -> None:
         return
     parts = [f"Model connection '{connection}' answered {resp.status_code}"]
     try:
-        error = resp.json()["error"]
+        body = resp.json()
+        error = (body[0] if isinstance(body, list) else body)["error"]   # Google wraps the error object in a list
         for key, label in (("message", ""), ("unlock_url", "unlock at ")):
             value = error.get(key) if isinstance(error, dict) else (error if key == "message" else None)
             if value:
                 parts.append(label + str(value)[:300])
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         pass
     request_id = getattr(resp, "headers", {}).get("x-request-id")
     if request_id:
         parts.append(f"request id {request_id}")
     raise requests.HTTPError(": ".join(parts), response=resp)
+
+
+def with_bare_names(names) -> set[str]:
+    """A server's model names, plus each one without the "models/" prefix some servers (Google) list them under, so the name a person configures is found."""
+    return {form for n in names for form in (str(n), str(n).removeprefix("models/"))}
 
 
 def server_tag(conn: Connection) -> str:

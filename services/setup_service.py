@@ -165,7 +165,7 @@ def run_check(values: dict, processed_dir: str | Path, questions_model: str, cfg
         elif not server["reachable"]:
             present = None
         else:  # a server that lists no models cannot be checked further than answering
-            present = True if server["models"] is None else has_model(role["name"], installed_names(server["models"]))   # same "name:latest" rule as Ollama
+            present = True if server["models"] is None else has_model(role["name"], installed_names(model_gateway.with_bare_names(server["models"])))   # same "name:latest" rule as Ollama
         models.append({**role, "installed": present, "server": server["name"] if server else ""})
     folder = check_folder(processed_dir)
     required_ok = all(m["installed"] for m in models if m["required"])
