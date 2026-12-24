@@ -311,7 +311,7 @@ def citation(source_ref: str, passage: str, section_title_path, quote: str = "",
 # (a merged chunk) is only the table's for a quote located after the table starts.
 _TABLE_CAPTION = re.compile(r"(?m)^[ \t]*(Table\s+(?:[A-Z]{1,2})?\d+(?:\.\d+)*)\.(?=\s)[ \t]*([^\n|]*)")  # "Table 3.1.", "Table A2.1."; "Table 3.1 shows ..." is prose
 _GRID_LINE = re.compile(r"(?m)^[ \t]*\|")
-MAX_TABLE_CHUNKS = 6
+MAX_TABLE_CHUNKS = 30
 TABLE_HEADING_CHARS = 120
 
 
@@ -358,6 +358,15 @@ def _list_key_label(chunks: dict, chunk_id: int) -> tuple[str, str]:
     return "", ""
 
 
+_NOTE_HEADING = re.compile(r"^\s*notes?\s*:?\s*$", re.IGNORECASE)
+
+
+def _is_table_note(chunk) -> bool:
+    """A chunk under a heading that is only "Note:" or "Notes:": how a table's footnotes arrive."""
+    path = (chunk or {}).get("section_title_path") or []
+    return bool(path) and bool(_NOTE_HEADING.match(str(path[-1])))
+
+
 def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
     """("Table 3.1", "Table 3.1 Incident Reporting Action Matrix") for a row from a table chunk, else ("", ""): the chunk is a table grid and it, or the grid chunks running
     back from it, has a caption such as "Table 3.1.  Incident Reporting Action Matrix.". Read straight from the document; no inference, so no "(inferred)".
@@ -366,11 +375,17 @@ def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
     located (a row joined from several cells) gets a label only when the chunk is one table with nothing in front of it. Anything else keeps its paragraph citation."""
     if not isinstance(chunk_id, int):
         return "", ""
+    in_own_notes = True   # still inside the notes the row itself sits in; notes met after a grid are the END of an earlier table
     for back in range(MAX_TABLE_CHUNKS):
         raw = (chunks.get(chunk_id - back) or {}).get("raw_text") or ""
         if not _is_table_grid(raw):
+            if in_own_notes and _is_table_note(chunks.get(chunk_id - back)):
+                continue   # "Notes:" under a table belong to it: keep walking back to the grid
             return _list_key_label(chunks, chunk_id) if back == 0 else ("", "")
-        if back and not _continues(raw, (chunks.get(chunk_id - back + 1) or {}).get("raw_text") or ""):
+        from_own_notes, in_own_notes = in_own_notes, False
+        later = chunks.get(chunk_id - back + 1)
+        joins_notes = from_own_notes and _is_table_note(later) and _grid_end(raw, True) is not None   # the grid must run right up to the notes
+        if back and not joins_notes and not _continues(raw, (later or {}).get("raw_text") or ""):
             return "", ""  # the chunk after this one is not a continuation of its grid
         captions = list(_TABLE_CAPTION.finditer(raw))
         caption = captions[-1] if captions else None  # a chunk behind this one: the table that runs on from it is the last one it holds
