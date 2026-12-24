@@ -7,6 +7,7 @@ import socketserver
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -256,6 +257,8 @@ class FakeDocker:
                         payload = json.dumps({"Config": {"Labels": fake.containers[ref]}}).encode()
                     else:
                         code, payload = 404, b'{"message":"no such container"}'
+                elif path_only.endswith("/containers/create") and fake.on_create:
+                    fake.on_create()          # like Docker: the container exists by the time the create is answered
                 elif path_only.endswith("/containers/json"):
                     payload = json.dumps(fake.listing).encode()
                 elif path_only.endswith("/attach") and fake.attach == "upgrade":
@@ -266,6 +269,7 @@ class FakeDocker:
                 self.wfile.write(f"HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\nConnection: close\r\n\r\n".encode() + payload)
 
         self.listing = []
+        self.on_create = None
         self.attach = "error"
         self.server = socketserver.ThreadingUnixStreamServer(path, H)
         self.server.daemon_threads = True
@@ -483,9 +487,14 @@ def test_two_creates_at_the_same_time_cannot_both_take_the_last_slot(stack):
     body = json.dumps(good_body()).encode()
     results = []
 
+    def created():
+        time.sleep(0.3)          # a create takes a while: without the lock the second request would count during this gap and also be let in
+        fake.listing = fake.listing + [{"Id": "b" * 64, "State": "created", "Created": 2 ** 40}]
+
+    fake.on_create = created
+
     def one():
         results.append(talk(cfg, req("POST", f"/v1.56/containers/create?name=reqbot-wall-{JOB}", body))[:12])
-        fake.listing = fake.listing + [{"Id": "b" * 64, "State": "created", "Created": 2 ** 40}]    # the first create now exists
 
     threads = [threading.Thread(target=one) for _ in range(2)]
     for t in threads:
