@@ -456,12 +456,12 @@ def caption_is_inherited(chunks: dict, chunk_id, label: str, quote: str = "") ->
         if hit:
             line_end = raw.find("\n", hit.start())         # up to and including the line the row opens on
             end = len(raw) if line_end < 0 else line_end
-        if i == origin:
-            caption = re.search(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", raw[:end])
-            start = caption.end() if caption else 0
+        for caption in re.finditer(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", raw[:end]):
+            start = caption.end()                            # the latest caption line: a continued figure repeats it
         return raw[start:end]
 
-    return any(_OUTLINE_START.search(between(i)) for i in range(origin, chunk_id + 1))
+    captioned = [i for i in range(origin, chunk_id + 1) if re.search(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", (chunks.get(i) or {}).get("raw_text") or "")]
+    return any(_OUTLINE_START.search(between(i)) for i in range(captioned[-1] if captioned else origin, chunk_id + 1))
 
 
 def unnumbered_label(chunks: dict, chunk_id, quote: str = "", first_numbered=_UNSET) -> str:
