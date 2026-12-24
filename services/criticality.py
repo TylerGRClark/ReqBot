@@ -6,7 +6,8 @@ probabilities for the digits 1 to 5 (expected value over the first answer token,
 and no extra rules, is the one that held up on held-out documents (eval notes on branch spike/criticality-pilot); tuning it on one document did not carry over to another.
 The flag marks the top share (a quarter by default) of the scored rows of ONE document by that score. The score ranks rows within a document; it is not an absolute severity.
 The scale text below is exactly the text that was tested, including the cut-off sentences in the first three bullets.
-Needs a model service that returns token probabilities (Ollama does). When it does not, no score is written and the column stays blank; a score is never guessed.
+Ollama gives token probabilities. An OpenAI-style service that does not (Google's, for one) is instead asked for a whole number from 0 to 100 per wording, put on the same 1 to 5 scale (`method: "hundred"`
+in the record). That was measured on Gemini Flash-Lite (criticality-v2 eval); it did not pass on the local qwen2.5:14b, so an Ollama server without probabilities gets no score at all. A score is never guessed.
 """
 import hashlib
 import json
@@ -49,8 +50,13 @@ WORDINGS = (
 )
 
 
+# The closing instruction for a service without token probabilities; this exact text was tested.
+HUNDRED = "Answer on a finer scale: a whole number from 0 to 100, where 0 means score 1 and 100 means score 5, using the values in between. Reply with only that number."
+HUNDRED_METHOD = "hundred"
+
+
 class ProbabilitiesUnavailable(RuntimeError):
-    """The model service answered without token probabilities (not Ollama, or an old version): no score can be read."""
+    """The model service answered without token probabilities: no score can be read from them."""
 
 
 def sidecar_path(requirements_path: Path) -> Path:
@@ -63,13 +69,21 @@ def context_for(document: str = "") -> str:
     return f"requirement from the publication {document.strip()}" if document.strip() else CONTEXT
 
 
-def prompts(item: dict, context: str = CONTEXT) -> list[str]:
+def prompts(item: dict, context: str = CONTEXT, method: str = "") -> list[str]:
     quote = (item.get("source_quote") or "").strip()[:MAX_QUOTE_CHARS]
-    return [f"{RUBRIC}\n{lead}\nContext: {context}\nRequirement: {quote}\n{tail}" for lead, tail in WORDINGS]
+    return [f"{RUBRIC}\n{lead}\nContext: {context}\nRequirement: {quote}\n{HUNDRED if method == HUNDRED_METHOD else tail}" for lead, tail in WORDINGS]
 
 
-def input_hash(item: dict, model: str, context: str = CONTEXT) -> str:
-    return hashlib.sha256((model + "\n" + "\n".join(prompts(item, context))).encode("utf-8")).hexdigest()[:16]
+def input_hash(item: dict, model: str, context: str = CONTEXT, method: str = "") -> str:
+    return hashlib.sha256((model + "\n" + "\n".join(prompts(item, context, method))).encode("utf-8")).hexdigest()[:16]
+
+
+def number_score(text: str) -> float | None:
+    """A 0 to 100 reply put on the 1 to 5 scale; None unless the reply is just that number."""
+    m = re.fullmatch(r"\D{0,3}?(\d{1,3})\D{0,3}", (text or "").strip())
+    if not m or int(m.group(1)) > 100 or "-" in text:
+        return None
+    return 1 + 4 * int(m.group(1)) / 100
 
 
 def expected_score(probs: dict) -> float | None:
@@ -126,9 +140,9 @@ def _call_for(model: str, ollama_url: str):
     if conn.kind == "ollama":
         url, headers = model_gateway.ollama_target(conn, ollama_url)
         limit = 120 if conn.name == "ollama" else conn.timeout   # a named server keeps the time limit the operator gave it
-        return (lambda prompt: ollama_digit_probs(prompt, model, url, timeout=limit, headers=headers)), model_gateway.server_tag(conn)
+        return (lambda prompt: ollama_digit_probs(prompt, model, url, timeout=limit, headers=headers)), model_gateway.server_tag(conn), None
     client = model_gateway.client_for(cfg, "criticality", ollama_url)
-    return (lambda prompt: connection_digit_probs(prompt, client, model)), model_gateway.server_tag(conn)
+    return (lambda prompt: connection_digit_probs(prompt, client, model)), model_gateway.server_tag(conn), (lambda prompt: client.generate(model=model, prompt=prompt, options={"temperature": 0}).response)
 
 
 def withheld_ids(questions_path: Path) -> set[str]:
@@ -158,19 +172,21 @@ def write(path: Path, records: dict[str, dict]) -> None:
     os.replace(tmp, path)
 
 
-def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MODEL, ollama_url: str = "", call=None, on_row=None, progress=None, document: str = "", skip_ids: frozenset | set = frozenset()) -> dict:
-    """Write or refresh the sidecar for `items` (checklist items). `call(prompt) -> {digit: probability}` replaces the Ollama call in tests. `document` names the publication in the prompt's context line; `skip_ids` are rows the questions job withheld a question from (see `withheld_ids`). Returns counts.
+def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MODEL, ollama_url: str = "", call=None, on_row=None, progress=None, document: str = "", skip_ids: frozenset | set = frozenset(), number_call=None) -> dict:
+    """Write or refresh the sidecar for `items` (checklist items). `call(prompt) -> {digit: probability}` replaces the model call in tests, and `number_call(prompt) -> text` the 0 to 100 one (only an OpenAI-style connection has it). `document` names the publication in the prompt's context line; `skip_ids` are rows the questions job withheld a question from (see `withheld_ids`). Returns counts.
     A record whose input (row text, wording, model) is unchanged is kept. Rows the questions job withholds a question from (fragments, definitions, no passage) get no score.
     A server that cannot be reached 5 times in a row, or that returns no token probabilities, stops the run (`aborted` / `unavailable`); rows already written are kept."""
     if call is None and not ollama_url:
         raise ValueError("ollama_url is required when no call function is given")
     server = ""
     if call is None:
-        call, server = _call_for(model, ollama_url)
+        call, server, number_call = _call_for(model, ollama_url)
     context = context_for(document)
     # scores from another model server are dropped up front: if this server cannot score, the column is blank, not left showing the old server's ranking
     records = {k: v for k, v in load(path).items() if v.get("model_server", "") == server}
     counts = {"rows": 0, "scored": 0, "skipped_by_code": 0, "reused": 0, "errors": 0}
+    # one ranking never mixes the two methods: rows already scored by number keep the run on numbers
+    method = HUNDRED_METHOD if number_call and records and all(r.get("method") == HUNDRED_METHOD for r in records.values()) else ""
     total_rows = sum(1 for it in items if (it.get("source_quote") or "").strip())
     failures = 0
     for item in items:
@@ -182,17 +198,23 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
             records.pop(item_id, None)
             counts["skipped_by_code"] += 1
         else:
-            h = input_hash(item, model, context)
+            h = input_hash(item, model, context, method)
             old = records.get(item_id)
             if old and old.get("input_hash") == h and old.get("score") is not None:
                 counts["reused"] += 1
             else:
                 scores, error = [], None
                 try:
-                    for prompt in prompts(item, context):
-                        s = expected_score(call(prompt))
-                        if s is not None:
-                            scores.append(s)
+                    if not method:
+                        try:
+                            scores = [s for s in (expected_score(call(prompt)) for prompt in prompts(item, context)) if s is not None]
+                        except ProbabilitiesUnavailable as e:
+                            if not number_call or any(r.get("method") != HUNDRED_METHOD for r in records.values()):
+                                raise
+                            log.warning("%s; asking for a number from 0 to 100 instead", e)
+                            method, h, scores = HUNDRED_METHOD, input_hash(item, model, context, HUNDRED_METHOD), []
+                    if method:
+                        scores = [s for s in (number_score(number_call(prompt)) for prompt in prompts(item, context, method)) if s is not None]
                 except ProbabilitiesUnavailable as e:
                     counts["unavailable"] = True
                     counts["errors"] += 1
@@ -202,7 +224,7 @@ def score_rows(items: list[dict], path: Path, *, model: str = audit_questions.MO
                     error = f"model call failed: {e}"
                 if not error and len(scores) == len(WORDINGS):  # a mean over fewer wordings is never stored: it would be reused as if complete
                     records[item_id] = {"checklist_item_id": item_id, "score": sum(scores) / len(scores), "scores": [round(s, 4) for s in scores], "model": model, "context": context, "input_hash": h,
-                                        "generated_at": datetime.now(timezone.utc).isoformat(), **({"model_server": server} if server else {})}
+                                        "generated_at": datetime.now(timezone.utc).isoformat(), **({"model_server": server} if server else {}), **({"method": method} if method else {})}
                     counts["scored"] += 1
                     failures = 0
                 else:
@@ -231,7 +253,7 @@ def apply(items: list[dict], path: Path, skip_ids: frozenset | set = frozenset()
         rec = records.get(item["checklist_item_id"])
         if not rec or rec.get("score") is None or item["checklist_item_id"] in skip_ids or audit_questions.skipped_because(item):
             continue
-        if rec.get("input_hash") != input_hash(item, rec.get("model", audit_questions.MODEL), rec.get("context", CONTEXT)):
+        if rec.get("input_hash") != input_hash(item, rec.get("model", audit_questions.MODEL), rec.get("context", CONTEXT), rec.get("method", "")):
             continue
         scored.append((-rec["score"], item["checklist_item_id"], item))
     scored.sort(key=lambda t: (t[0], t[1]))
