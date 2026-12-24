@@ -48,7 +48,7 @@ cp docker-compose.example.yml docker-compose.yml
 
 Before starting, edit `docker-compose.yml`:
 
-- Keep `REQBOT_QDRANT_URL: "http://qdrant:6333"` for the included Qdrant service.
+- The included Qdrant service needs no setting. For a database on another machine, see [A database on another machine](CONFIGURATION.md#a-database-on-another-machine).
 - Set `REQBOT_OLLAMA_URL` to an Ollama URL reachable **from the container**.
   The example uses `http://host.docker.internal:11434` and adds a host-gateway
   mapping. On Linux, a container reaches the host through the Docker bridge, and
