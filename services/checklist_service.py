@@ -178,6 +178,10 @@ def _locate_row(req: dict, chunks: dict, hmap: dict, first_numbered, verbs, doc_
         flags = [*flags, "labeled_unsure"]  # the labeler could not decide (or its answer could not be read): the row is kept for a reader to check
     if not cite:  # nothing numbered to cite: where the row sits, read from the document ("Front matter", "Figure A3.1")
         cite = checklist_audit.unnumbered_label(chunks, chunk_id, locate_text, first_numbered)
+        if (req.get("reference") or "") and cite.startswith(("Figure ", "Table ")) and checklist_audit.caption_is_inherited(chunks, chunk_id, cite, locate_text):
+            # paragraphs have started since that caption, so the record's own paragraph is right. Without this, a manual numbered "1.", "a.", "(1)" shows every
+            # paragraph after its first figure as "Figure 1".
+            cite = req["reference"]
     heading_cite = cite  # the section heading column is looked up from the paragraph number as before; a longer label ("2.1.a") would find none
     reference = req.get("reference") or ""
     if reference and not table_ref and (not cite or cite.endswith("(inferred)")) and _label_fits(cite, reference):

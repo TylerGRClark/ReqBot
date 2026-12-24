@@ -427,6 +427,43 @@ def first_numbered_chunk(chunks: dict):
     return None
 
 
+# a lettered or bracketed paragraph opening ("a.  General", "(1)  Sessions", "- e.  Appointees"), as DoD issuances number below their sections. Plain "1." is left out:
+# letters and templates inside figures number their own items that way.
+_OUTLINE_START = re.compile(r"(?m)^[ \t]*(?:-[ \t]+)?(?:[a-z]\.|\(\d{1,2}\)|\([a-z]\))[ \t]+\*?[A-Z(]")
+
+
+def caption_is_inherited(chunks: dict, chunk_id, label: str, quote: str = "") -> bool:
+    """True when `label` ("Figure 1") comes from a heading that started before this row and lettered or bracketed paragraphs have begun since: the row is ordinary text
+    that was left under, or after, the figure's heading. Text that really is in a figure or template has no such paragraph after its caption."""
+    if not isinstance(chunk_id, int):
+        return False
+
+    def carries(i) -> bool:
+        return any(str(p).strip().startswith(label) for p in (chunks.get(i) or {}).get("section_title_path") or [])
+
+    origin = next((i for i in range(chunk_id, chunk_id - MAX_CAPTION_CHUNKS, -1) if carries(i)), None)
+    if origin is None:
+        return False
+    while carries(origin - 1):
+        origin -= 1
+
+    def between(i) -> str:
+        """The part of chunk i that lies after the caption and before the row: only that can show paragraphs resuming between them."""
+        raw = (chunks.get(i) or {}).get("raw_text") or ""
+        start, end = 0, len(raw)
+        pattern = _flex_pattern(quote) if i == chunk_id else None
+        hit = pattern.search(raw) if pattern else None
+        if hit:
+            line_end = raw.find("\n", hit.start())         # up to and including the line the row opens on
+            end = len(raw) if line_end < 0 else line_end
+        for caption in re.finditer(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", raw[:end]):
+            start = caption.end()                            # the latest caption line: a continued figure repeats it
+        return raw[start:end]
+
+    captioned = [i for i in range(origin, chunk_id + 1) if re.search(rf"(?m)^[ \t]*{re.escape(label)}(?![\d.]*\d)", (chunks.get(i) or {}).get("raw_text") or "")]
+    return any(_OUTLINE_START.search(between(i)) for i in range(captioned[-1] if captioned else origin, chunk_id + 1))
+
+
 def unnumbered_label(chunks: dict, chunk_id, quote: str = "", first_numbered=_UNSET) -> str:
     """"Figure A3.1" for a row on the unnumbered pages that follow a captioned figure or table, "Front matter" for a row ahead of the document's first numbered paragraph, else "".
     `first_numbered` is `first_numbered_chunk(chunks)`, passed in so a document with many such rows reads its chunks once."""
