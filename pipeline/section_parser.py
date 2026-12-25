@@ -405,13 +405,16 @@ def _run_docling_in_process(pdf_path: Path, max_pages: Optional[int]) -> tuple[A
     Raises RuntimeError on failure.
     """
     try:
-        from docling.document_converter import DocumentConverter
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter, PdfFormatOption
     except ImportError as e:
         raise RuntimeError(
             "Docling is not installed or not importable. Run: pip install ."
         ) from e
 
-    converter = DocumentConverter()
+    # The PDFium backend, not docling's default: the default reads numbered and lettered lists in our publications as code blocks (from docling 2.123.0).
+    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(backend=PyPdfiumDocumentBackend)})
     convert_kwargs: dict = {}
     if max_pages:
         # page_range=(1, N) limits which pages are processed.
