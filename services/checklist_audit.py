@@ -367,6 +367,33 @@ def _is_table_note(chunk) -> bool:
     return bool(path) and bool(_NOTE_HEADING.match(str(path[-1])))
 
 
+def _as_label(caption) -> tuple[str, str]:
+    number = " ".join(caption.group(1).split())
+    title = " ".join(caption.group(2).split()).strip(" .")
+    return number, f"{number} {title}".strip()[:TABLE_HEADING_CHARS]
+
+
+def _closing_caption(raw_text: str):
+    """The table caption a chunk ends on, with nothing after it: the table it names starts in the next chunk."""
+    captions = list(_TABLE_CAPTION.finditer(raw_text or ""))
+    return captions[-1] if captions and not raw_text[captions[-1].end():].strip() else None
+
+
+def _caption_the_row_names(chunks: dict, chunk_id: int, quote: str):
+    """A row from a table that states its own caption ("Table A4.3. 'Protection' ... | cells"), when that caption really does stand in this chunk or an earlier one. For a table
+    whose pieces the PDF reader put out of order, so that walking back from the row cannot reach it."""
+    named = _TABLE_CAPTION.match((quote or "").lstrip())
+    raw = (chunks.get(chunk_id) or {}).get("raw_text") or ""
+    if not named or "|" not in quote or not _is_table_grid(raw):   # a row joined from cells carries the column marks; a sentence does not
+        return None
+    number = " ".join(named.group(1).split())
+    for back in range(MAX_TABLE_CHUNKS):
+        for caption in _TABLE_CAPTION.finditer((chunks.get(chunk_id - back) or {}).get("raw_text") or ""):
+            if " ".join(caption.group(1).split()) == number:
+                return caption
+    return None
+
+
 def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
     """("Table 3.1", "Table 3.1 Incident Reporting Action Matrix") for a row from a table chunk, else ("", ""): the chunk is a table grid and it, or the grid chunks running
     back from it, has a caption such as "Table 3.1.  Incident Reporting Action Matrix.". Read straight from the document; no inference, so no "(inferred)".
@@ -375,9 +402,22 @@ def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
     located (a row joined from several cells) gets a label only when the chunk is one table with nothing in front of it. Anything else keeps its paragraph citation."""
     if not isinstance(chunk_id, int):
         return "", ""
+    # where the row's text can be found, its place decides; what it starts with is only read when it cannot
+    raw = (chunks.get(chunk_id) or {}).get("raw_text") or ""
+    pattern = _flex_pattern(quote)
+    located = pattern.search(raw) if pattern else None
+    on_grid = bool(located) and raw[raw.rfind("\n", 0, located.start()) + 1:].lstrip().startswith("|")
+    opening = _TABLE_CAPTION.match((quote or "").lstrip())
+    if opening and opening.group(2)[:1].islower() and not on_grid:
+        return "", ""  # "Table 10.2.  will be used ...": a sentence that opens on a table's number, not a row of that table
+    named = None if located else _caption_the_row_names(chunks, chunk_id, quote)
+    if named:
+        return _as_label(named)
     in_own_notes = True   # still inside the notes the row itself sits in; notes met after a grid are the END of an earlier table
     for back in range(MAX_TABLE_CHUNKS):
         raw = (chunks.get(chunk_id - back) or {}).get("raw_text") or ""
+        if back and _closing_caption(raw) and _grid_end((chunks.get(chunk_id - back + 1) or {}).get("raw_text") or "", False) is not None:
+            return _as_label(_closing_caption(raw))   # the earlier chunk ends on the caption of the table that starts right after it
         if not _is_table_grid(raw):
             if in_own_notes and _is_table_note(chunks.get(chunk_id - back)):
                 continue   # "Notes:" under a table belong to it: keep walking back to the grid
@@ -404,9 +444,7 @@ def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
             else:
                 caption = captions[0] if captions else None
         if caption:
-            number = " ".join(caption.group(1).split())
-            title = " ".join(caption.group(2).split()).strip(" .")
-            return number, f"{number} {title}".strip()[:TABLE_HEADING_CHARS]
+            return _as_label(caption)
     return "", ""
 
 
