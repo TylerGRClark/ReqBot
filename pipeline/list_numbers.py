@@ -15,6 +15,8 @@ _SPACED = re.compile(rf"^(\(?{_NUMBER}) +(?P<end>[.)])(?=\s|$)")         # "c . 
 def restore(doc) -> int:
     """Edit the document in place; returns how many items changed."""
     changed = 0
+    if not hasattr(doc, "iterate_items"):
+        return 0
     for item, _level in doc.iterate_items():
         text = getattr(item, "text", None)
         if not isinstance(text, str):
