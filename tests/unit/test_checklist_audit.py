@@ -397,3 +397,24 @@ def test_a_records_own_paragraph_beats_a_figure_caption_only_when_paragraphs_hav
     assert build("16.  CLASSIFIED MEETINGS.\n(4)  Sessions are segregated.", "") == "Figure 1"
     assert build("Sessions are segregated.\n(4)  Next ordinary paragraph.", "2.1") == "Figure 1"   # what comes after the row says nothing about it
     assert build("a.  General instructions.\nFigure 1.  Layout.\nSessions are segregated.", "2.1") == "Figure 1"   # nor does a paragraph before the caption
+
+
+def test_a_caption_closing_one_chunk_names_the_table_that_starts_in_the_next():
+    old = "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |"
+    new = "| Rule | If | then |\n|---|---|---|\n| 1 | x | y |"
+    chunks = {1: {"raw_text": old + "\nTable 9.2.  Assignment Restrictions."}, 2: {"raw_text": new}, 3: {"raw_text": new}}
+    assert A.table_label(chunks, 2) == A.table_label(chunks, 3) == ("Table 9.2", "Table 9.2 Assignment Restrictions")
+    chunks[1] = {"raw_text": "Some prose.\n\nTable 9.2.  Assignment Restrictions.\n"}
+    assert A.table_label(chunks, 2)[0] == "Table 9.2"
+    chunks[1] = {"raw_text": "Table 9.2.  Assignment Restrictions.\n\nA paragraph after it."}
+    assert A.table_label(chunks, 2) == ("", "")
+
+
+def test_a_row_that_states_its_own_table_is_believed_only_if_that_caption_is_there():
+    grid = "| Capability | Target |\n|---|---|\n| Mail | isolate |"
+    chunks = {1: {"raw_text": "Table A4.3.  'Protection' Targets.\n\n" + grid}, 2: {"raw_text": "A4.7. Mitigation targets are in Table A4.4.\n\n" + grid}}
+    quote = "Table A4.3. 'Protection' Targets. Capability: Mail | Target: isolate"
+    assert A.table_label(chunks, 2, quote)[0] == "Table A4.3"
+    assert A.table_label(chunks, 2, "Table A4.9. Nowhere. Capability: Mail") == ("", "")
+    assert A.table_label(chunks, 2, "Table A4.3 shows the targets.") == ("", "")
+    assert A.table_label(chunks, 2, "Table A4.3.  will be used to decide. (T-1)") == ("", "")   # a sentence, not a row of the table
