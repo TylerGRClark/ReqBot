@@ -386,10 +386,6 @@ def _caption_the_row_names(chunks: dict, chunk_id: int, quote: str):
     raw = (chunks.get(chunk_id) or {}).get("raw_text") or ""
     if not named or "|" not in quote or not _is_table_grid(raw):   # a row joined from cells carries the column marks; a sentence does not
         return None
-    pattern = _flex_pattern(quote)
-    located = pattern.search(raw) if pattern else None
-    if located and not raw[raw.rfind("\n", 0, located.start()) + 1:].lstrip().startswith("|"):
-        return None   # the text stands in the prose, so its place there decides
     number = " ".join(named.group(1).split())
     for back in range(MAX_TABLE_CHUNKS):
         for caption in _TABLE_CAPTION.finditer((chunks.get(chunk_id - back) or {}).get("raw_text") or ""):
@@ -406,10 +402,15 @@ def table_label(chunks: dict, chunk_id, quote: str = "") -> tuple[str, str]:
     located (a row joined from several cells) gets a label only when the chunk is one table with nothing in front of it. Anything else keeps its paragraph citation."""
     if not isinstance(chunk_id, int):
         return "", ""
+    # where the row's text can be found, its place decides; what it starts with is only read when it cannot
+    raw = (chunks.get(chunk_id) or {}).get("raw_text") or ""
+    pattern = _flex_pattern(quote)
+    located = pattern.search(raw) if pattern else None
+    on_grid = bool(located) and raw[raw.rfind("\n", 0, located.start()) + 1:].lstrip().startswith("|")
     opening = _TABLE_CAPTION.match((quote or "").lstrip())
-    if opening and opening.group(2)[:1].islower():
+    if opening and opening.group(2)[:1].islower() and not on_grid:
         return "", ""  # "Table 10.2.  will be used ...": a sentence that opens on a table's number, not a row of that table
-    named = _caption_the_row_names(chunks, chunk_id, quote)
+    named = None if located else _caption_the_row_names(chunks, chunk_id, quote)
     if named:
         return _as_label(named)
     in_own_notes = True   # still inside the notes the row itself sits in; notes met after a grid are the END of an earlier table

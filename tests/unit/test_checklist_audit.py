@@ -421,3 +421,11 @@ def test_a_row_that_states_its_own_table_is_believed_only_if_that_caption_is_the
     prose = "Table A4.3. The commander must review the targets annually."
     chunks[2] = {"raw_text": "3.2. Procedures. " + prose + "\n\n" + grid}
     assert A.table_label(chunks, 2, prose) == ("", "")   # prose above an unrelated grid keeps its paragraph
+
+
+def test_a_row_found_in_a_table_takes_that_tables_caption_whatever_it_starts_with():
+    head = "| a | b |\n|---|---|\n"
+    chunks = {1: {"raw_text": "Table 3.1.  Reporting Matrix.\n\n" + head + "| 1 | 2 |"},
+              2: {"raw_text": "Table 3.2.  Review Requirements.\n\n" + head + "| Table 3.1. Reporting Matrix. | Use it annually. |\n| Table 3.1. will be used for reporting. | x |"}}
+    for quote in ("| Table 3.1. Reporting Matrix. | Use it annually. |", "Table 3.1. will be used for reporting."):
+        assert A.table_label(chunks, 2, quote)[0] == "Table 3.2", quote
