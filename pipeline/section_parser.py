@@ -386,7 +386,7 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     Raises RuntimeError on failure.
     """
     from core import text_scrub
-    from pipeline import sealed_read
+    from pipeline import list_numbers, sealed_read
     if sealed_read.enabled():
         doc, seconds = sealed_read.read_document(pdf_path, max_pages)
     else:
@@ -396,6 +396,9 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     report = text_scrub.scrub_document(doc)
     if report.characters_removed:
         log.warning("Removed %d invisible character(s) from %d text item(s) (%s)", report.characters_removed, report.items_changed, "; ".join(report.examples))
+    restored = list_numbers.restore(doc)
+    if restored:
+        log.info("Put the paragraph number back into the text of %d item(s)", restored)
     return doc, seconds
 
 
