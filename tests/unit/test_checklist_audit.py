@@ -418,3 +418,6 @@ def test_a_row_that_states_its_own_table_is_believed_only_if_that_caption_is_the
     assert A.table_label(chunks, 2, "Table A4.9. Nowhere. Capability: Mail") == ("", "")
     assert A.table_label(chunks, 2, "Table A4.3 shows the targets.") == ("", "")
     assert A.table_label(chunks, 2, "Table A4.3.  will be used to decide. (T-1)") == ("", "")   # a sentence, not a row of the table
+    prose = "Table A4.3. The commander must review the targets annually."
+    chunks[2] = {"raw_text": "3.2. Procedures. " + prose + "\n\n" + grid}
+    assert A.table_label(chunks, 2, prose) == ("", "")   # prose above an unrelated grid keeps its paragraph

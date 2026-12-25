@@ -383,8 +383,13 @@ def _caption_the_row_names(chunks: dict, chunk_id: int, quote: str):
     """A row from a table that states its own caption ("Table A4.3. 'Protection' ... | cells"), when that caption really does stand in this chunk or an earlier one. For a table
     whose pieces the PDF reader put out of order, so that walking back from the row cannot reach it."""
     named = _TABLE_CAPTION.match((quote or "").lstrip())
-    if not named or not _is_table_grid((chunks.get(chunk_id) or {}).get("raw_text") or ""):
+    raw = (chunks.get(chunk_id) or {}).get("raw_text") or ""
+    if not named or "|" not in quote or not _is_table_grid(raw):   # a row joined from cells carries the column marks; a sentence does not
         return None
+    pattern = _flex_pattern(quote)
+    located = pattern.search(raw) if pattern else None
+    if located and not raw[raw.rfind("\n", 0, located.start()) + 1:].lstrip().startswith("|"):
+        return None   # the text stands in the prose, so its place there decides
     number = " ".join(named.group(1).split())
     for back in range(MAX_TABLE_CHUNKS):
         for caption in _TABLE_CAPTION.finditer((chunks.get(chunk_id - back) or {}).get("raw_text") or ""):
