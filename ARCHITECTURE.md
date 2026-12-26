@@ -55,7 +55,7 @@ This page maps implementation ownership and change dependencies for contributors
 | `models/` | Reserved package; currently no populated shared schema implementation. |
 | `profiles/` | Packaged domain profile JSON files; test fixtures are excluded from package data. |
 | `doc_styles/` | Packaged document style JSON files (`general`, `outline-dod`, `nist-controls`, `control-tables`); test fixtures are excluded from package data. |
-| `rerank_server/` | The optional re-ranker service (a cross-encoder over HTTP, loaded on demand and released when idle) and its Dockerfile. |
+| `rerank_server/` | The optional re-ranker service (a cross-encoder over HTTP, loaded on demand and released when idle). Runs from the main image. |
 
 ### Pipeline modules
 

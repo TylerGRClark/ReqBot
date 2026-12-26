@@ -25,17 +25,6 @@ updates:
         versions: [">=3.13"]
       - dependency-name: qdrant/qdrant
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
-  - package-ecosystem: docker
-    directory: "/rerank_server"
-    schedule: {interval: weekly}
-    open-pull-requests-limit: 3
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: python
-        versions: [">=3.13"]
-      - dependency-name: qdrant/qdrant
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule: {interval: weekly}

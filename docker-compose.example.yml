@@ -191,22 +191,24 @@ services:
   # then set REQBOT_RERANK_URL: "http://reranker:8732" on the reqbot service above. Search is
   # unchanged without that setting, and falls back to the normal order if this service is down.
   # CPU is too slow to be pleasant (seconds per search); on a Linux host with the NVIDIA Container
-  # Toolkit build with the cu124 TORCH_INDEX shown below and uncomment the GPU block.
+  # Toolkit, uncomment the GPU block below (the ReqBot image already carries GPU support).
   #
   # It unloads itself from GPU memory after 15 minutes idle (RERANK_IDLE_SECONDS; 0 disables
   # this, for an admin who wants it always-on) and reloads in ~5 seconds on the next search
   # (measured 2026-10-29).
   reranker:
     profiles: ["rerank"]
-    build:
-      context: ./rerank_server
-      # args:
-      #   TORCH_INDEX: https://download.pytorch.org/whl/cu124
-    image: reqbot-reranker:latest
+    # The same image as ReqBot, started as its own process: one image to patch and scan, and a crash here does not take ReqBot down.
+    image: ${REQBOT_IMAGE:-reqbot:latest}
+    command: ["python", "/app/rerank_server/server.py"]
     ports:
       - "127.0.0.1:8732:8732"
     environment:
       RERANK_IDLE_SECONDS: "900"
+      HF_HOME: /models
+      # The re-ranking model is not built into the image; it is downloaded once, into the volume below.
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
     volumes:
       - reranker-models:/models
     # deploy:

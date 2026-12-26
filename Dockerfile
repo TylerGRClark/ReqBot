@@ -49,6 +49,8 @@ COPY models/ ./models/
 COPY pipeline/ ./pipeline/
 COPY profiles/ ./profiles/
 COPY doc_styles/ ./doc_styles/
+# The optional re-ranker service runs from this same image (docker-compose.example.yml, profile "rerank"): the libraries it needs are already here.
+COPY rerank_server/server.py ./rerank_server/server.py
 COPY services/ ./services/
 COPY frontend/__init__.py ./frontend/__init__.py
 COPY --from=frontend /frontend/dist ./frontend/dist
