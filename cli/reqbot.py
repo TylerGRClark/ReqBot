@@ -1742,7 +1742,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
             synthesis_backend = "remote"
             print(f"  Remote synthesis configured: {remote_provider} / {remote_model}")
-            print(f"  API key read from: ${api_key_env}")
+            print("  The key is read from the environment variable you just named; it is never stored.")
         elif synth_choice == 3:
             synthesis_backend = "none"
 

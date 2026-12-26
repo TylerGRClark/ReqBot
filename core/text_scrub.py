@@ -13,14 +13,17 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Control characters (C0, DEL and C1) other than tab, newline and carriage return.
+_CONTROLS = "".join(chr(c) for c in (*range(0x00, 0x20), *range(0x7F, 0xA0)) if chr(c) not in "\t\n\r")
+
 # Code points removed. Each is invisible or only changes display direction.
 _PATTERN = re.compile(
     "[\U000E0000-\U000E007F"     # Unicode "tag" characters (invisible ASCII)
-    "\u202A-\u202E"              # bidirectional embedding / override
+    "\u202A\u202B\u202C\u202D\u202E"   # bidirectional embedding / override
     "\u2066-\u2069"              # bidirectional isolates
     "\u200E\u200F\u061C"        # left-to-right / right-to-left / Arabic letter marks
     "\u200B\u2060\uFEFF\u180E"   # zero-width space, word joiner, byte-order mark in text, Mongolian vowel separator
-    "\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F"   # control characters other than tab, newline, carriage return
+    + re.escape(_CONTROLS) +
     "]")
 
 
