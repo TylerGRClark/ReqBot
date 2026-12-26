@@ -19,6 +19,7 @@ def _run(text, marker="", enumerated=False):
     ("c . Ensure that DISA coordinates.", "", "c. Ensure that DISA coordinates."),
     ("7 . DIRECTOR, NSA.", "", "7. DIRECTOR, NSA."),
     ("4.1. Introduction.", "4.1.", "4.1. Introduction."),
+    ("1.5 seconds is the maximum delay.", "1.", "1. 1.5 seconds is the maximum delay."),
 ])
 def test_the_number_ends_up_at_the_start_of_the_text(text, marker, want):
     changed, item = _run(text, marker, enumerated=bool(marker))

@@ -25,7 +25,7 @@ def restore(doc) -> int:
         marker = (getattr(item, "marker", None) or "").strip()
         marker = re.sub(r" +([.)])$", r"\1", marker)
         if _MARKER.match(marker):
-            if not new.startswith(marker):
+            if not (new == marker or new.startswith(marker + " ")):   # "1." is not already in "1.5 seconds ..."
                 new = f"{marker} {new}"
             item.marker = ""
             if hasattr(item, "enumerated"):
