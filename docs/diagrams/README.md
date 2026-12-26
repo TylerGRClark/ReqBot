@@ -1,7 +1,7 @@
 # Logic diagrams
 
 What ReqBot does today, from PDF to checklist, drawn from the code. One diagram per stage; the overview comes first.
-Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4); the reading page and the public checklist page were updated on 2026-12-19.
+Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4); the reading page and the public checklist page were updated on 2026-12-19; the reading and checklist pages on 2026-12-26.
 
 ## How to read them
 

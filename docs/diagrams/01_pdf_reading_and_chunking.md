@@ -19,7 +19,7 @@ flowchart TD
     end
 
     subgraph READ["PDF reading"]
-        A1["Docling converts the PDF<br/>layout, headings, lists, tables, page numbers"]
+        A1["Docling converts the PDF<br/>layout, headings, lists, tables, page numbers<br/>then paragraph numbers are put back<br/>at the start of their text"]
         A2["Walk every item in document order"]
         A3{"Is the item a heading?"}
         A3a["Skipped: a table-of-contents line<br/>(5 or more dots in a row)<br/>never enters the heading trail"]

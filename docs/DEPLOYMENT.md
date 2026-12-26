@@ -72,8 +72,10 @@ docker compose logs --tail=50 reqbot
 docker compose exec reqbot reqbot status
 ```
 
-The Docker build installs the Python package, the system libraries Docling needs,
-and builds the frontend inside a Node build stage. The host does not need Python
+The image is built on Red Hat's free UBI 9 Python base. The build installs the
+Python package, compiles an image library without its video and display parts
+(so the first build takes noticeably longer), and builds the frontend inside a
+Node build stage. The host does not need Python
 or Node. CI builds this image and parses a test PDF inside it, though it does not
 run a full ingest, because there is no Ollama in CI. The default GUI is at
 `http://127.0.0.1:8000`; API documentation is at
