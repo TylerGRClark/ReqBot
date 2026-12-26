@@ -7,7 +7,7 @@ RUN microdnf upgrade -y && microdnf clean all
 # The DISA STIG settings that apply inside a container (OpenSCAP, RHEL 9 STIG profile): private default permissions for new files in shells
 # and root's shell start files readable by root only. The remaining findings are about disks, mounts and name lookup, which belong to the server.
 RUN echo 'umask 077' >> /etc/profile && sed -i -E 's/(\bumask) +022/\1 077/' /etc/bashrc && echo 'umask 077' >> /etc/bashrc \
-    && mkdir -p /etc/tmpfiles.d && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; chmod 600 "/root/$f"; done > /etc/tmpfiles.d/rootfiles.conf
+    && mkdir -p /etc/tmpfiles.d && set -e && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; chmod 600 "/root/$f"; done > /etc/tmpfiles.d/rootfiles.conf
 RUN pip install --no-cache-dir fastapi==0.168.3 "uvicorn==0.58.0" "httpx==0.29.0" "pyjwt[crypto]==2.15.1" "cryptography==51.0.1"
 WORKDIR /app
 COPY deploy/connect/verify.py /app/verify.py
