@@ -1,4 +1,5 @@
 """The optional "connect an AI tool" bundle in the Compose example keeps its security shape (docs/CONNECTING_AI_TOOLS.md)."""
+import re
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,8 @@ def test_the_front_door_and_the_checker_are_locked_down():
         svc = SERVICES[name]
         assert svc["read_only"] is True and svc["cap_drop"] == ["ALL"], name
         assert "no-new-privileges:true" in svc["security_opt"], name
-    assert "nginx-unprivileged" in SERVICES["connect-front"]["image"] and "@sha256:" in SERVICES["connect-front"]["image"]
+    recipe = (ROOT / SERVICES["connect-front"]["build"]["dockerfile"]).read_text()
+    assert re.search(r"^FROM nginx:stable-alpine@sha256:[0-9a-f]{64}$", recipe, re.M) and re.search(r"^USER 101:101$", recipe, re.M)   # pinned, and not root
 
 
 def test_the_connector_takes_one_shared_code_from_the_environment_and_nothing_else_writes_codes():
@@ -49,7 +51,7 @@ def test_the_default_tool_list_is_read_only_and_leaves_out_the_checklist_builder
 
 
 def test_the_front_door_files_the_compose_file_names_exist():
-    for rel in ("deploy/connect/nginx.conf", "deploy/connect/gate.js", "deploy/connect/connect.conf.template", "deploy/connect/Dockerfile.verify", "deploy/connect/verify.py"):
+    for rel in ("deploy/connect/nginx.conf", "deploy/connect/gate.js", "deploy/connect/connect.conf.template", "deploy/connect/Dockerfile.verify", "deploy/connect/Dockerfile.front", "deploy/connect/verify.py"):
         assert (ROOT / rel).is_file(), rel
 
 

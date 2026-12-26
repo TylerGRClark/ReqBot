@@ -1,0 +1,5 @@
+# The connect bundle's front door (nginx) as its own small image: the current stable release on Alpine, with the published system fixes, without curl, and run as an ordinary user.
+# The ready-made non-root nginx image lagged behind nginx's own releases and fixes; its configuration here already keeps everything it writes under /tmp and the tmpfs folders.
+FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+RUN apk upgrade --no-cache && apk del --no-cache curl
+USER 101:101
