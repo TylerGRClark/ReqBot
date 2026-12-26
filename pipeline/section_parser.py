@@ -386,7 +386,7 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     Raises RuntimeError on failure.
     """
     from core import text_scrub
-    from pipeline import sealed_read
+    from pipeline import list_numbers, sealed_read
     if sealed_read.enabled():
         doc, seconds = sealed_read.read_document(pdf_path, max_pages)
     else:
@@ -396,6 +396,9 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     report = text_scrub.scrub_document(doc)
     if report.characters_removed:
         log.warning("Removed %d invisible character(s) from %d text item(s) (%s)", report.characters_removed, report.items_changed, "; ".join(report.examples))
+    restored = list_numbers.restore(doc)
+    if restored:
+        log.info("Put the paragraph number back into the text of %d item(s)", restored)
     return doc, seconds
 
 
@@ -405,13 +408,16 @@ def _run_docling_in_process(pdf_path: Path, max_pages: Optional[int]) -> tuple[A
     Raises RuntimeError on failure.
     """
     try:
-        from docling.document_converter import DocumentConverter
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+        from docling.datamodel.base_models import InputFormat
+        from docling.document_converter import DocumentConverter, PdfFormatOption
     except ImportError as e:
         raise RuntimeError(
             "Docling is not installed or not importable. Run: pip install ."
         ) from e
 
-    converter = DocumentConverter()
+    # The PDFium backend, not docling's default: the default reads numbered and lettered lists in our publications as code blocks (from docling 2.123.0).
+    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(backend=PyPdfiumDocumentBackend)})
     convert_kwargs: dict = {}
     if max_pages:
         # page_range=(1, N) limits which pages are processed.
