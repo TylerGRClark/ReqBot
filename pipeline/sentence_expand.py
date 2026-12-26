@@ -18,7 +18,7 @@ _ABBREVIATIONS = frozenset({
 _MARKER_BODY = r"(?:(?:[A-Z]{1,2})?\d+(?:\.\d+)+\.?|\d{1,3}[.)]|\([a-zA-Z0-9]{1,3}\)|[a-zA-Z][.)])"  # 3.6.1.1.  1.  2)  (a)  a.  A.
 _MARKER = re.compile(r"(?m)^[ \t]*(?:[-•*][ \t]+(?=\S)|(?:[-•*][ \t]*)?(?=" + _MARKER_BODY + r"[ \t]+\S))")
 _LEADING_NUMBER = re.compile(r"^[ \t]*(?:[-•*][ \t]+)?(?:" + _MARKER_BODY + r"[ \t]+)*")  # a bare bullet and any run of markers ("- a. ", "3. (a) ")
-_TERMINAL = re.compile(r"\s*([.?!])([\"')\]]*)(?=\s+[A-Z0-9(\[\"“]|\s*$)")
+_TERMINAL = re.compile(r"\s*([.?!])([\"')\]]*)(?=(?:\s+[A-Z0-9(\[\"“])|(?:\s*$))")
 _TIDY_SPACE_BEFORE = re.compile(r"\s+([.,;:)\]])")
 
 
