@@ -24,6 +24,7 @@ from fastapi import FastAPI, Request, Response
 log = logging.getLogger("connect-verify")
 ALGORITHMS = ["RS256"]
 JWKS_MAX_AGE = 3600
+JWKS_STALE_LIMIT = 86400   # how long the last keys are still trusted when the sign-in service cannot be reached
 JWKS_RETRY_SECONDS = 60
 
 
@@ -52,7 +53,8 @@ class Verifier:
 
     def _key(self, kid: str):
         now = time.time()
-        if kid not in self._keys and (now - self._at > JWKS_MAX_AGE or now - self._tried > JWKS_RETRY_SECONDS):
+        # refreshed when the key is unknown, and also when the set is old: a key the sign-in service has retired must stop being accepted
+        if (kid not in self._keys or now - self._at > JWKS_MAX_AGE) and now - self._tried > JWKS_RETRY_SECONDS:
             self._tried = now
             try:
                 data = self._fetch(self.jwks_url)
@@ -61,6 +63,8 @@ class Verifier:
                 self._at = now
             except (httpx.HTTPError, ValueError, KeyError):
                 log.warning("could not fetch the sign-in service's signing keys")
+        if now - self._at > JWKS_STALE_LIMIT:
+            return None
         return self._keys.get(kid)
 
     def _permitted(self, who: str) -> bool:

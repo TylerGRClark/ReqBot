@@ -622,7 +622,7 @@ def retrieve(
             log.info("Auto-detected domain tags (not applied as filter): %s",
                      ", ".join(rewrite["domain_tags"]))
         if dense_query != question:
-            log.info("Expanded query: %s", dense_query)
+            log.debug("Expanded query: %s", dense_query)   # what people ask stays out of routine logs
 
     embed_client = client_for_role("embedding")
     # An index built by another model or server (for example before a rebuild finishes) cannot be searched by meaning: its numbers do not compare. Keywords still can.
@@ -635,7 +635,7 @@ def retrieve(
     # Dense embed — clean semantic phrase only (no keyword stuffing)
     dense_vector = None
     if by_meaning:
-        log.info("Embedding question: %s", question)
+        log.debug("Embedding question: %s", question)
         dense_vector = embed_client.embed(model=embedding_model, input=dense_query).embeddings[0]
 
     # Keep the user's own words as their own search leg -- a rewrite must never fully

@@ -345,9 +345,9 @@ def _finish(cfg: Config, job_id: str, ok: bool, returncode: int, message: str, f
         ok, returncode, message = False, 3, "The sealed reader produced no output."
     (stage / RESULT_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "ok": ok, "returncode": returncode, "stderr_tail": _tidy(message)}), encoding="utf-8")
     for f in [stage / RESULT_NAME, *(stage / "out").iterdir()]:
-        os.chmod(f, 0o664)                               # group-readable and -deletable once published, so the app (another user in the same group) can collect it
-    os.chmod(stage / "out", 0o775)
-    os.chmod(stage, 0o775)
+        os.chmod(f, 0o660)                               # group-readable and -deletable once published, so the app (another user in the same group) can collect it
+    os.chmod(stage / "out", 0o770)                       # nothing here is for other accounts: the files hold the document's text
+    os.chmod(stage, 0o770)
     for f in [stage, stage / "out", stage / RESULT_NAME, *(stage / "out").iterdir()]:
         _share(cfg, f)
     shutil.rmtree(done, ignore_errors=True)
@@ -476,7 +476,7 @@ def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Call
         (cfg.spool / sub).mkdir(parents=True, exist_ok=True)
     # Explicit modes, so the result does not depend on the starting shell's umask. The app (another user in the same group) writes jobs into incoming/, its liveness
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
-    for sub, mode in (("incoming", 0o2775), ("done", 0o2775), (ALIVE_DIR, 0o2775), ("work", 0o700)):
+    for sub, mode in (("incoming", 0o2770), ("done", 0o2770), (ALIVE_DIR, 0o2770), ("work", 0o700)):
         os.chmod(cfg.spool / sub, mode)
         if sub != "work":
             _share(cfg, cfg.spool / sub)

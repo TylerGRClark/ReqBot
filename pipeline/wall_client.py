@@ -126,9 +126,9 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
     try:
         shutil.copyfile(pdf, staging / INPUT_NAME)
         (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "mode": mode, "max_pages": max_pages, "timeout_seconds": max(1, math.ceil(timeout))}), encoding="utf-8")
-        os.chmod(staging, 0o775)                               # the runner may run as another user in the same group (see docs/DEPLOYMENT.md, "Reading PDFs from outside")
+        os.chmod(staging, 0o770)                               # the runner may run as another user in the same group (see docs/DEPLOYMENT.md, "Reading PDFs from outside")
         for name in (INPUT_NAME, REQUEST_NAME):
-            os.chmod(staging / name, 0o664)
+            os.chmod(staging / name, 0o660)
         threading.Thread(target=keep_alive, daemon=True).start()
         os.rename(staging, spool / "incoming" / job_id)       # appears complete or not at all
     except BaseException:

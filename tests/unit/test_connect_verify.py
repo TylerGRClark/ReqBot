@@ -148,3 +148,31 @@ def test_the_service_refuses_to_start_without_its_settings(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(RuntimeError, match="CONNECT_JWKS_URL"):
         verify.app_from_environment()
+
+
+def test_a_retired_key_stops_being_accepted_once_the_key_list_is_refreshed():
+    served = {"keys": _jwks()}
+    v = _verifier(fetch=lambda url: served["keys"])
+    assert _check(v, _token())[1] == ""
+    served["keys"] = _jwks(OTHER, "k2")
+    v._at -= verify.JWKS_MAX_AGE + 1
+    v._tried -= verify.JWKS_RETRY_SECONDS + 1
+    assert _check(v, _token()) == (None, "unknown key")
+
+
+def test_old_keys_are_trusted_through_a_short_outage_but_not_forever():
+    served = [_jwks()]
+
+    def fetch(url):
+        if not served:
+            raise ValueError("unreachable")
+        return served.pop()
+
+    v = _verifier(fetch=fetch)
+    assert _check(v, _token())[1] == ""
+    v._at -= verify.JWKS_MAX_AGE + 1
+    v._tried -= verify.JWKS_RETRY_SECONDS + 1
+    assert _check(v, _token())[1] == ""
+    v._at -= verify.JWKS_STALE_LIMIT
+    v._tried -= verify.JWKS_RETRY_SECONDS + 1
+    assert _check(v, _token()) == (None, "unknown key")
