@@ -434,7 +434,7 @@ def test_the_runner_sets_its_own_folder_modes_whatever_the_shell_umask(tmp_path)
     finally:
         os.umask(old)
     mode = lambda sub: oct((c.spool / sub).stat().st_mode & 0o7777)   # noqa: E731
-    assert mode("incoming") == "0o2775" and mode("done") == "0o2775" and mode(wr.ALIVE_DIR) == "0o2775" and mode("work") == "0o700"
+    assert mode("incoming") == "0o2770" and mode("done") == "0o2770" and mode(wr.ALIVE_DIR) == "0o2770" and mode("work") == "0o700"
 
 
 def test_a_page_count_is_not_stuck_behind_a_long_conversion(cfg):
