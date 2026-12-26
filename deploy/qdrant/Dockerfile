@@ -1,7 +1,7 @@
 # The search database: Qdrant's own release program on Red Hat 9's free minimal base (UBI 9) instead of their Debian image. Nothing of Qdrant is compiled or changed here.
 # The program is the statically linked (musl) build from their GitHub release, checked against a pinned checksum; the settings, dashboard and start script come from their image of the same version.
 # To update: change the version in the FROM line below, VERSION and both checksums together, and the qdrant-client pin in pyproject.toml.
-FROM qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23 AS official
+FROM docker.io/qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23 AS official
 
 FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d AS fetch
 ARG VERSION=1.21.0

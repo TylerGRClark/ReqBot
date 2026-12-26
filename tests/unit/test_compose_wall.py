@@ -32,10 +32,26 @@ def test_only_the_docker_guard_has_the_docker_socket_never_the_app_the_runner_or
     assert not any("docker" in str(c).lower() for c in app.get("cap_add", []))
 
 
+def test_the_guard_reaches_podman_by_default_and_a_missing_socket_is_an_error():
+    socket = next(v for v in SERVICES["docker-guard"]["volumes"] if isinstance(v, dict))
+    assert socket == {"type": "bind", "source": "${REQBOT_ENGINE_SOCKET:-/run/podman/podman.sock}", "target": SOCKET, "bind": {"create_host_path": False}}
+
+
+def test_only_the_guard_has_its_selinux_label_lifted():
+    assert [n for n, s in SERVICES.items() if "label=disable" in s.get("security_opt", [])] == ["docker-guard"]
+    assert not any(s.get("privileged") for s in SERVICES.values())
+
+
+def test_every_folder_shared_from_the_host_is_usable_under_selinux():
+    for name, svc in SERVICES.items():
+        for mount in (v for v in svc.get("volumes", []) if isinstance(v, str) and v.startswith((".", "/", "${"))):
+            assert mount.rsplit(":", 1)[1].endswith("z"), (name, mount)
+
+
 def test_the_app_and_the_runner_share_one_folder_at_the_same_path_and_the_app_points_at_it():
     spool = "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"
-    assert f"{spool}:{spool}" in _mounts(SERVICES["reqbot"])         # the same path on the host and in the container: the runner names it to the host's Docker
-    assert f"{spool}:{spool}" in _mounts(SERVICES["wall-runner"])
+    assert f"{spool}:{spool}:z" in _mounts(SERVICES["reqbot"])       # the same path on the host and in the container: the runner names it to the host's Docker
+    assert f"{spool}:{spool}:z" in _mounts(SERVICES["wall-runner"])
     assert SERVICES["reqbot"]["environment"]["REQBOT_SEALED_WALL_DIR"] == spool
     assert SERVICES["wall-runner"]["command"][:2] == ["--spool", spool]
 

@@ -38,7 +38,15 @@ models or populate every parsing/tokenizer/model cache.
 
 ## Docker installation
 
-Install Docker with Compose, then clone and prepare the example:
+The example file is set up for Podman, the supported engine. With Podman, install
+`podman` and the Docker Compose program, turn on the Podman socket
+(`sudo systemctl enable --now podman.socket`), and run the `docker compose`
+commands below against it (`sudo env DOCKER_HOST=unix:///run/podman/podman.sock docker compose ...`).
+To use Docker instead, add `REQBOT_ENGINE_SOCKET=/var/run/docker.sock` to a `.env`
+file next to the compose file. **An existing Docker install needs that line before
+its next update.**
+
+Install the engine with Compose, then clone and prepare the example:
 
 ```bash
 git clone https://github.com/TylerGRClark/ReqBot.git

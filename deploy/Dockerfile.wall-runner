@@ -2,7 +2,7 @@
 #
 # The ReqBot app never gets the Docker socket; this container is the only thing that does. It is plain Python (the runner uses only the standard library) plus the Docker command-line client,
 # and it starts one throwaway sealed container per PDF from the ReqBot image. Build from the repository root: docker build -f deploy/Dockerfile.wall-runner -t reqbot-wall-runner .
-FROM docker:cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS dockercli
+FROM docker.io/library/docker:cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS dockercli
 
 FROM registry.access.redhat.com/ubi9/python-312-minimal@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7
 USER 0

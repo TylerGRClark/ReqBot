@@ -12,7 +12,7 @@ RECIPE = (ROOT / "deploy" / "qdrant" / "Dockerfile").read_text(encoding="utf-8")
 
 def test_the_program_the_settings_and_the_client_are_the_same_version():
     version = re.search(r"^ARG VERSION=(\d+\.\d+\.\d+)$", RECIPE, re.M).group(1)
-    assert re.search(rf"^FROM qdrant/qdrant:v{re.escape(version)}@sha256:[0-9a-f]{{64}} AS official$", RECIPE, re.M)
+    assert re.search(rf"^FROM docker\.io/qdrant/qdrant:v{re.escape(version)}@sha256:[0-9a-f]{{64}} AS official$", RECIPE, re.M)
     service = yaml.safe_load((ROOT / "docker-compose.example.yml").read_text(encoding="utf-8"))["services"]["qdrant"]
     assert service["image"] == f"reqbot-qdrant:v{version}" and service["build"] == "./deploy/qdrant"
     assert f'"qdrant-client=={version}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
