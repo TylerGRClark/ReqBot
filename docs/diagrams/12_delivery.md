@@ -9,22 +9,27 @@ flowchart TD
     GEN --> ENV
 
     subgraph OUTS["Ways to get it"]
-        CLI["Command line<br/>csv, json, md, or xlsx to a file"]
-        API["Web API and web UI<br/>csv, json, markdown, xlsx"]
-        MCP["MCP tool for AI assistants<br/>the checklist itself only:<br/>no file export, no editing of assessor fields"]
+        CLI["Command line<br/>csv, json, md, or xlsx to a file<br/>one section or the whole document"]
+        BUN["Bundle: several publications<br/>in one workbook, with a contents sheet"]
+        API["Web API and web UI<br/>csv, json, markdown, xlsx<br/>the preview hides context rows until asked"]
+        MCP["MCP tool for AI assistants<br/>whole document or one section<br/>context rows listed apart<br/>no file export, no editing of assessor fields"]
+        PUB["Public checklist service<br/>a PDF in, an Excel file out, nothing kept<br/>(its own diagram)"]
     end
     ENV --> CLI
+    ENV --> BUN
     ENV --> API
     ENV --> MCP
+    ENV --> PUB
 
     subgraph FILE["What an export contains"]
-        X1["Spreadsheet: one sheet, grouped headers,<br/>frozen panes, a Status dropdown,<br/>a small Review marker on rows with a hint or a review reason,<br/>alternating stripes, row height set by the requirement,<br/>question, hints and notes (never the passage),<br/>the possible-missed block under the table, with a banner"]
-        X2["CSV: every column with the stored values,<br/>in the order locate, ask, record, verify, trace"]
+        X1["Spreadsheet: one row per item in document order,<br/>Ref, Tier, Requirement, Audit Question,<br/>Criticality (when rated), Status, Notes,<br/>Passage, Pages, Heads-up"]
+        X2["CSV and JSON: every column with the stored values,<br/>including section, applies to and the trace IDs"]
         X3["Every cell that would start a formula<br/>(= + - @) is given a leading quote"]
-        X4["In the spreadsheet, low confidence is left out as a reason<br/>(true of nearly every row, so it says nothing)"]
     end
     CLI --> FILE
+    BUN --> FILE
     API --> FILE
+    PUB --> FILE
 
     subgraph ASSESSOR["Left for the assessor"]
         A1["Status (starts as not-started)"]

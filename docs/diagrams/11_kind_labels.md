@@ -46,7 +46,10 @@ flowchart TD
     K15 -->|no| A10b["unknown<br/>no wording cue"]
 
     TAGS["Then tags, whatever the kind:<br/>refers_back, list_item, fragment, front_matter<br/>A kind decided by position also records<br/>what its words alone would give"]
-    OUT[("Side file: one record per row<br/>kind, the rule that fired and the words it matched,<br/>tags, rules version")]
+    OUT["Answer for the row: kind, the rule that fired<br/>and the words it matched, tags<br/>(worked out when needed, not saved)"]
+    GATE{"Draft questions: is the kind one with no duty to check?<br/>cover_page_text, form_template_text, pointer, applicability,<br/>definition_or_description, permission, exemption<br/>(a row placed by position is judged by its wording<br/>when the wording says something else)"}
+    GATE1["No draft question; the row stays"]
+    GATE2["unknown: second opinion from the model<br/>before a question is written"]
     A1 --> TAGS
     A2 --> TAGS
     A3 --> TAGS
@@ -62,8 +65,11 @@ flowchart TD
     A11 --> TAGS
     A13 --> TAGS
     TAGS --> OUT
+    OUT --> GATE
+    GATE -->|yes| GATE1
+    OUT -->|unknown| GATE2
 
-    NOTE["Nothing reads these labels yet.<br/>They are never a reason to drop or change a row."]
+    TAGS -.-> NOTE["Labels are never a reason to drop or change a row."]
 
     classDef pos fill:#fef3c7,stroke:#d97706,color:#78350f;
     classDef kind fill:#d1fae5,stroke:#059669,color:#064e3b;
@@ -72,9 +78,9 @@ flowchart TD
     class A1,A3,A4 pos;
     class A2,A6,A7,A7a,A8,A8a,A9,A11,A13 kind;
     class A10,A10b unk;
-    class OUT,NOTE data;
+    class OUT,NOTE,GATE,GATE1,GATE2 data;
 ```
 
-The first rule that matches decides. Nothing reads these labels yet; they never drop or change a row.
+The first rule that matches decides. The one thing that reads these labels is [draft audit questions](10_draft_questions.md); they never drop or change a row. The diagram shows the main rules; a few narrower ones near the end catch third-person duties and implied requirements that would otherwise be `unknown`.
 
 Back to the [diagram index](README.md).

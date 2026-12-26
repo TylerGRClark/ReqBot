@@ -16,7 +16,7 @@ flowchart TD
     end
 
     subgraph SHAPE["Check and shape each row (one pass, in this order)"]
-        S1["Screening<br/>offsets give back the clause; empty, heading echo,<br/>lead-in on its own, definitional pointer"]
+        S1["Screening<br/>offsets give back the clause; empty, heading echo,<br/>definitional pointer"]
         S2["Anchoring<br/>the splitter's offsets: always exact"]
         S3["De-duplication<br/>same reference and same quote: keep one"]
         S4["Context attaching<br/>list marker off, lead-in in front,<br/>beside the clause, never replacing it"]
@@ -27,13 +27,14 @@ flowchart TD
 
     subgraph PUBLISH["Publish"]
         P1["Totals and final file<br/>counts, statistics, final output"]
+        P0["Document title<br/>read from the cover page at ingest"]
         P2["Search indexing<br/>dense and keyword vectors in Qdrant<br/>requirements and context kept apart"]
     end
 
     subgraph DEMAND["On demand, read from the published records"]
         K1["Checklist building<br/>citation, passage, flags<br/>no model call"]
-        K2["Draft audit questions<br/>14B model, written to a side file"]
-        K3["Kind labels<br/>rule-based, side file,<br/>changes nothing yet"]
+        K2["Draft audit questions and criticality rating<br/>local model, written to side files"]
+        K3["Kind labels<br/>rule-based, decide which rows<br/>get no draft question"]
         K4["Delivery<br/>CLI, web UI, Excel, CSV, MCP"]
     end
 
@@ -48,20 +49,21 @@ flowchart TD
     S4 --> S5
     S5 --> P1
     P1 --> P2
+    P1 --> P0
     R2 -.->|"chunk text"| S1
     R2 -.->|"chunk text"| S2
     R2 -.->|"chunk text"| S4
     S5 --> K1
     K1 --> K2
     K2 -.->|"read back by the checklist"| K1
-    K1 --> K3
+    K3 -.-> K2
     K1 --> K4
 
     classDef built fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef fail fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
     classDef data fill:#fef3c7,stroke:#d97706,color:#78350f;
     classDef demand fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b;
-    class R1,R2,F1,S1,S2,S3,S4,S5,P1,P2 built;
+    class R1,R2,F1,S1,S2,S3,S4,S5,P0,P1,P2 built;
     class FAIL fail;
     class PDF data;
     class K1,K2,K3,K4 demand;

@@ -134,7 +134,6 @@ flowchart TD
     L -->|no| C0
     L1 --> C0
     L2 --> C0
-    SCAN --> C0
 
     C0{"Where does it sit?"}
     C0 -->|"in a table"| C1["Cited by the table caption;<br/>no responsible party read from the heading"]

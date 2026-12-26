@@ -53,6 +53,6 @@ flowchart TD
     class CALLER,CB,SWEEP note;
 ```
 
-Nothing from this path is written to the library or the search index. The upload page itself (the gateway at checklists.reqbot.org) is not part of ReqBot and is not built yet.
+Nothing from this path is written to the library or the search index. The upload page a person sees belongs to whatever calls this service (our own gateway, or a customer's site) and is not part of ReqBot.
 
 Back to the [diagram index](README.md).
