@@ -190,8 +190,8 @@ def test_old_results_are_swept_on_their_own_timer_while_a_long_job_is_running(en
     t.start()
     try:
         deadline = time.time() + 3
-        while time.time() < deadline and folder.exists():
-            time.sleep(0.1)
+        while time.time() < deadline and (folder.exists() or env.store.get(long_job["id"])["state"] != "running"):   # the sweep can come before the long job has started
+            time.sleep(0.05)
         assert not folder.exists()                                                # swept, although the long job was still running
         assert env.store.get(long_job["id"])["state"] == "running"
     finally:
