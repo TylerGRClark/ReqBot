@@ -359,7 +359,7 @@ submitter, the caller's key name and timestamps, never the file's name or text. 
 |---|---|
 | `reqbot` runs an old version | Inspect `command -v reqbot` and `reqbot --version`; check PATH and reinstall the intended revision. |
 | `pip` refuses to install (`externally-managed-environment`) | Install inside a virtual environment; see [Deployment](DEPLOYMENT.md#source-installation). |
-| Ingest fails at PDF reading (Step A) with `libGL.so.1` or `libxcb.so.1` not found | Install the system libraries: `sudo apt install libgl1 libglib2.0-0`. The Docker image includes them. |
+| Ingest fails at PDF reading (Step A) with `libGL.so.1` or `libxcb.so.1` not found | Install the system libraries: `sudo apt install libgl1 libglib2.0-0`. The Docker image does not need them. |
 | Ollama model not found | Compare configured roles to `ollama list` on the configured service. |
 | Browser root returns no GUI | Build frontend before package install; API may still be available at `/api-docs`. |
 | Browser shows old frontend | Reload/hard-refresh; for a packaged install, rebuild and reinstall/recreate. |

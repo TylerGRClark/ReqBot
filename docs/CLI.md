@@ -238,7 +238,7 @@ reqbot questions --doc policy
 reqbot checklist --doc policy --format xlsx --output checklist.xlsx   # the Audit Question column is now filled
 ```
 
-Writes one draft yes/no audit question per checklist row to `<doc>_audit_questions.jsonl` beside the document's requirements, using the local Ollama model (default `qwen2.5:14b`; `--model`, `--ollama-url`). Rows that look like fragments, definitions or descriptions get no question. A question that mentions a number, acronym or name not found in the row's own text is kept and marked in the row's notes. Questions are drafts for the auditor to check; rerunning reuses unchanged rows and retries failed ones. Building a checklist never calls a model.
+Writes one draft yes/no audit question per checklist row to `<doc>_audit_questions.jsonl` beside the document's requirements, using the local Ollama model (default `qwen2.5:14b`; `--model`, `--ollama-url`). Rows that look like fragments, definitions or descriptions get no question, and neither do rows whose kind states no duty to check (set `REQBOT_QUESTION_GATE=off` to ask about those too). A question that mentions a number, acronym or name not found in the row's own text is kept and marked in the row's notes. Questions are drafts for the auditor to check; rerunning reuses unchanged rows and retries failed ones. Building a checklist never calls a model.
 
 The same command then adds a rough criticality rating, a second model call per row (skip it with `--no-criticality`), written to `<doc>_criticality.jsonl`. The model reads how serious a miss would be as a 1 to 5 score (its own probability-weighted reading, averaged over three wordings); the checklist shows only a word, by the row's rank among the document's scored rows: Critical (top 5%), High (next 20%), Medium (next 35%), Low (the rest). Critical and High together are the top quarter that the tests support as a "look first" filter. The word is in a separate "Criticality (rough)" column in the spreadsheet (`criticality` in CSV and JSON), next to but apart from the compliance tier. It is a rough filter for where to look first, not a severity rating: it ranks rows within one document, so a document's Critical rows are not comparable to another's, and a small model is coarser than a large one. Rows the questions job withholds a question from get no rating. With Ollama the score comes from the model's token probabilities; an OpenAI-style server that gives none is asked for a 0 to 100 number instead (see [CONFIGURATION.md](CONFIGURATION.md#model-connections)). Checklists made before any ratings exist are unchanged. Plan and evidence: [CRITICALITY_FLAG_PLAN.md](plans/CRITICALITY_FLAG_PLAN.md).
 
@@ -270,7 +270,7 @@ reqbot bundle --name <bundle> --output bundle.xlsx
 reqbot bundle --docs afi17-203 afi10-2402 --output two.xlsx
 ```
 
-Builds one XLSX workbook: a Contents sheet first, then one checklist sheet per publication that is loaded. A bundle is only a list of document keys. `--list` shows the known bundles (starters plus your own in `~/.config/reqbot/bundles.json`, yours winning by name). `--name` picks one; `--add` and `--remove` change it for this run; `--save NAME` stores the result in your own bundles file; `--docs` skips named bundles and takes document keys directly. `--output FILE` (.xlsx) is where the workbook goes. `--profile` works as for `checklist`. Nothing here decides which publications apply to a unit; the starters are a place to begin.
+Builds one XLSX workbook: a Contents sheet first, then one checklist sheet per publication that is loaded. A bundle is only a list of document keys. `--list` shows the known bundles (starters plus your own in `~/.config/reqbot/bundles.json`, or the file named by `REQBOT_BUNDLES`; yours win by name). `--name` picks one; `--add` and `--remove` change it for this run; `--save NAME` stores the result in your own bundles file; `--docs` skips named bundles and takes document keys directly. `--output FILE` (.xlsx) is where the workbook goes. `--profile` works as for `checklist`. Nothing here decides which publications apply to a unit; the starters are a place to begin.
 
 ## reindex
 
@@ -352,7 +352,7 @@ reqbot jobs add ingest /path/to/policy.pdf        # queue it (add --no-index, --
 reqbot jobs add ingest policy.pdf --questions      # and queue its draft audit questions when it has succeeded
 reqbot jobs add questions --doc afi17-203          # draft audit questions for one document
 reqbot jobs add reindex                            # rebuild the search library (--requirements-only)
-reqbot jobs list                                  # newest first; --json for scripts
+reqbot jobs list                                  # newest first, 20 by default (--limit N); --json for scripts
 reqbot jobs show JOB-20261012-012154-24c122       # state, progress, end of the log
 reqbot jobs cancel JOB-...                        # a queued job at once; a running one is stopped
 reqbot jobs retry JOB-...                         # same command, same run folder

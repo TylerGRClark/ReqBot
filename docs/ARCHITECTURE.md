@@ -29,7 +29,7 @@ The [developer reference](../ARCHITECTURE.md) contains the module/import map.
 
 | Stage | Work | Main output |
 |---|---|---|
-| PDF reading | Docling reads layout, headings, tables, and page provenance. Under a document style with a reference grammar, each item is also labeled with the paragraph or control it sits under. | `*_ancestry.json` and an in-memory parsed document. |
+| PDF reading | Docling (with its PDFium backend) reads layout, headings, tables, and page provenance. Paragraph numbers the reader files apart from their text are put back at the start of it (`pipeline/list_numbers.py`); words are never changed. Under a document style with a reference grammar, each item is also labeled with the paragraph or control it sits under. | `*_ancestry.json` and an in-memory parsed document. |
 | Chunking | Structure-aware chunking adds section paths and parent context; the profile can exclude sections. Under a document style, each chunk also records where its labeled items sit in its text (`reference_spans`). | `*_chunks.jsonl` |
 | Requirement finding | Clause labeling: rules cut each chunk's raw text into clauses (sentences, list lines, table lines) with their exact offsets; a local model (the configured extraction model; measured with `ornith:35b`) gives each clause one label, four per call: DUTY, PROHIBITION, PERMISSION, NOT_REQUIREMENT or UNSURE. Every clause not labeled NOT_REQUIREMENT becomes a row whose quote is the clause itself, the **root**, never edited. The source reference is found by rule and says how (`source_ref_origin`). The batch ledger (raw responses) makes a re-run resume. It replaced, in October 2026, the step that asked the model to write a list of requirements. | `*_extracted_requirements.jsonl` |
 | Normalizing and checking | One step, doing several jobs: refuse an extraction file from the old step, check each clause against its offsets (`clause_offset_mismatch`), drop junk (a repeated heading, a definitional pointer; a lead-in that ends in a colon is kept as a row; there is no working change-log rejection yet), attach page and section metadata, deduplicate, build the explained text (the clause without its list marker, with its list's lead-in in front), and assign IDs (hashed from the root). | `*_requirements_normalized.jsonl` |
@@ -224,6 +224,18 @@ the surrounding passage with the quote marked, and hint flags (for example "star
 mid-sentence" or "table fragment"). Draft audit questions
 come from `reqbot questions`, which writes a sidecar file (`*_audit_questions.jsonl`) that
 the checklist reads; they are drafts for the auditor to check.
+
+Two things are marked on rows at build time, by rule, and nothing is removed:
+
+- **Context rows.** A bare heading, or an illustration in an example list, is
+  marked `row_kind: context` and shown apart from the requirements
+  (`services/checklist_rows.py`). Anything uncertain stays a requirement, and a
+  row with a tier tag such as `(T-1)` always does.
+- **Memorandum notes.** When the publication's own guidance memorandum (the pages
+  in front of it) rewrites or deletes a paragraph or chapter, the affected rows
+  say "May be superseded" with the memorandum's page (`core/memo_changes.py`).
+  Search results carry the same note. Only the Air Force instruction style of
+  memorandum is read, so no note does not mean nothing changed.
 
 How one checklist is put together. Building it reads files only; the one model call is the
 separate `reqbot questions` step, whose output the checklist reads back:

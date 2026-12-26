@@ -55,7 +55,10 @@ flowchart TD
     PR --> RR
     RR --> APPLY
     SIDE --> APPLY
-    APPLY --> ENV
+    MARK["Marked by rule, nothing removed<br/>a bare heading or an example line: context, shown apart<br/>(a row with a tier tag is always a requirement)<br/>a paragraph the publication's guidance memorandum<br/>rewrites or deletes: May be superseded"]
+    APPLY --> MARK
+    CH --> MARK
+    MARK --> ENV
 
     classDef built fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef drop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
