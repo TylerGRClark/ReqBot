@@ -24,7 +24,7 @@ dependencies = [
     # Named so it is held on purpose. 2026-12-25: 13.0.0, which docling 2.159.2 accepts; 12.3.0 carried known flaws fixed only in 13.
     "pillow==13.0.0",
     "fastembed==0.10.0",
-    "qdrant-client==1.17.0",
+    "qdrant-client==1.21.0",
     "ollama==0.6.1",
     "requests==2.34.2",
     "openpyxl==3.1.5",

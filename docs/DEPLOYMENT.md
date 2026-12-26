@@ -174,7 +174,7 @@ docker volume create reqbot-qdrant-storage
 docker run -d --name reqbot-qdrant \
   -p 127.0.0.1:6333:6333 \
   -v reqbot-qdrant-storage:/qdrant/storage \
-  qdrant/qdrant:v1.17.1
+  qdrant/qdrant:v1.21.0
 ```
 
 With Ollama running and models pulled, configure ReqBot:
@@ -307,8 +307,8 @@ docker compose stop reqbot
 docker commit "$REQBOT_STAGE_CONTAINER" reqbot:offline
 docker save reqbot:offline | gzip > reqbot-offline.tar.gz
 docker save reqbot-wall-runner:latest | gzip > wall-runner-image.tar.gz
-docker pull qdrant/qdrant:v1.17.1
-docker save qdrant/qdrant:v1.17.1 | gzip > qdrant-image.tar.gz
+docker pull qdrant/qdrant:v1.21.0
+docker save qdrant/qdrant:v1.21.0 | gzip > qdrant-image.tar.gz
 ```
 
 `docker commit` includes the container's writable filesystem and configuration,
