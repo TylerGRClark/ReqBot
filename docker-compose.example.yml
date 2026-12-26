@@ -1,4 +1,7 @@
-# ReqBot — example Docker Compose setup
+# ReqBot — example Compose setup, for Podman (the supported engine)
+#
+# Docker is not the supported engine; to use it, put REQBOT_ENGINE_SOCKET=/var/run/docker.sock in a .env file next to this one.
+# The ":z" on the shared folders lets the containers use them on a host with SELinux (Red Hat); without SELinux it does nothing.
 #
 # Copy to docker-compose.yml and adjust as needed. This is a starting point for local/
 # self-hosted use, not a managed deployment tool — ReqBot itself never starts, stops, or
@@ -40,12 +43,12 @@ services:
       # "http://ollama:11434" — host.docker.internal won't reach a Compose-managed service.
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
-      - ./documents/processed:/root/documents/processed
+      - ./documents/processed:/root/documents/processed:z
       # The settings file (made by `reqbot init` or the Settings page) and the service keys live here; a named volume so they survive `docker compose up` replacing the container.
       - reqbot-config:/root/.config/reqbot
       # The folder the app and the wall runner hand PDFs and results through (docs/DEPLOYMENT.md, "Reading PDFs from outside"). The app never gets the Docker socket; it only shares this
       # folder. It is mounted at the SAME path on the host and in both containers, because the runner starts the sealed containers through the host's Docker and names this path to it.
-      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
+      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:z
     depends_on:
       - qdrant
     extra_hosts:
@@ -67,7 +70,7 @@ services:
       DOCKER_HOST: "unix:///run/guard/docker.sock"
     volumes:
       - guard-socket:/run/guard
-      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}
+      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:z
     network_mode: none
     read_only: true
     tmpfs:
@@ -97,7 +100,12 @@ services:
     entrypoint: ["python", "/app/docker_guard.py"]
     command: ["--listen", "/run/guard/docker.sock", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      # The container engine's socket: Podman's by default (`sudo systemctl enable --now podman.socket`). A missing socket stops the start with an error instead of becoming an empty folder.
+      - type: bind
+        source: ${REQBOT_ENGINE_SOCKET:-/run/podman/podman.sock}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
       - guard-socket:/run/guard
     network_mode: none
     read_only: true
@@ -105,6 +113,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+      # SELinux (Red Hat) does not let a confined container open the engine's socket, so its label is lifted for this one small container only. It does nothing without SELinux.
+      - label=disable
 
   qdrant:
     # Pinned to match this repo's qdrant-client==1.21.0 pin (pyproject.toml) — bump both
@@ -134,7 +144,7 @@ services:
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
-      - ./documents/processed:/root/documents/processed
+      - ./documents/processed:/root/documents/processed:z
       # The same saved settings as the main app (embedding and query-rewrite models), read-only: a search must use the models the library was indexed with.
       - reqbot-config:/root/.config/reqbot:ro
     depends_on:
@@ -175,9 +185,9 @@ services:
       REQBOT_CONNECT_TOOLS: "${REQBOT_CONNECT_TOOLS:-get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence}"
       NGINX_ENVSUBST_FILTER: "REQBOT_"
     volumes:
-      - ./deploy/connect/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./deploy/connect/gate.js:/etc/nginx/gate.js:ro
-      - ./deploy/connect/connect.conf.template:/etc/nginx/templates/connect.conf.template:ro
+      - ./deploy/connect/nginx.conf:/etc/nginx/nginx.conf:ro,z
+      - ./deploy/connect/gate.js:/etc/nginx/gate.js:ro,z
+      - ./deploy/connect/connect.conf.template:/etc/nginx/templates/connect.conf.template:ro,z
     read_only: true
     tmpfs:
       - /tmp:uid=101,gid=101,mode=1777
