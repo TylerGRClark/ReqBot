@@ -309,8 +309,7 @@ docker compose stop reqbot
 docker commit "$REQBOT_STAGE_CONTAINER" reqbot:offline
 docker save reqbot:offline | gzip > reqbot-offline.tar.gz
 docker save reqbot-wall-runner:latest | gzip > wall-runner-image.tar.gz
-docker pull qdrant/qdrant:v1.21.0
-docker save qdrant/qdrant:v1.21.0 | gzip > qdrant-image.tar.gz
+docker save reqbot-qdrant:v1.21.0 | gzip > qdrant-image.tar.gz
 ```
 
 `docker commit` includes the container's writable filesystem and configuration,

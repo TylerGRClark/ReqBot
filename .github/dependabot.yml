@@ -14,6 +14,16 @@ updates:
         versions: [">=3.13"]
       - dependency-name: qdrant/qdrant
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+  # The database package: a new tag in its FROM line also needs the VERSION and checksums in the same file (a test fails until they match).
+  - package-ecosystem: docker
+    directory: "/deploy/qdrant"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: qdrant/qdrant
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: docker
     directory: "/deploy"
     schedule: {interval: weekly}
