@@ -38,10 +38,10 @@ The [developer reference](../ARCHITECTURE.md) contains the module/import map.
 | Index context | Embed source chunks with the same dense/sparse strategy. | Qdrant `grc_context` |
 
 Older documents, log lines and command options name the stages by letter; the naming map
-in section 6 of the [redesign plan](PIPELINE_REDESIGN_PLAN.md) translates them. New work uses
+in section 6 of the [redesign plan](plans/PIPELINE_REDESIGN_PLAN.md) translates them. New work uses
 the names by job.
 
-The same flow as a picture, laid out as the [redesign plan](PIPELINE_REDESIGN_PLAN.md) lays it out:
+The same flow as a picture, laid out as the [redesign plan](plans/PIPELINE_REDESIGN_PLAN.md) lays it out:
 one job per step (GitHub draws it from the text below it). Green steps are built and run on
 their own; amber steps work today but still run inside the normalizing module together with other jobs;
 grey dashed steps are in the plan and not built, or switched off. The steps run in order, but not
@@ -181,7 +181,7 @@ description, which is always empty, and was removed.
 
 ### Planned changes
 
-The [pipeline redesign plan](PIPELINE_REDESIGN_PLAN.md) describes where the pipeline is
+The [pipeline redesign plan](plans/PIPELINE_REDESIGN_PLAN.md) describes where the pipeline is
 going. Built so far: clause labeling as requirement finding (so every root is the document's own
 line and exactly located), the root kept untouched with the explained text beside it, enrichment
 and the description check removed, `confidence` dropped, and readers showing the explained
@@ -326,7 +326,7 @@ availability gap. See [Operations](OPERATIONS.md#rebuild-the-search-indexes).
 A PDF from an unknown source can attack the software that reads it, or carry text a person cannot see that is meant for an AI model. Opening the PDF is the only step that touches
 its bytes; everything after (chunking, requirement finding, embedding, indexing) works on the document Docling returns. The defenses follow that split. Setup is in
 [Deployment](DEPLOYMENT.md#reading-pdfs-from-outside), the duties in [Operations](OPERATIONS.md#files-from-outside-what-you-own), the settings in [Configuration](CONFIGURATION.md), the design and its
-history in [the intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
+history in [the intake plan](plans/HOSTILE_PDF_INTAKE_PLAN.md).
 
 | Layer | What it does | State |
 |---|---|---|
@@ -347,7 +347,7 @@ PDFs on 2026-12-18 ([Measured quality](QUALITY.md#hidden-text-check)).
 
 ### The public checklist service
 
-A PDF in, an Excel checklist out, and nothing kept ([plan](PUBLIC_CHECKLIST_PLAN.md)). A calling server holds a **service key** (`core/service_keys.py`; it names the server, never a person) and uses three routes
+A PDF in, an Excel checklist out, and nothing kept ([plan](plans/PUBLIC_CHECKLIST_PLAN.md)). A calling server holds a **service key** (`core/service_keys.py`; it names the server, never a person) and uses three routes
 (`api/routes/public_checklists.py`): submit, status, and a one-time download. A submission is streamed into a private scratch folder (`core/scratch.py`: owner-only, unguessable name, no file name kept) and queued
 as a `checklist` job (`services/job_service.py`: waiting cap, one per person per key, states queued / running / ready / failed / expired). The job runs `reqbot checklist-run` (`cli/reqbot.py`): the normal pipeline with
 indexing off and the sealed reader forced on (hidden text is refused, not held), then the existing checklist code, then everything but the workbook is deleted. The workbook is handed over once, and then the folder, the

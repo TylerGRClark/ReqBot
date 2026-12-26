@@ -1,4 +1,4 @@
-"""Replace a document in the index without a gap (docs/WEB_UI_PARITY_PLAN.md, section 6): new points first, verified, and only then the stale ones.
+"""Replace a document in the index without a gap (docs/plans/WEB_UI_PARITY_PLAN.md, section 6): new points first, verified, and only then the stale ones.
 
 The plan's acceptance rule: a failure injected after half the batches leaves the old document fully searchable, and the retry leaves no stale point."""
 import json

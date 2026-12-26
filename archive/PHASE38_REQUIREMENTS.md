@@ -137,7 +137,7 @@ context). Not resolved by this phase — noted so it isn't silently forgotten.
   lever to reach for.
 - **Not the question-generation quality issue or the contextual-embedding/chunking-strategy
   discussion from the same conversation.** Separate concerns; tracked in
-  `docs/TODO_future_improvements.txt` if/when they become independently actionable, not folded into
+  `docs/plans/TODO_future_improvements.txt` if/when they become independently actionable, not folded into
   this phase.
 - **Not re-litigating Phase 37's contextual-embedding finding.** The tension noted above (Phase
   Framing) is flagged as an open question, not something this phase resolves.

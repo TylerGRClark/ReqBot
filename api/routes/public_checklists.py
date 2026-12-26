@@ -1,4 +1,4 @@
-"""The public checklist interface (docs/PUBLIC_CHECKLIST_PLAN.md, section 3): a calling server posts a PDF, gets a ticket, polls, and downloads the Excel checklist once.
+"""The public checklist interface (docs/plans/PUBLIC_CHECKLIST_PLAN.md, section 3): a calling server posts a PDF, gets a ticket, polls, and downloads the Excel checklist once.
 
 Nothing is kept: the PDF, the working files and the record are deleted when the workbook is downloaded or after `REQBOT_CHECKLIST_RESULT_SECONDS`. Every call needs a service key
 (`reqbot service-key add`), which identifies the calling **server**; a ticket works only with the key that made it, and an unknown ticket, another key's ticket and an expired one

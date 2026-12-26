@@ -1,4 +1,4 @@
-"""Jobs: long-running ReqBot commands run in the background, one at a time (docs/WEB_UI_PARITY_PLAN.md, section 5, stage 3).
+"""Jobs: long-running ReqBot commands run in the background, one at a time (docs/plans/WEB_UI_PARITY_PLAN.md, section 5, stage 3).
 
 A job is a saved command line plus its state. The runner executes it as a child process of its own (the same Python, `cli/reqbot.py ingest ...`), so the pipeline, Docling's memory
 and any crash stay out of the web server, and cancelling is ending a process. Nothing here imports the pipeline.
@@ -755,7 +755,7 @@ def _moved(cfg, role: str) -> bool:
     return model_gateway.connection_for(cfg, role).name != "ollama"
 
 
-# -- the public checklist: a PDF in, a workbook out, nothing kept (docs/PUBLIC_CHECKLIST_PLAN.md) --
+# -- the public checklist: a PDF in, a workbook out, nothing kept (docs/plans/PUBLIC_CHECKLIST_PLAN.md) --
 CHECKLIST_KIND = "checklist"
 DEFAULT_CHECKLIST_MAX_WAITING = 5
 

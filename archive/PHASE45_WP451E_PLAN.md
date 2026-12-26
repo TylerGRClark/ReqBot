@@ -1,7 +1,7 @@
 # WP-45.1(e) plan: a source-based recall sample (measurement only)
 
 Status: executed 2026-10-05; results and the outcome notes below are in `eval/spike_results/wp_45_1e/README.md`. Part of
-`docs/PHASE45_REQUIREMENTS.md` (WP-45.1). No production code, index or configuration changes. No new LLM stage.
+`archive/PHASE45_REQUIREMENTS.md` (WP-45.1). No production code, index or configuration changes. No new LLM stage.
 
 ## Outcome notes (added after the run)
 

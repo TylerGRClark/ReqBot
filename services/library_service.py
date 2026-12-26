@@ -1,4 +1,4 @@
-"""Remove a document from the library (docs/WEB_UI_PARITY_PLAN.md, section 9, stage 6).
+"""Remove a document from the library (docs/plans/WEB_UI_PARITY_PLAN.md, section 9, stage 6).
 
 A removal is never a delete. The document's run folders are moved to `<processed_dir>/.trash/<removal time>/`, its points leave both search collections, and nothing else is
 touched: another document, the uploaded PDF kept under `.uploads` and every job record stay where they are. Putting a document back is moving its folders back out of the trash

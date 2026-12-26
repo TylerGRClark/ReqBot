@@ -1,4 +1,4 @@
-"""The public checklist interface (api/routes/public_checklists.py): keys, limits, tickets, one-time download, nothing left behind (docs/PUBLIC_CHECKLIST_PLAN.md, step 4)."""
+"""The public checklist interface (api/routes/public_checklists.py): keys, limits, tickets, one-time download, nothing left behind (docs/plans/PUBLIC_CHECKLIST_PLAN.md, step 4)."""
 import json
 import sys
 

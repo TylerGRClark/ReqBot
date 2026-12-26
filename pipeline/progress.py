@@ -1,4 +1,4 @@
-"""Machine-readable progress lines for long commands (docs/WEB_UI_PARITY_PLAN.md, stage 3).
+"""Machine-readable progress lines for long commands (docs/plans/WEB_UI_PARITY_PLAN.md, stage 3).
 
 Off unless `enable()` is called, which `reqbot ingest --progress-json` does. When on, `emit()` prints one JSON object per line on stdout, for example
 `{"step":"finding","done":120,"total":427}`; the job runner reads those lines instead of scraping the prose log (which goes to stderr). When off it prints nothing, so the

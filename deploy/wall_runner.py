@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The wall runner: reads untrusted PDFs inside a sealed container (docs/HOSTILE_PDF_INTAKE_PLAN.md, the container wall).
+"""The wall runner: reads untrusted PDFs inside a sealed container (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, the container wall).
 
 Standalone on purpose: Python standard library only, one file, so it can run on the host (a systemd service, or a tiny container) without any of ReqBot's libraries.
 It is the only thing that talks to Docker. The ReqBot app never gets the Docker socket; it only drops files in a spool folder:

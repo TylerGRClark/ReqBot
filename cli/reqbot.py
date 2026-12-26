@@ -90,7 +90,7 @@ def _citation_extras(jsonl_path) -> dict:
 
 
 def cmd_checklist_run(args: argparse.Namespace) -> int:
-    """Turn one PDF into an Excel checklist and keep nothing else (the public checklist service; docs/PUBLIC_CHECKLIST_PLAN.md).
+    """Turn one PDF into an Excel checklist and keep nothing else (the public checklist service; docs/plans/PUBLIC_CHECKLIST_PLAN.md).
 
     Works only inside `--job-dir`: the pipeline runs with no indexing, the checklist is built from its output, `result.xlsx` is written, and the PDF and every working file are
     deleted. On failure a plain `reason.txt` is written instead (never document text). Files with hidden text are refused: nobody is present to approve one."""
@@ -1379,7 +1379,7 @@ def cmd_questions(args: argparse.Namespace) -> int:
     if counts.get("aborted"):
         log.error("Stopped: the model could not be reached %d times in a row (%s). Rows already written were kept.", audit_questions.MAX_CONSECUTIVE_FAILURES, args.ollama_url)
     elif not getattr(args, "no_criticality", False):
-        # second job, its own model call per row: a rough "look first" score (docs/CRITICALITY_FLAG_PLAN.md). A model service without token probabilities leaves the column blank
+        # second job, its own model call per row: a rough "look first" score (docs/plans/CRITICALITY_FLAG_PLAN.md). A model service without token probabilities leaves the column blank
         same_server = model_gateway.connection_for(_cfg, "criticality") == model_gateway.connection_for(_cfg, "questions")
         crit_model = getattr(_cfg, "criticality_model", None) or (model if same_server else audit_questions.MODEL)
         crit = criticality.score_rows(

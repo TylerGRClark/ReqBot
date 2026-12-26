@@ -1,4 +1,4 @@
-"""Find the lead-in that governs a list item, from the document's own text (pure functions; docs/PIPELINE_REDESIGN_PLAN.md, context attaching).
+"""Find the lead-in that governs a list item, from the document's own text (pure functions; docs/plans/PIPELINE_REDESIGN_PLAN.md, context attaching).
 
 A list item such as "Include the mission owner in the process." means little without the line above it that ends with a colon ("The Director will:"). This finds that line: the nearest
 earlier line, in the same chunk or at the end of the previous chunk, that ends with a colon and is not a sibling of the item. Nothing is guessed: the lead-in is an exact line of the

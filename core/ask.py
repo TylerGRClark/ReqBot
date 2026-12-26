@@ -285,7 +285,7 @@ def format_evidence(results: list[dict]) -> str:
         cite = ", ".join(cite_parts)
 
         primary = requirement_text(hit)
-        # Type and tags are no longer assigned (docs/PIPELINE_REDESIGN_PLAN.md): show them only on records that have them; show the quote only when it differs from the requirement text.
+        # Type and tags are no longer assigned (docs/plans/PIPELINE_REDESIGN_PLAN.md): show them only on records that have them; show the quote only when it differs from the requirement text.
         entry = f"[{i}] ({cite})\n"
         if hit.get("requirement_type"):
             entry += f"    Type: {hit['requirement_type']}\n"
@@ -574,7 +574,7 @@ def retrieve(
     import time as _time
     _t0 = _time.monotonic()
 
-    # The pipeline no longer assigns domain tags or requirement types (docs/PIPELINE_REDESIGN_PLAN.md), so a filter on them would match nothing: ignore it and say so.
+    # The pipeline no longer assigns domain tags or requirement types (docs/plans/PIPELINE_REDESIGN_PLAN.md), so a filter on them would match nothing: ignore it and say so.
     filter_warnings: list[str] = []
     if domain_tags or requirement_types:
         domain_tags, requirement_types = None, None

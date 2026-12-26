@@ -1,4 +1,4 @@
-"""Remove a document (docs/WEB_UI_PARITY_PLAN.md, section 9): run folders to the trash, points out of both collections, never without a confirmation.
+"""Remove a document (docs/plans/WEB_UI_PARITY_PLAN.md, section 9): run folders to the trash, points out of both collections, never without a confirmation.
 
 Uses the in-memory Qdrant stand-in from the replace tests; nothing here touches a real index."""
 import json

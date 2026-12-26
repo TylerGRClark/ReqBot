@@ -1,7 +1,7 @@
 # ReqBot Phase 36 — Entailment-Gate Calibration Fix: Exact-Match Short-Circuit
 
 **Status:** Locked (drafted 2026-07-31; source: WP-35.5's integration findings,
-`archive/PHASE35_REQUIREMENTS.md`, PR #170; `docs/TODO_future_improvements.txt` item 33)
+`archive/PHASE35_REQUIREMENTS.md`, PR #170; `docs/plans/TODO_future_improvements.txt` item 33)
 **Date:** 2026-07-31
 **Preceded by:** Phase 35 (Production Description-Grounding Entailment Gate) — closed 2026-07-31,
 all five WPs complete, Success Gate met (`archive/PHASE35_REQUIREMENTS.md`).
@@ -20,7 +20,7 @@ in `CLAUDE.md` or anywhere else.
 | WP | Status |
 |---|---|
 | WP-36.1 — Exact-Match Short-Circuit for the Entailment Check | Complete |
-| WP-36.2 — Re-sweep the Entailment Threshold Post-Fix | Deferred (2026-07-31) — see `docs/TODO_future_improvements.txt` item 33 |
+| WP-36.2 — Re-sweep the Entailment Threshold Post-Fix | Deferred (2026-07-31) — see `docs/plans/TODO_future_improvements.txt` item 33 |
 
 ---
 
@@ -110,7 +110,7 @@ same rigor (real data, real re-validation, no code merged without evidence) as e
 
 ### WP-36.1 — Exact-Match Short-Circuit for the Entailment Check
 
-**Source:** `docs/TODO_future_improvements.txt` item 33; WP-35.5's Findings
+**Source:** `docs/plans/TODO_future_improvements.txt` item 33; WP-35.5's Findings
 (`archive/PHASE35_REQUIREMENTS.md`).
 
 **Problem:** MiniCheck scores a `description` that is byte-identical to its own `source_quote`
@@ -199,7 +199,7 @@ modality check's independent contribution to the 8/8 catch rate at 0.85. **Whoev
 up should re-derive the hand-check against the deployed composite behavior first, not reuse the
 entailment-alone numbers above** — it's plausible the honest conclusion is "0.85 already wins, no
 threshold change warranted," not that 0.95 is better. Tracked as a fine-tuning backlog item in
-`docs/TODO_future_improvements.txt` item 33; production quality is good enough now that this isn't
+`docs/plans/TODO_future_improvements.txt` item 33; production quality is good enough now that this isn't
 blocking anything.
 
 **Source:** WP-36.1's short-circuit changes which records the MiniCheck threshold is actually
@@ -284,7 +284,7 @@ Phase 36 is complete when:
    practice — the previously-observed false positives now pass, the previously-observed true positive
    is still caught.
 4. Full unit suite passes (`pytest`); `ruff check .` passes.
-5. `docs/TODO_future_improvements.txt` item 33 is marked resolved, pointing at this phase.
+5. `docs/plans/TODO_future_improvements.txt` item 33 is marked resolved, pointing at this phase.
 
 ---
 

@@ -1,4 +1,4 @@
-"""Access codes for the network MCP door (docs/WEB_UI_PARITY_PLAN.md, section 4).
+"""Access codes for the network MCP door (docs/plans/WEB_UI_PARITY_PLAN.md, section 4).
 
 The network door lets an AI tool on another machine search the library over HTTP. Each connected tool gets its own named code, so one can be cut off without touching the
 others, and the request log says which code asked what. These codes are not the admin code (core/access.py): they live in their own file, open no admin route, and a leaked

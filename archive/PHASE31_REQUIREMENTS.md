@@ -5,7 +5,7 @@
 **Preceded by:** Phase 30 (Frontend Test Infrastructure, SearchView Parity & Runtime Contract
 Validation)
 **Followed by:** None currently planned — next work will be selected from the live backlog
-(`docs/TODO_future_improvements.txt`) once Phase 31 closes. The retrieval-quality track (reranker
+(`docs/plans/TODO_future_improvements.txt`) once Phase 31 closes. The retrieval-quality track (reranker
 spike and its prerequisites) is deliberately not this phase — see Non-Goals.
 
 ---
@@ -255,7 +255,7 @@ Phase 31 is complete when:
 4. Search and Evidence result cards show numbers matching synthesis citations, with working
    click-to-jump.
 5. `docs/PROFILES.md` exists and is linked from README.
-6. Backlog items #20, #21, and #22 in `docs/TODO_future_improvements.txt` are marked resolved.
+6. Backlog items #20, #21, and #22 in `docs/plans/TODO_future_improvements.txt` are marked resolved.
 
 ---
 

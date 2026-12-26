@@ -1,4 +1,4 @@
-"""A removed document is out of the library everywhere (docs/WEB_UI_PARITY_PLAN.md, section 9, stage 6c).
+"""A removed document is out of the library everywhere (docs/plans/WEB_UI_PARITY_PLAN.md, section 9, stage 6c).
 
 Removing moves a document's run folders into `<processed>/.trash/`. Everything that lists, searches or rebuilds the library scans the processed folder, so each of those has to
 leave hidden folders alone, or the document comes straight back: listed in the corpus, offered in the search filter, and put back into search by the next rebuild. These tests

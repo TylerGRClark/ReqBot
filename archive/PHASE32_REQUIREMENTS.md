@@ -8,7 +8,7 @@ and WP-32.2 below are the reproduction evidence, transcribed directly from that 
 closed 2026-07-27, all three WPs complete. See this doc's Non-Goals for how WP-32.7 relates to
 WP-31.3's `docs/PROFILES.md`.
 **Followed by:** None currently planned — next work will be selected from the live backlog
-(`docs/TODO_future_improvements.txt`) once Phase 32 closes.
+(`docs/plans/TODO_future_improvements.txt`) once Phase 32 closes.
 
 ---
 
@@ -168,7 +168,7 @@ evidence above — not a guess.
 
 **Reject If / Next step:**
 - If isolated to a small number of records: document the finding precisely (which records, why),
-  leave a note in `docs/TODO_future_improvements.txt`, and consider a one-off data correction. No
+  leave a note in `docs/plans/TODO_future_improvements.txt`, and consider a one-off data correction. No
   pipeline fix needed this phase.
 - If systemic: do not attempt the fix inside this WP. Write up the confirmed root cause and scope a
   dedicated follow-up WP (likely its own small phase, given a Step C prompt/pipeline fix carries
@@ -307,7 +307,7 @@ per-requirement validation loop (`build_chunk_text_map()` alongside the file's e
 failure reason in the same fail-list pattern as the existing `empty_source_quote`/`not_actionable`
 checks). `rapidfuzz` moved from `pyproject.toml`'s `dev` extra to base `dependencies` — it's now a
 genuine runtime pipeline dependency, not just an eval-only tool (incidentally resolves the
-dependency-drift concern `docs/TODO_future_improvements.txt`'s dependency backlog already tracked).
+dependency-drift concern `docs/plans/TODO_future_improvements.txt`'s dependency backlog already tracked).
 
 **Validated against real data, not just unit tests:** nuked both Qdrant collections (backing
 collections deleted directly per `docs/OPERATIONS.md`'s documented procedure) and archived
@@ -476,7 +476,7 @@ passwords..."` — fully clean. Confirmed zero PUA characters remain anywhere in
 field handling (string and list-of-string fields, non-string fields left untouched), and the file-
 level `run()` entry point (in-place and separate-output-path modes).
 
-Tracked as `[RESOLVED — Phase 32, WP-32.2]` in `docs/TODO_future_improvements.txt` item 25.
+Tracked as `[RESOLVED — Phase 32, WP-32.2]` in `docs/plans/TODO_future_improvements.txt` item 25.
 Re-ingesting `NIST.SP.800-53Ar5.pdf` itself through this repaired flow is not done as part of this
 WP — the tool is validated and ready, but actually running it against the live corpus is bundled
 with the same later, separate re-ingest decision as the rest of the corpus (see Non-Goals above).
@@ -727,7 +727,7 @@ agnostic; this prompt quietly breaks that for the one LLM-facing piece of the ev
   Evidence auditor prompt specifically; if Ask's prompt needs the same fix, that's a follow-up, not
   silently expanded scope here.
 - No real mixed-profile handling beyond the same-profile-or-fallback rule above — every indexed
-  requirement is `cybersecurity` today (`docs/TODO_future_improvements.txt`'s Decisions and
+  requirement is `cybersecurity` today (`docs/plans/TODO_future_improvements.txt`'s Decisions and
   Guardrails #8: no second profile until Phase 32 proves the core is actually domain-neutral), so
   this scenario can't occur in practice yet. Building anything more sophisticated now would be
   designing for data that doesn't exist.

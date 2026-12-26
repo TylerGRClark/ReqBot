@@ -25,7 +25,7 @@ not in `CLAUDE.md` or anywhere else.
 Two Dependabot PRs have sat open against `frontend/` since 2026-06-04 (~7 weeks): #58 and #59,
 both bumping Vite 5.4.21 → 8.0.16. #58 also bundles a same-major React Router patch bump
 (6.30.3 → 6.30.4) into the same PR, which is why it couldn't just be fast-tracked — the trivial
-patch bump is stuck behind the major-version migration decision. `docs/TODO_future_improvements.txt`
+patch bump is stuck behind the major-version migration decision. `docs/plans/TODO_future_improvements.txt`
 items #1–3 (Vite major upgrade, React Router maintenance updates, security scanning in CI) already
 anticipated this work; this phase is where it actually gets done, plus finally clearing the two
 stale Dependabot branches.
@@ -42,7 +42,7 @@ next feature track.
 - Merge the React Router patch bump immediately (near-zero risk), unblocking PR #58's non-Vite
   half without waiting on the Vite migration.
 - Migrate Vite 5.x → 8.x as our own deliberate PR (not a one-click Dependabot merge), following
-  the migration checklist already in `docs/TODO_future_improvements.txt` item #1: confirm CI/local
+  the migration checklist already in `docs/plans/TODO_future_improvements.txt` item #1: confirm CI/local
   Node versions support Vite 8, run the frontend build, verify `@vitejs/plugin-react`, TypeScript,
   Tailwind, and PostCSS integration.
 - Close PRs #58 and #59 once our own Vite PR supersedes them — no dangling redundant Dependabot
@@ -160,7 +160,7 @@ PRs #58 and #59 are both closed.
 
 ### WP-28.3 — CI Security Scanning
 
-**Source:** `docs/TODO_future_improvements.txt` item #3.
+**Source:** `docs/plans/TODO_future_improvements.txt` item #3.
 
 **Problem:** Only GitHub's passive Dependabot alerts (dependency CVEs from manifest files,
 surfaced on the Security tab) cover this repo today. No SAST, no secret scanning, no code-scanning
@@ -190,7 +190,7 @@ scanning; it doesn't.
 **Non-goals:**
 - Not fixing every finding a new scanner surfaces in this WP — the goal is getting the *coverage*
   in place. A first run may surface pre-existing findings; triage those as their own follow-up
-  work (log to `docs/TODO_future_improvements.txt` if not trivial), don't let this WP balloon into
+  work (log to `docs/plans/TODO_future_improvements.txt` if not trivial), don't let this WP balloon into
   a full remediation pass.
 - Not adding paid/vendor-hosted scanners beyond what's already free at our GitHub plan tier —
   keep the baseline usable without a new recurring cost.
@@ -219,7 +219,7 @@ Phase 28 is complete when:
 2. Full unit suite passes; `ruff check .` passes; frontend build passes.
 3. PRs #58 and #59 (the two stale Dependabot branches) are both closed.
 4. CI runs real security scanning on every PR, not just passive Dependabot alerts.
-5. Backlog items #1, #2, and #3 in `docs/TODO_future_improvements.txt` are marked resolved.
+5. Backlog items #1, #2, and #3 in `docs/plans/TODO_future_improvements.txt` are marked resolved.
 6. README/CONTRIBUTING/operations docs don't contain stale Node or Vite version guidance left over
    from before the migration.
 

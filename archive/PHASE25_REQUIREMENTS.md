@@ -164,7 +164,7 @@ gap with no working install path at all.
     - air-gapped Docker image transfer
 
 - Update docs/OPERATIONS.md to separate Tyler’s private environment notes from general build/deploy instructions.
-- Update docs/TODO_future_improvements.txt and docs/FUTURE_MCP_IDEA.md:
+- Update docs/plans/TODO_future_improvements.txt and docs/FUTURE_MCP_IDEA.md:
     - MCP becomes Phase 26 candidate
     - remove or close stale bundle/fallback items
 

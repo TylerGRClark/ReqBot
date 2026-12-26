@@ -1,4 +1,4 @@
-"""pipeline/hidden_text.py on small hand-built PDFs, one per trick (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 3). Skipped where pypdfium2 is not installed."""
+"""pipeline/hidden_text.py on small hand-built PDFs, one per trick (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, section 3). Skipped where pypdfium2 is not installed."""
 import pytest
 
 pytest.importorskip("pypdfium2")

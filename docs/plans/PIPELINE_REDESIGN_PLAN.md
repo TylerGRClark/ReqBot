@@ -19,7 +19,7 @@
 | 8 to 10 Faithfulness check, repair, re-check | not built; own plan and the owner's rating first |
 | Model-picks (resolver) for prose documents | not built; waits for rebuilt test groups |
 | Data | the library (23 documents, 6,773 rows) was re-run with clause labeling and promoted 2026-10-24, the Qdrant index rebuilt, draft questions regenerated. The five outline-numbered DoD and CJCS documents were given exact paragraph references on 2026-11-05 (see the next row) |
-| Document styles and paragraph references | **built** (#390, #392, #393, #394): a document style says how a document type is numbered; the shared numbering rules label each item of the PDF reader's output; chunking records where each labeled item sits; normalizing stamps an optional `reference` field on each record (never part of `source_ref`, so IDs do not change). Styles: `general`, `outline-dod`, `nist-controls`, `control-tables`. See [Document styles](DOCUMENT_STYLES.md). Automatic style choice is next |
+| Document styles and paragraph references | **built** (#390, #392, #393, #394): a document style says how a document type is numbered; the shared numbering rules label each item of the PDF reader's output; chunking records where each labeled item sits; normalizing stamps an optional `reference` field on each record (never part of `source_ref`, so IDs do not change). Styles: `general`, `outline-dod`, `nist-controls`, `control-tables`. See [Document styles](../DOCUMENT_STYLES.md). Automatic style choice is next |
 | Requirement kind (section 10) | stage 1 **built** as rules (`services/requirement_kind.py`), computed when the checklist is built and used to decide which rows get a draft question; the later model-assisted stages are not built |
 
 ## 1. Principles (the owner's)
@@ -167,7 +167,7 @@ It does not say the rules are better than a model for context; they are cheaper,
 
 ### 10.1 What the code does today
 
-The code does branch on what a quote is, in many places, but each place has its own rule and none stores the result. The chart "How one requirement is treated, by kind" in [Architecture](ARCHITECTURE.md) draws every branch. In short:
+The code does branch on what a quote is, in many places, but each place has its own rule and none stores the result. The chart "How one requirement is treated, by kind" in [Architecture](../ARCHITECTURE.md) draws every branch. In short:
 
 - **Branches that exist:** Step D can reject a quote for six different reasons (in the October 2026 runs of the 13 documents four occurred: not found in the chunk, 117; cut-off fragment, 93; repeated heading, 40; the earlier change-log check read a generated description, which is always empty, and was removed); whole-sentence expansion and lead-in attachment each have conditions; a citation depends on whether the row sits in a table, a numbered paragraph, an unnumbered paragraph, the cover pages or a form template; `item_flags` marks six sorts of wording; the question writer withholds a question for five flags and adds a rule for negations; two review marks check the question's terms and actor.
 - **What does not branch:** requirement finding sends every chunk (paragraph, list, table, definition) through one prompt. No field records what *kind* of statement a quote is (a duty, a prohibition, a permission, a definition, a statement of who the document applies to, a table row, an instruction inside a form). Each later step finds out again, from the wording, only the part it needs, so the same sentence can be handled differently by two steps.

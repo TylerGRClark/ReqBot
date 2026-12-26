@@ -3,7 +3,7 @@
 For a component and pipeline overview, read [Architecture](docs/ARCHITECTURE.md).
 The pipeline is named by job (PDF reading, chunking, requirement finding, ...); the older
 letters still seen in older documents and log lines are translated by the naming map in
-the [pipeline redesign plan](docs/PIPELINE_REDESIGN_PLAN.md), which also says where it is going.
+the [pipeline redesign plan](docs/plans/PIPELINE_REDESIGN_PLAN.md), which also says where it is going.
 For setup, commands, and defaults, use the [documentation index](docs/README.md).
 This page maps implementation ownership and change dependencies for contributors.
 

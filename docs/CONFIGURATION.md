@@ -75,7 +75,7 @@ it; after that a sweep (at start and every five minutes while the job runner is 
 (see [`reqbot service-key`](CLI.md#service-key)). `REQBOT_CHECKLIST_MAX_PAGES` (default 100) caps the pages of a public checklist upload (`REQBOT_MAX_UPLOAD_MB` caps its size, as for admin uploads), and
 `REQBOT_PUBLIC_CHECKLISTS=off` switches the whole [public checklist interface](API.md#public-checklist-interface-service-key) off (it answers 503). `REQBOT_CHECKLIST_SECONDS_FIXED` (default 14) and `REQBOT_CHECKLIST_SECONDS_PER_PAGE` (default 3.5) drive the time estimates a waiting caller is shown (measured on a 16-core host with an 8-billion-parameter
 model: 3 pages took 24 s and 22 pages 89 s); raise them for a slower machine or a bigger model. `REQBOT_CHECKLIST_MAX_WAITING` (default 5) is how many
-public checklist jobs may wait; one more is refused. A submitter with a checklist already waiting or running is refused a second. See the [public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
+public checklist jobs may wait; one more is refused. A submitter with a checklist already waiting or running is refused a second. See the [public checklist plan](plans/PUBLIC_CHECKLIST_PLAN.md).
 
 `REQBOT_HIDDEN_TEXT` decides what happens to a PDF that hides text from a reader (white on white, tiny, off the page, invisible): `hold` (the default) stops the
 ingest job and waits for an admin to approve it; `report` only logs it and goes on; `drop` rejects the file with no way to approve. Unrecognised values mean `hold`.
@@ -96,7 +96,7 @@ Output is identical to the in-process read. Tuning, all environment-only:
 `REQBOT_SEALED_READ_TIMEOUT_SECONDS` (default 3600), `REQBOT_SEALED_READ_MAX_JSON_MB`
 (default 300) and `REQBOT_SEALED_READ_MEMORY_MB` (default none; Docling used about
 5 GB on a 3-page test, so do not set a small cap). Setup:
-[Deployment](DEPLOYMENT.md#reading-pdfs-from-outside); background: [the intake plan](HOSTILE_PDF_INTAKE_PLAN.md).
+[Deployment](DEPLOYMENT.md#reading-pdfs-from-outside); background: [the intake plan](plans/HOSTILE_PDF_INTAKE_PLAN.md).
 
 The stronger form is the container wall (on by default in the Docker Compose example, which sets this and runs the runner for you; `REQBOT_WALL_SPOOL` there picks the shared folder, default `/var/lib/reqbot/wall`): set `REQBOT_SEALED_WALL_DIR=<spool folder>` and the read happens
 in a sealed container (no network, read-only filesystem, no capabilities, no secrets, memory and CPU caps,

@@ -1,7 +1,7 @@
 # WP-45.6 — Extraction-model comparison: plan (draft, local, untracked)
 
 *Draft 2026-10-04 for Codex's review and Tyler's go. Nothing here has been run. It refines the WP-45.6 section of
-`docs/PHASE45_REQUIREMENTS.md`; where they differ, this plan is the proposal.*
+`archive/PHASE45_REQUIREMENTS.md`; where they differ, this plan is the proposal.*
 
 ## 1. Question and why it is next
 

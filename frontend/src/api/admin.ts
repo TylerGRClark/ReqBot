@@ -1,5 +1,5 @@
 /**
- * The admin side of the API (docs/WEB_UI_PARITY_PLAN.md, stage 4): which way admin actions are protected, uploads, the inbox, ingest jobs.
+ * The admin side of the API (docs/plans/WEB_UI_PARITY_PLAN.md, stage 4): which way admin actions are protected, uploads, the inbox, ingest jobs.
  *
  * Every call here except getAccess() goes to a route that needs the admin access code (or none, when the server was put in
  * trusted-network mode). The code lives in this browser's localStorage after the person pastes it once; it is never sent anywhere

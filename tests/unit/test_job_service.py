@@ -1,4 +1,4 @@
-"""Job engine (docs/WEB_UI_PARITY_PLAN.md, stage 3): queue, claim and lease, process-group reconcile, pre-flight, progress, cancel.
+"""Job engine (docs/plans/WEB_UI_PARITY_PLAN.md, stage 3): queue, claim and lease, process-group reconcile, pre-flight, progress, cancel.
 
 Every job here runs a tiny stub script, never the real pipeline. Real child processes are used on purpose: the rules being tested are about processes."""
 import http.server

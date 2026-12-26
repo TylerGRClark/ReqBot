@@ -631,7 +631,7 @@ def run(
     valid_reqs = deduplicate_requirements(valid_reqs)
     dedup_removed = before_dedup - len(valid_reqs)
 
-    # Explained layer (docs/PIPELINE_REDESIGN_PLAN.md): the clause without its list marker, with the lead-in of its list in front when it is a list item. A separate field beside the
+    # Explained layer (docs/plans/PIPELINE_REDESIGN_PLAN.md): the clause without its list marker, with the lead-in of its list in front when it is a list item. A separate field beside the
     # root; source_quote is never changed.
     from pipeline import sentence_expand
     valid_reqs, explain_counts = sentence_expand.explain_records(

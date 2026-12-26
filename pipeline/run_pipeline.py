@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Orchestrator: run the full GRC requirements extraction pipeline.
 
-The steps are named by job; the older letters are kept beside them (docs/PIPELINE_REDESIGN_PLAN.md):
+The steps are named by job; the older letters are kept beside them (docs/plans/PIPELINE_REDESIGN_PLAN.md):
 PDF reading (A), chunking (B), requirement finding (C), normalizing and checking (D),
 totals and final file (E). Search indexing (F) is run by the caller.
 

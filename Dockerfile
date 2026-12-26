@@ -19,19 +19,21 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# Red Hat 9's free base image (UBI 9, no subscription needed), pinned. 9 and not 10: Red Hat's OpenSSL module has a FIPS 140-3 certificate on 9 and not yet on 10.
 # OpenCV (used by Docling's text recognition) built without video support. The published wheel bundles FFmpeg, which ReqBot never uses and which carried most of the known flaws.
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS opencv
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build && rm -rf /var/lib/apt/lists/*
+FROM registry.access.redhat.com/ubi9/python-312-minimal@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7 AS opencv
+USER 0
+RUN microdnf install -y gcc gcc-c++ make cmake ninja-build python3.12-devel && microdnf clean all
 RUN ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF" \
     pip wheel --no-cache-dir --no-deps --no-binary opencv-python-headless opencv-python-headless==5.1.0.95 -w /wheels
 
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
+FROM registry.access.redhat.com/ubi9/python-312-minimal@sha256:cefb10a01046bcbe82749dac7ec0a3ec94e6795a046ef92b32d5348b804cd5c7 AS runtime
+USER 0
 WORKDIR /app
+ENV HOME=/root
 
-# `upgrade` takes the security fixes published since the base image above was built. No display libraries are installed: the OpenCV used is the headless one.
-RUN apt-get update \
-    && apt-get upgrade -y \
-    && rm -rf /var/lib/apt/lists/*
+# The published security fixes, and the two tool sets needed to create the app user and to drop to it. Weak dependencies off: they would pull in systemd and more.
+RUN microdnf upgrade -y && microdnf install -y --setopt=install_weak_deps=0 util-linux shadow-utils && microdnf clean all
 
 COPY pyproject.toml MANIFEST.in README.md ./
 COPY api/ ./api/
@@ -76,7 +78,7 @@ ENV HF_HUB_OFFLINE=1 \
 
 # The app does not run as root: the entrypoint hands the data folder to an unprivileged user (uid 10001, home /root so existing Compose mounts keep working) and drops every
 # privilege before starting ReqBot. See docs/DEPLOYMENT.md, "The app runs as an unprivileged user".
-RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /usr/sbin/nologin reqbot \
+RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /sbin/nologin reqbot \
     && mkdir -p /root/documents/processed && chown -R reqbot:reqbot /root && chmod 700 /root   # everything the build left under /root (caches included) belongs to the app user
 COPY deploy/docker-entrypoint.sh /usr/local/bin/reqbot-entrypoint
 ENTRYPOINT ["/usr/local/bin/reqbot-entrypoint"]
