@@ -19,18 +19,18 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# OpenCV (used by Docling's text recognition) built without video support. The published wheel bundles FFmpeg, which ReqBot never uses and which carried most of the known flaws.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS opencv
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build && rm -rf /var/lib/apt/lists/*
+RUN ENABLE_HEADLESS=1 CMAKE_ARGS="-DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF" \
+    pip wheel --no-cache-dir --no-deps --no-binary opencv-python-headless opencv-python-headless==5.1.0.95 -w /wheels
+
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 WORKDIR /app
 
-# Docling's OCR (rapidocr) depends on the non-headless opencv-python, which loads libGL, libxcb
-# and glib at import time. The slim base image has none of them, so without these packages the
-# first PDF conversion fails with "cannot open shared object file" (libxcb.so.1 / libGL.so.1).
-# libgl1 pulls in libxcb transitively. CI's docker job runs build/smoke_parse_chunk.py to catch a
-# regression here.
-# `upgrade` takes the security fixes published since the base image above was built.
+# `upgrade` takes the security fixes published since the base image above was built. No display libraries are installed: the OpenCV used is the headless one.
 RUN apt-get update \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml MANIFEST.in README.md ./
@@ -47,7 +47,10 @@ COPY frontend/__init__.py ./frontend/__init__.py
 COPY --from=frontend /frontend/dist ./frontend/dist
 
 # The mcp extra rides along so `reqbot mcp --http` (the network door) works in the container; it is off unless started.
-RUN pip install --no-cache-dir ".[mcp]"
+COPY --from=opencv /wheels /tmp/wheels
+RUN pip install --no-cache-dir ".[mcp]" \
+    && pip install --no-cache-dir --no-deps --force-reinstall /tmp/wheels/opencv_python_headless-*.whl \
+    && rm -rf /tmp/wheels
 
 # Docling's layout, table and OCR models, downloaded now and matched to the pinned Docling version, so nobody has to fetch or keep a models folder. The sealed reader and the
 # container wall have no network, and this is why they work out of the box. Adds about 1.3 GB. Rebuilding the image (which a Docling bump needs anyway) refreshes them.

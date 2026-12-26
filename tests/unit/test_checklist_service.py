@@ -58,7 +58,8 @@ def test_checklist_item_id_prefix():
 
 
 def test_checklist_item_id_deterministic():
-    assert _checklist_item_id(["REQ-abc"]) == _checklist_item_id(["REQ-abc"])
+    first, again = _checklist_item_id(["REQ-abc"]), _checklist_item_id(["REQ-abc"])
+    assert first == again
 
 
 def test_checklist_item_id_length():

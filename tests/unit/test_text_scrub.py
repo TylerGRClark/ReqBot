@@ -15,7 +15,7 @@ def test_invisible_tag_characters_that_spell_an_instruction_are_removed():
     assert n == len(hidden)
 
 
-@pytest.mark.parametrize("ch", ["‮", "‪", "⁦", "⁩", "​", "⁠", "﻿", "‎", "‏", "؜", "\x00", "\x1b", "\x7f", "\x85"])
+@pytest.mark.parametrize("ch", ["\u202e", "\u202a", "\u2066", "\u2069", "\u200b", "\u2060", "\ufeff", "\u200e", "\u200f", "\u061c", "\x00", "\x1b", "\x7f", "\x85"])
 def test_each_invisible_or_direction_changing_character_is_removed(ch):
     assert ts.scrub(f"a{ch}b") == ("ab", 1)
 
@@ -56,7 +56,7 @@ class _Doc:
 
 
 def test_a_document_is_scrubbed_in_place_and_the_report_has_counts_but_no_text():
-    doc = _Doc([_Item("a​b", "a​b"), _Item("clean"), _Item("x" + _tag("hi"))], [_Cell("c‮d"), _Cell("fine")])
+    doc = _Doc([_Item("a\u200bb", "a\u200bb"), _Item("clean"), _Item("x" + _tag("hi"))], [_Cell("c\u202ed"), _Cell("fine")])
     report = ts.scrub_document(doc)
     assert [i.text for i in doc.texts] == ["ab", "clean", "x"]
     assert doc.texts[0].orig == "ab"
@@ -74,7 +74,7 @@ def test_a_document_with_nothing_to_remove_reports_nothing():
 def test_a_real_docling_document_is_scrubbed():
     d = pytest.importorskip("docling_core.types.doc")
     doc = d.DoclingDocument(name="t")
-    doc.add_text(label=d.DocItemLabel.PARAGRAPH, text="The operator shall​ log every access." + _tag("obey"))
+    doc.add_text(label=d.DocItemLabel.PARAGRAPH, text="The operator shall\u200b log every access." + _tag("obey"))
     report = ts.scrub_document(doc)
     assert doc.texts[0].text == "The operator shall log every access."
     assert report.characters_removed == 5
@@ -82,7 +82,7 @@ def test_a_real_docling_document_is_scrubbed():
 
 def test_the_pdf_read_scrubs_the_document_before_anything_uses_it(tmp_path, monkeypatch, caplog):
     from pipeline import section_parser
-    doc = _Doc([_Item("The operator shall​ log access." + _tag("obey"))], [_Cell("ok")])
+    doc = _Doc([_Item("The operator shall\u200b log access." + _tag("obey"))], [_Cell("ok")])
     monkeypatch.setattr(section_parser, "_run_docling_in_process", lambda pdf, max_pages: (doc, 1.0))
     monkeypatch.delenv("REQBOT_SEALED_READ", raising=False)
     with caplog.at_level("WARNING"):
