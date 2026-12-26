@@ -36,7 +36,8 @@ def test_the_front_door_and_the_checker_are_locked_down():
         assert svc["read_only"] is True and svc["cap_drop"] == ["ALL"], name
         assert "no-new-privileges:true" in svc["security_opt"], name
     recipe = (ROOT / SERVICES["connect-front"]["build"]["dockerfile"]).read_text()
-    assert re.search(r"^FROM nginx:stable-alpine@sha256:[0-9a-f]{64}$", recipe, re.M) and re.search(r"^USER 101:101$", recipe, re.M)   # pinned, and not root
+    assert re.search(r"^FROM registry\.access\.redhat\.com/ubi9/ubi-minimal@sha256:[0-9a-f]{64}$", recipe, re.M) and re.search(r"^USER 101:101$", recipe, re.M)   # pinned, and not root
+    assert "gpgcheck=1" in recipe and "nginx-module-njs-" in recipe   # signed packages only; the module the tool allow-list runs on
 
 
 def test_the_connector_takes_one_shared_code_from_the_environment_and_nothing_else_writes_codes():
