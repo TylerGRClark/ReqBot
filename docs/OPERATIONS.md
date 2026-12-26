@@ -280,6 +280,20 @@ A code upgrade does not automatically regenerate old extraction artifacts.
 Reindex updates vectors/payloads from existing files; re-ingest only when you
 intend to refresh extraction or validation outputs.
 
+### Moving from Qdrant 1.17 to 1.21
+
+Qdrant only reads storage written by the version just before it, so 1.21 is not started on a 1.17 index. The index is built from your documents folder, so make a new one instead (about 16 minutes for 100,000 requirements
+on a machine with a GPU). Search is unavailable until the rebuild finishes; the documents and checklists are untouched.
+
+```
+docker compose stop qdrant && docker compose rm -f qdrant
+docker volume rm <project>_qdrant-storage        # the old index only; `docker volume ls` shows the name
+docker compose up -d --build
+docker compose exec reqbot reqbot reindex
+```
+
+To be able to go back, keep a copy of the volume before removing it.
+
 ## Files from outside: what you own
 
 If PDFs reach ReqBot from sources you do not control, set up the sealed reader and the container wall ([Deployment](DEPLOYMENT.md#reading-pdfs-from-outside)); what they do is in [Architecture](ARCHITECTURE.md#files-from-outside).
