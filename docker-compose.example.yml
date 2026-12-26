@@ -161,7 +161,10 @@ services:
   # 3. The front door (nginx, running as an ordinary user): asks the checker about every request, lets through only the read-only tools, limits rate and reply size, and logs one line per call.
   connect-front:
     profiles: ["connect"]
-    image: nginxinc/nginx-unprivileged:stable@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
+    build:
+      context: .
+      dockerfile: deploy/connect/Dockerfile.front
+    image: reqbot-connect-front:latest
     ports:
       - "127.0.0.1:${REQBOT_CONNECT_PORT:-8780}:8080"
     environment:
