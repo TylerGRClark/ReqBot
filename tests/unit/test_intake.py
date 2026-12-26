@@ -1,4 +1,4 @@
-"""Admin intake (docs/WEB_UI_PARITY_PLAN.md, stage 4a): uploads, the inbox, the same-file rules, and the routes that start, cancel and retry an ingest."""
+"""Admin intake (docs/plans/WEB_UI_PARITY_PLAN.md, stage 4a): uploads, the inbox, the same-file rules, and the routes that start, cancel and retry an ingest."""
 import json
 import re
 from pathlib import Path

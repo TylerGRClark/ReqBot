@@ -1,4 +1,4 @@
-"""Replace a document in the index without a gap (docs/WEB_UI_PARITY_PLAN.md, section 6, "Replace without a gap").
+"""Replace a document in the index without a gap (docs/plans/WEB_UI_PARITY_PLAN.md, section 6, "Replace without a gap").
 
 An ordinary indexing run only adds and overwrites: a point's ID comes from the requirement's own ID, so unchanged requirements are overwritten in place, but a requirement that the
 new run no longer has stays behind as a stale point. To replace a document properly the indexer, after it has written the new run's points:

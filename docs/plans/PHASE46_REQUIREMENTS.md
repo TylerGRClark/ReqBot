@@ -12,7 +12,7 @@
 | 46.4 | Draft audit questions, marked as drafts | merged and live: `reqbot questions` writes a side file the checklist reads (#268, #282, #293); actor rule #311; narrowed prohibition rule #315 (his ratings are in `~/reqbot-agent-docs/reqbot/STATE.md`) |
 | 46.5 | Review on AFI 17-203 and one more AFI, with the owner | done: he reviewed the flagged rows and the possible-missed block and spot-checked AFI 17-203 the same night (2026-10-10: "Most of the requirements are here"); his findings became #299 (a table row cites its table) and #300. Further owner rulings (31 items, 2026-10-22) fed the clause-labeling test set. |
 
-*Update 2026-11-13: Phase 46 is built. The library is 23 documents (15 Air Force publications, 5 DoD instructions, a CJCS instruction, CNSSI 1253, one NIST publication) re-run with clause labeling; documents of outline or control numbering can be given exact paragraph references by a [document style](DOCUMENT_STYLES.md); figures and limits are in [Measured quality](QUALITY.md). The "Possible missed" block no longer exists.*
+*Update 2026-11-13: Phase 46 is built. The library is 23 documents (15 Air Force publications, 5 DoD instructions, a CJCS instruction, CNSSI 1253, one NIST publication) re-run with clause labeling; documents of outline or control numbering can be given exact paragraph references by a [document style](../DOCUMENT_STYLES.md); figures and limits are in [Measured quality](../QUALITY.md). The "Possible missed" block no longer exists.*
 
 ## 1. What the checklist is today (read from `services/checklist_service.py`, `pipeline/checklist_export.py`, and the AFI 17-203 output)
 

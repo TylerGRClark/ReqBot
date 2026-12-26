@@ -1,4 +1,4 @@
-"""Rough criticality flag (docs/CRITICALITY_FLAG_PLAN.md): sidecar scores, the look-first flag and the exports. The model call is injected, never made."""
+"""Rough criticality flag (docs/plans/CRITICALITY_FLAG_PLAN.md): sidecar scores, the look-first flag and the exports. The model call is injected, never made."""
 import csv
 import io
 import json

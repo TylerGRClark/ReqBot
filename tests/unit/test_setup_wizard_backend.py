@@ -1,4 +1,4 @@
-"""First-run setup checks (docs/WEB_UI_PARITY_PLAN.md, section 9a): the shared service, the two routes, and `reqbot init --check`."""
+"""First-run setup checks (docs/plans/WEB_UI_PARITY_PLAN.md, section 9a): the shared service, the two routes, and `reqbot init --check`."""
 import json
 from types import SimpleNamespace
 from unittest.mock import patch

@@ -294,7 +294,7 @@ other way around.
   a small NLI-model try-it-and-look-at-results pass per §4. Unchanged from the first draft, just
   renumbered.
 
-Category 5 stays a `docs/TODO_future_improvements.txt` note, not a WP.
+Category 5 stays a `docs/plans/TODO_future_improvements.txt` note, not a WP.
 
 ## 8. Remaining open questions
 

@@ -1,4 +1,4 @@
-"""Job routes (docs/WEB_UI_PARITY_PLAN.md, stages 3 and 4): list and read, cancel and retry. Admin only.
+"""Job routes (docs/plans/WEB_UI_PARITY_PLAN.md, stages 3 and 4): list and read, cancel and retry. Admin only.
 
 Starting a job is in `api/routes/intake.py`, next to the uploads that feed it."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request

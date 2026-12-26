@@ -4,7 +4,7 @@ import type { AdminMode } from '../api/admin'
 import { useJobs } from './useJobs'
 
 /**
- * What the Library page needs to know about adding documents (docs/WEB_UI_PARITY_PLAN.md, section 8): which way admin actions are protected on this server
+ * What the Library page needs to know about adding documents (docs/plans/WEB_UI_PARITY_PLAN.md, section 8): which way admin actions are protected on this server
  * (`mode`, null until the server has answered), whether this browser may use them (`enabled`), and the job list while it may.
  * `onLibraryChanged` is called when the job that was running has finished, so the document list can reload.
  */

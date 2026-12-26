@@ -1,6 +1,6 @@
 # ReqBot Phase 15 Extension — Retrieval Hardening
 
-**Status:** DEFERRED — see docs/TODO_future_improvements.txt for backlog entries
+**Status:** DEFERRED — see docs/plans/TODO_future_improvements.txt for backlog entries
 **Date:** April 2026
 **Predecessor:** Phase 15 HyDE spike (passed gate)
 
@@ -46,7 +46,7 @@ If accepted, these work packages act as Phase 15 extension work, not Phase 16 sc
 > **SUPERSEDED by deferral decision (2026-05-16).** The schedule below was written when this
 > work was proposed as near-term. The decision was made to defer all four work packages until
 > after Phase 18. This section is preserved as reference for when implementation resumes.
-> See `docs/TODO_future_improvements.txt` items #12–15 for the backlog entries.
+> See `docs/plans/TODO_future_improvements.txt` items #12–15 for the backlog entries.
 
 ~~**Weeks 1–2:** WP-15.5 (reranker) and WP-15.8 (multi-vector). These are the highest-value, lowest-risk spikes and do not depend on each other.~~
 
@@ -411,4 +411,4 @@ If a work package violates those constraints, the design is wrong.
 
 ---
 
-*This document is deferred backlog. See `docs/TODO_future_improvements.txt` items #12–15.*
+*This document is deferred backlog. See `docs/plans/TODO_future_improvements.txt` items #12–15.*

@@ -71,9 +71,9 @@ normalizing checks and the checklist.
 
 ## Should you add a second profile right now?
 
-Probably not yet (decision recorded 2026-07-27, see `docs/TODO_future_improvements.txt`'s
+Probably not yet (decision recorded 2026-07-27, see `docs/plans/TODO_future_improvements.txt`'s
 Decisions and Guardrails #8). Cybersecurity is meant to be the first domain, not the only one
-(`docs/PRODUCT_PRD.md`'s PR-2 names `hr_policy`/`safety`/`finance`/`acquisition` as future
+(`docs/plans/PRODUCT_PRD.md`'s PR-2 names `hr_policy`/`safety`/`finance`/`acquisition` as future
 candidates) — but three things make now a bad time to actually build one: no source documents exist
 yet for any candidate domain, testing a new profile is expensive (see the cache-bypass note above),
 and the one existing profile still leaks cybersecurity-specific assumptions into supposedly generic

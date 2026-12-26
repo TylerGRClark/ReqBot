@@ -415,7 +415,7 @@ environment variables: `REQBOT_MAX_UPLOAD_MB` (100), `REQBOT_MAX_PDF_PAGES`
 
 A calling server (a customer's web site, or our own gateway) sends a PDF and gets back an Excel checklist. **Nothing is kept**: the PDF, the working files and the record are deleted when
 the workbook is downloaded, or after `REQBOT_CHECKLIST_RESULT_SECONDS` (default 3600). Sign-in of end users belongs to the caller; ReqBot only checks the caller's **service key**
-(`reqbot service-key add NAME`), sent as `Authorization: Bearer <key>` from the server, never from a browser. Plan: [Public checklist plan](PUBLIC_CHECKLIST_PLAN.md).
+(`reqbot service-key add NAME`), sent as `Authorization: Bearer <key>` from the server, never from a browser. Plan: [Public checklist plan](plans/PUBLIC_CHECKLIST_PLAN.md).
 
 1. `POST /api/v1/checklists` with the PDF as the raw request body (and optionally `X-Submitter: <the caller's own id for the person>`, kept only as a short digest to allow one waiting
    checklist per person). Answer `202 {"ticket", "status_url"}`. The file's name is not kept; the ticket is long and random, and works only with the key that made it.

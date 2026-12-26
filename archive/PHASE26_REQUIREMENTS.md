@@ -205,7 +205,7 @@ export remains CLI/API/GUI-only until a concrete MCP use case proves file export
 **Scope:**
 
 - Create/finalize this Phase 26 requirements document.
-- Scrub `docs/TODO_future_improvements.txt`:
+- Scrub `docs/plans/TODO_future_improvements.txt`:
   - move completed items out of `ACTIVE BACKLOG`
   - keep MCP as active Phase 26 work
   - leave experiments/backburner items intact where still useful

@@ -1,4 +1,4 @@
-"""Remove a document (docs/WEB_UI_PARITY_PLAN.md, section 9, stage 6). Admin only, and never without a confirmation: see services/library_service.py."""
+"""Remove a document (docs/plans/WEB_UI_PARITY_PLAN.md, section 9, stage 6). Admin only, and never without a confirmation: see services/library_service.py."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 

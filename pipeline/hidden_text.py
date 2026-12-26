@@ -1,4 +1,4 @@
-"""Finding text in a PDF that a reader cannot see (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 3). No model, no network: it reads the page's own drawing instructions.
+"""Finding text in a PDF that a reader cannot see (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, section 3). No model, no network: it reads the page's own drawing instructions.
 
 A person looking at the page sees the visible text; a text extractor sees all of it. Text drawn invisibly, in the page's own color, too small to read, or off the page
 is how instructions for a model are hidden in a document. This audit lists such text per page so a document that hides some can be refused with a plain reason.

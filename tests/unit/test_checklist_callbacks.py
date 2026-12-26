@@ -1,4 +1,4 @@
-"""Callbacks of the public checklist interface (docs/PUBLIC_CHECKLIST_PLAN.md, step 5): only to hosts an operator listed, never content, never a redirect."""
+"""Callbacks of the public checklist interface (docs/plans/PUBLIC_CHECKLIST_PLAN.md, step 5): only to hosts an operator listed, never content, never a redirect."""
 import http.server
 import json
 import sys

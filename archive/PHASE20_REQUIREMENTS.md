@@ -3,7 +3,7 @@
 **Status:** COMPLETE 2026-07-19
 **Date:** 2026-05-17 (completed 2026-07-19)
 **Preceded by:** Phase 19 (GUI Capability Expansion — COMPLETE 2026-05-17)
-**Followed by:** Phase 21 (Checklist Generator MVP — defined in `docs/PRODUCT_PRD.md`)
+**Followed by:** Phase 21 (Checklist Generator MVP — defined in `docs/plans/PRODUCT_PRD.md`)
 
 ---
 
@@ -23,7 +23,7 @@ If a change would require new algorithmic logic or a new capability, it belongs 
 
 ## Context and Motivation
 
-ReqBot's product vision (`docs/PRODUCT_PRD.md`) is a domain-configurable requirements platform, not a cybersecurity-only tool. The Phase 16 service layer reorganization and Phase 19 GUI expansion have stabilized the architecture. Phase 20 is the right time to externalize hardcoded assumptions before checklist generation (Phase 21) lands — checklists need a profile concept to generate domain-appropriate items.
+ReqBot's product vision (`docs/plans/PRODUCT_PRD.md`) is a domain-configurable requirements platform, not a cybersecurity-only tool. The Phase 16 service layer reorganization and Phase 19 GUI expansion have stabilized the architecture. Phase 20 is the right time to externalize hardcoded assumptions before checklist generation (Phase 21) lands — checklists need a profile concept to generate domain-appropriate items.
 
 The risk is regression: the existing cybersecurity corpus (45 docs, ~32k requirements) is working well. Phase 20 must not change extraction, enrichment, or retrieval behavior for the default cybersecurity profile.
 

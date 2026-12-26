@@ -405,4 +405,4 @@ with a recall floor, because missing a real requirement is worse than keeping a 
 **Handoff.** Phase 45 (extraction quality) takes fragment attachment and junk detection, starting with
 measurement and a fair retrieval test. HyPE (index-side hypothetical questions) is a separate
 retrieval-side package that should be pursued and tested in its own phase
-(`docs/TODO_future_improvements.txt`, Retrieval Experiments item 3).
+(`docs/plans/TODO_future_improvements.txt`, Retrieval Experiments item 3).

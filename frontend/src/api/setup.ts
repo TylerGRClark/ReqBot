@@ -1,5 +1,5 @@
 /**
- * First-run setup calls (docs/WEB_UI_PARITY_PLAN.md, section 9a). Both are read-only: saving what the wizard collects goes through `updateConfig` in client.ts, and
+ * First-run setup calls (docs/plans/WEB_UI_PARITY_PLAN.md, section 9a). Both are read-only: saving what the wizard collects goes through `updateConfig` in client.ts, and
  * admin protection is switched with `reqbot token` on the server, never from the page.
  */
 import { z } from 'zod'

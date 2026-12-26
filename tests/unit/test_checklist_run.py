@@ -1,4 +1,4 @@
-"""The stateless checklist run and its scratch space (docs/PUBLIC_CHECKLIST_PLAN.md, step 1): a PDF in, a workbook out, nothing else kept."""
+"""The stateless checklist run and its scratch space (docs/plans/PUBLIC_CHECKLIST_PLAN.md, step 1): a PDF in, a workbook out, nothing else kept."""
 import json
 import os
 import shutil

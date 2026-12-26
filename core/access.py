@@ -1,4 +1,4 @@
-"""The admin access code: who may start jobs (docs/WEB_UI_PARITY_PLAN.md, section 3, item 3).
+"""The admin access code: who may start jobs (docs/plans/WEB_UI_PARITY_PLAN.md, section 3, item 3).
 
 ReqBot has no accounts. Until a customer's own sign-in layer is wired in, one secret code stands in for "this request is from the admin". It is created on the server with
 `reqbot token` (or supplied by the environment variable REQBOT_ADMIN_TOKEN, for a container) and kept in its own file, never in config.json, so `GET /api/config` and

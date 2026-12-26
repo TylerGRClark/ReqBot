@@ -1,4 +1,4 @@
-"""Hostile files must fail safely: a clean refusal, the web process untouched, nothing left behind (docs/HOSTILE_PDF_INTAKE_PLAN.md, step 6).
+"""Hostile files must fail safely: a clean refusal, the web process untouched, nothing left behind (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, step 6).
 
 Hand-built, no downloads. A decompression bomb is a few hundred kilobytes on disk that wants gigabytes of memory when a page is read."""
 import time

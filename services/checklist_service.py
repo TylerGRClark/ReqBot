@@ -331,7 +331,7 @@ def generate(processed_dir: Path, doc_key: str, profile_name: str) -> dict:
                 review_reasons.append("missing-section-title-path")
             if not page_refs:
                 review_reasons.append("missing-page-refs")
-            # Domain tags are no longer assigned (docs/PIPELINE_REDESIGN_PLAN.md), so a missing tag is not a reason to review; and confidence is only judged when the record carries one.
+            # Domain tags are no longer assigned (docs/plans/PIPELINE_REDESIGN_PLAN.md), so a missing tag is not a reason to review; and confidence is only judged when the record carries one.
             if confidence is not None and confidence < CONFIDENCE_REVIEW_THRESHOLD:
                 review_reasons.append("low-confidence")
             if source_profile != profile_name:

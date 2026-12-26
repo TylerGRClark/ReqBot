@@ -1,4 +1,4 @@
-"""Private scratch space for the public checklist service (docs/PUBLIC_CHECKLIST_PLAN.md).
+"""Private scratch space for the public checklist service (docs/plans/PUBLIC_CHECKLIST_PLAN.md).
 
 A checklist built from an uploaded PDF keeps nothing: every job works in its own folder here, and the folder is deleted when the result has been downloaded or when
 `result_seconds()` has passed, whichever comes first. Nothing here is ever written to the library or the search index.

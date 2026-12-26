@@ -1,4 +1,4 @@
-"""Public checklist jobs in the job service (docs/PUBLIC_CHECKLIST_PLAN.md, step 2): limits, states, one-time download, expiry."""
+"""Public checklist jobs in the job service (docs/plans/PUBLIC_CHECKLIST_PLAN.md, step 2): limits, states, one-time download, expiry."""
 import json
 import os
 import sys

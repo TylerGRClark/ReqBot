@@ -1,4 +1,4 @@
-"""Reading a PDF in a separate, locked-down process (docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
+"""Reading a PDF in a separate, locked-down process (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
 
 Docling opens the PDF; a crafted file can attack Docling or the libraries under it. With the switch on (`REQBOT_SEALED_READ=1`), Docling runs in a child process
 that gets none of the app's environment, an empty working folder, no network access to model hubs, and resource limits, and the only thing that comes back is the

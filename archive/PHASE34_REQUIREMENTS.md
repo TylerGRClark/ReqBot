@@ -22,7 +22,7 @@ in `CLAUDE.md` or anywhere else.
 | WP-34.1 — Deprecate Legacy Chunking, Docling-Only | Complete — legacy pymupdf/pdfplumber chunking removed (`pipeline/extract_pdf_to_text.py` deleted, `pipeline/chunk_text.py`'s legacy `run()`/helpers removed); `--layout-mode` removed from all three independent locations (`cli/reqbot.py`, `cli/console.py`, `pipeline/run_pipeline.py`'s own `main()`); docling failure is now an unconditional hard error; docling moved into the base install (`pyproject.toml`); `requirements.txt` retired in favor of `pip install .` (CI/Dockerfile updated accordingly) |
 | WP-34.2 — Reject Heading-Echoed and Unrepairable-Fragment Quotes in Step D | Complete — `_is_heading_echo`/`_is_unrepairable_fragment` added to `pipeline/parse_and_normalize.py`'s validation loop; hierarchy resolution moved earlier so `section_title_path` is available to the new checks; heading-echo uses `fuzz.ratio` (not literal substring containment — a real false-positive risk found during implementation, see §4 below) |
 | WP-34.3 — Expand `skip_sections` Heading Vocabulary | Complete — `"TERMS"` added to `profiles/cybersecurity.json`'s `skip_sections`, confirmed via a 6-document heading-vocabulary survey (see §4 below); no change to `_should_skip_section`'s matching algorithm — a real over-matching tradeoff was investigated (independently re-flagged by Codex on PR #163, confirmed still unfixable without regressions) and deliberately left as-is (documented in the function's docstring and pinned by regression tests) |
-| WP-34.4 — Spike: Description-Grounding Entailment Check | Spike complete, viable-with-a-fix — MiniCheck (flan-t5-large) caught 5/6 known-real fabricated-description examples (1 miss found by Codex review, a distinct modality-fabrication case) with zero false positives on 9 real faithful paraphrases (see §4 below); production integration scoped as explicit follow-up (`docs/TODO_future_improvements.txt` item 31), not implemented in this spike per its own Non-Goals |
+| WP-34.4 — Spike: Description-Grounding Entailment Check | Spike complete, viable-with-a-fix — MiniCheck (flan-t5-large) caught 5/6 known-real fabricated-description examples (1 miss found by Codex review, a distinct modality-fabrication case) with zero false positives on 9 real faithful paraphrases (see §4 below); production integration scoped as explicit follow-up (`docs/plans/TODO_future_improvements.txt` item 31), not implemented in this spike per its own Non-Goals |
 
 ---
 
@@ -310,7 +310,7 @@ strong, independently-replicated evidence.)
   not a vocabulary problem `skip_sections` can fix by adding words, since there's no parent heading
   text to match against. This is a docling/HybridChunker structural-parsing gap, not this WP's
   territory (which is `profiles/cybersecurity.json` vocabulary, not chunking logic). Not fixed here;
-  logged as item 30 in `docs/TODO_future_improvements.txt`.
+  logged as item 30 in `docs/plans/TODO_future_improvements.txt`.
 - **Over-matching risk investigated, not fixed:** confirmed empirically (not just hypothetically)
   that `_should_skip_section(["References to External Systems"], ["REFERENCES"])` returns `True` —
   a real false-positive shape. No live instance of this shape was found across the 6-document
@@ -439,7 +439,7 @@ paraphrases) — not "seems promising." The one miss is a distinct failure mode 
 fabrication on top of otherwise-faithful facts) worth flagging explicitly to whoever implements the
 follow-up, not evidence the overall approach doesn't work. Per this WP's own Non-Goals, no production
 Step D.5 change is made in this spike. Scoped as explicit follow-up:
-`docs/TODO_future_improvements.txt` item 31, updated to carry this caveat forward.
+`docs/plans/TODO_future_improvements.txt` item 31, updated to carry this caveat forward.
 
 ---
 
@@ -457,7 +457,7 @@ Phase 34 is complete when:
 5. `archive/PHASE33_REQUIREMENTS.md`'s WP-33.3 Findings' five failure-mode categories are all either
    closed (1–4) or have a documented spike outcome (the description-fabrication symptom underlying
    parts of 1 and 3, via WP-34.4) — category 5 (rare, low-priority) stays a
-   `docs/TODO_future_improvements.txt` note, not a WP, per WP-33.3's own original disposition.
+   `docs/plans/TODO_future_improvements.txt` note, not a WP, per WP-33.3's own original disposition.
 
 ---
 
