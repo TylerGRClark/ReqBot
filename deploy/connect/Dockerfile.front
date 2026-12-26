@@ -7,7 +7,7 @@ RUN printf '[nginx]\nname=nginx stable\nbaseurl=https://nginx.org/packages/rhel/
     && microdnf upgrade -y \
     && microdnf install -y --setopt=install_weak_deps=0 nginx-1.30.9 nginx-module-njs-1.30.9+1.0.3 gettext \
     && microdnf clean all \
-    && rm -f /etc/nginx/conf.d/default.conf
+    && rm -f /etc/nginx/conf.d/default.conf && chown 101:101 /etc/nginx/conf.d   # the start script writes the filled templates here
 
 # The DISA STIG settings that apply inside a container (OpenSCAP, RHEL 9 STIG profile): private default permissions for new files in shells
 # and root's shell start files readable by root only. The remaining findings are about disks, mounts and name lookup, which belong to the server.
