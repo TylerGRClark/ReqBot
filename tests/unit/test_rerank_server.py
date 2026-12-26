@@ -1,8 +1,7 @@
 """Unit tests for rerank_server/server.py's idle-unload and warm-up logic, 2026-10-29.
 
-This module deliberately has no package imports of its own (its Dockerfile copies
-only server.py into a minimal container, with no access to the rest of the repo) --
-import it directly off sys.path, the same way pipeline scripts add the repo root
+server.py deliberately has no package imports of its own (it runs as a script from the
+app image, as its own Compose service) -- import it directly off sys.path, the same way pipeline scripts add the repo root
 for standalone use.
 
 torch and transformers are faked via sys.modules, same discipline as test_reranker.py's
@@ -285,3 +284,13 @@ def test_load_failure_that_is_not_a_gpu_problem_still_raises(server, monkeypatch
     with pytest.raises(ValueError):
         server._ensure_loaded()
     assert server._model is None
+
+
+def test_the_rerank_service_runs_from_the_app_image():
+    yaml = pytest.importorskip("yaml")
+    root = _SERVER_DIR.parent
+    services = yaml.safe_load((root / "docker-compose.example.yml").read_text(encoding="utf-8"))["services"]
+    reranker = services["reranker"]
+    assert reranker["image"] == services["reqbot"]["image"] and "build" not in reranker and reranker["profiles"] == ["rerank"]
+    assert reranker["command"] == ["python", "/app/rerank_server/server.py"]
+    assert "COPY rerank_server/server.py ./rerank_server/server.py" in (root / "Dockerfile").read_text(encoding="utf-8")
