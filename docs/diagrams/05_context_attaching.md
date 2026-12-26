@@ -20,12 +20,15 @@ flowchart TD
     L -->|none| L4["Sentence only"]
 
     L3 --> M
-    L4 --> M
-    M["The row gets explained_text, explained_parts<br/>(lead_in, then sentence) and explain_notes<br/>the root and anchor fields untouched<br/>one row out for each row in: nothing is merged"]
+    L4 --> T{"A whole table line, with no lead-in,<br/>in a table that has a header row?"}
+    T -->|yes| T1["Shown text: the table caption, then each cell<br/>with its column header (table_context)"]
+    T -->|no| M
+    T1 --> M
+    M["The row gets explained_text, explained_parts<br/>(lead_in or table_context, then sentence) and explain_notes<br/>the root and anchor fields untouched<br/>one row out for each row in: nothing is merged"]
 
     classDef ok fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef keep fill:#fef3c7,stroke:#d97706,color:#78350f;
-    class S2,S3,L3,M ok;
+    class S2,S3,L3,T1,M ok;
     class L4 keep;
 ```
 

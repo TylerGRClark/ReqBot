@@ -6,11 +6,11 @@ How each line of a chunk is labeled, and which lines become rows. The model neve
 flowchart TD
     IN[("Chunks file<br/>each chunk's raw text, heading and section path")]
     C1["Cut each chunk into clauses by rule (no model):<br/>read line by line; a line with no two letters in a row ends the block;<br/>a line is joined to the one above unless it starts a list item or table row,<br/>or the one above already ends a sentence or a lead-in (colon);<br/>each block is cut into sentences (not after an abbreviation<br/>or a short section number); each clause keeps its exact offsets"]
-    C2["Each clause gets its context for the prompt:<br/>the chunk's heading, its paragraph reference,<br/>and the nearest lead-in line above it in the same chunk"]
+    C2["Each clause gets its context for the prompt:<br/>the chunk's heading, its paragraph reference,<br/>for a list item the lead-in line that governs it (as the checklist finds it),<br/>for a table line the caption and column headers"]
     B1["Clauses in document order, 4 per call<br/>(a call may span two chunks)"]
     R1{"Same clauses, same model,<br/>same filled prompt as a batch<br/>finished in an earlier run?"}
     REUSE["Reused from the raw responses file:<br/>no model call"]
-    R2["The frozen labeling prompt (its sha256 is checked)<br/>temperature 0, thinking off, 8192-token context<br/>the configured extraction model (ornith:35b measured)"]
+    R2["The frozen labeling prompt (its sha256 is checked)<br/>temperature 0, thinking off, 8192-token context<br/>the configured extraction model (ornith:35b measured),<br/>on whichever model server that job is set to use"]
     R3{"The request failed after 3 retries?"}
     F1["Batch failed: its chunks get no rows<br/>the next run in the same folder redoes it<br/>(5 failures in a row stop the run: not_attempted)"]
     R4{"A JSON list with ids 1 to 4,<br/>each label one of five?"}
@@ -54,6 +54,6 @@ flowchart TD
     class DROP drop;
 ```
 
-Before the first call the model server is checked: if it cannot be reached, or if not one batch could be labeled, the run stops with an error rather than write an empty document. Every line not labeled NOT_REQUIREMENT becomes a row, UNSURE included. A list's lead-in line ends in a colon, so it is labeled like any line but rejected by normalizing; it is put in front of its items in the explained text instead. Each table line is one clause. This step replaced the one that asked the model to write a list of requirements (deleted in October 2026, no switch back).
+Before the first call the model server is checked: if it cannot be reached, or if not one batch could be labeled, the run stops with an error rather than write an empty document. Every line not labeled NOT_REQUIREMENT becomes a row, UNSURE included. A list's lead-in line ends in a colon and is labeled like any other line; if it becomes a row it is kept, and it is also put in front of its items in the explained text. Each table line is one clause. This step replaced the one that asked the model to write a list of requirements (deleted in October 2026, no switch back).
 
 Back to the [diagram index](README.md).

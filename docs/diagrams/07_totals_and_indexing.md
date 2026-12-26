@@ -19,7 +19,7 @@ flowchart TD
             I1{"Quote empty?"}
             I1a["Skipped, with a warning"]
             I2["Text to embed, first that exists:<br/>the explained text, the quote<br/>then a line: Ref and the source reference"]
-            I3["Dense vector from the Ollama embedding model<br/>and a sparse keyword (BM25) vector<br/>in batches of 32; a failed batch is retried one by one;<br/>a record that still fails is skipped"]
+            I3["Dense vector from the embedding model<br/>and a sparse keyword (BM25) vector<br/>in batches of 32; a failed batch is retried one by one;<br/>a record that still fails is skipped"]
             I4["One point per requirement<br/>its ID comes from the requirement ID, so re-indexing overwrites<br/>payload: quote, explained text, clause label, citation label, metadata<br/>(the label is shown, never embedded)"]
             I1 -->|yes| I1a
             I1 -->|no| I2
@@ -36,11 +36,13 @@ flowchart TD
     end
 
     WHEN["The CLI ingest command indexes by default.<br/>The direct pipeline script indexes only when asked."]
+    SWAP["Re-ingesting a document: new points are written<br/>and checked before its old ones are removed"]
 
     N --> T1
     N --> I1
     CH[("Chunks file")] --> C1
     WHEN -.-> IDX
+    SWAP -.-> IDX
 
     classDef built fill:#d1fae5,stroke:#059669,color:#064e3b;
     classDef drop fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
@@ -48,7 +50,7 @@ flowchart TD
     classDef note fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b;
     class I1a drop;
     class N,CH,T2,T3 data;
-    class WHEN note;
+    class WHEN,SWAP note;
 ```
 
 The files are the record. The search index can always be rebuilt from them.
