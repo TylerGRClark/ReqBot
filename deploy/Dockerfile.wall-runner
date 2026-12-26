@@ -9,6 +9,10 @@ USER 0
 # The security fixes published since the base image above was built.
 RUN microdnf upgrade -y && microdnf clean all \
     && pip uninstall -y pip
+# The DISA STIG settings that apply inside a container (OpenSCAP, RHEL 9 STIG profile): private default permissions for new files in shells
+# and root's shell start files readable by root only. The remaining findings are about disks, mounts and name lookup, which belong to the server.
+RUN echo 'umask 077' >> /etc/profile && sed -i -E 's/(\bumask) +022/\1 077/' /etc/bashrc && echo 'umask 077' >> /etc/bashrc \
+    && mkdir -p /etc/tmpfiles.d && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do if [ -f "/root/$f" ]; then chmod 600 "/root/$f" || exit 1; echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; fi; done > /etc/tmpfiles.d/rootfiles.conf
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/wall_runner.py /app/wall_runner.py
 COPY deploy/docker_guard.py /app/docker_guard.py
