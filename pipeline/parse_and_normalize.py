@@ -141,7 +141,7 @@ _CITATION_CONNECTOR_WORDS = {
 # both ends, regardless of which specific characters they are, closes that
 # whole class of gap at once instead of growing the enumerated set one
 # reviewer finding at a time.
-_NON_ALNUM_EDGE_RE = re.compile(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$")
+_NON_ALNUM_EDGE_RE = re.compile(r"(?:^[^A-Za-z0-9]+)|(?:[^A-Za-z0-9]+$)")
 
 
 def _looks_like_citation_reference(word: str) -> bool:

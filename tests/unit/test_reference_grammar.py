@@ -207,7 +207,8 @@ def test_ref_text_forms():
 def test_labeling_is_repeatable_and_does_not_change_its_input():
     items = [H("ENCLOSURE A"), L("5."), L("a.")]
     snapshot = list(items)
-    assert refs(items) == refs(items)
+    first, again = refs(items), refs(items)
+    assert first == again
     assert items == snapshot
 
 
