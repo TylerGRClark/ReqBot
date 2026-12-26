@@ -109,7 +109,9 @@ services:
   qdrant:
     # Pinned to match this repo's qdrant-client==1.21.0 pin (pyproject.toml) — bump both
     # together rather than floating on :latest.
-    image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+    # Qdrant's own program on Red Hat 9's base image, built here (deploy/qdrant/Dockerfile). The data volume is the same as with Qdrant's own image, in both directions.
+    build: ./deploy/qdrant
+    image: reqbot-qdrant:v1.21.0
     ports:
       - "127.0.0.1:6333:6333"
     volumes:
