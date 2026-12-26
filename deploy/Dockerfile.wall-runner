@@ -9,4 +9,6 @@ COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/wall_runner.py /app/wall_runner.py
 COPY deploy/docker_guard.py /app/docker_guard.py
 WORKDIR /app
+# Root on purpose, and said out loud: it hands job folders to the app's group and clears them (the Compose file drops every other capability). The guard uses this image too.
+USER root
 ENTRYPOINT ["python", "/app/wall_runner.py"]
