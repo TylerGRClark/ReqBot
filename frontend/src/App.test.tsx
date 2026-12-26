@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import App from './App'
 import * as client from './api/client'
 import * as admin from './api/admin'
@@ -47,5 +48,31 @@ describe('the Library used to be the Corpus', () => {
     window.history.pushState({}, '', '/docs')
     render(<App />)
     await waitFor(() => expect(window.location.pathname).toBe('/library'))
+  })
+})
+
+describe('getting around the page', () => {
+  it('sends the front address to Search', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    await waitFor(() => expect(window.location.pathname).toBe('/search'))
+  })
+
+  it('follows the menu links and the browser Back button', async () => {
+    window.history.pushState({}, '', '/search')
+    render(<App />)
+    const user = userEvent.setup()
+    for (const [name, path] of [['Compare', '/compare'], ['Library', '/library'], ['Checklists', '/checklists'], ['Search', '/search']]) {
+      await user.click(screen.getAllByRole('link', { name })[0])
+      expect(window.location.pathname).toBe(path)
+    }
+    window.history.back()
+    await waitFor(() => expect(window.location.pathname).toBe('/checklists'))
+  })
+
+  it('shows the not-found page for an unknown address', async () => {
+    window.history.pushState({}, '', '/no-such-page')
+    render(<App />)
+    expect(await screen.findByText(/not found/i)).toBeTruthy()
   })
 })
