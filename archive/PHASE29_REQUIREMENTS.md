@@ -151,7 +151,7 @@ every API response's `context_text` is currently always `None`. This is the same
 **Non-goals:**
 - No change to `mcp_server/server.py`'s `map_evidence` — it has the identical gap, but this phase
   is a GUI/API change; touching MCP's mirror of this route is separate work if wanted later (log
-  to `docs/TODO_future_improvements.txt` if not folded into a future WP).
+  to `docs/plans/TODO_future_improvements.txt` if not folded into a future WP).
 - No new shared `<Collapsible>`/`<Accordion>` component — reuse `TraceView`'s inline pattern as-is;
   extracting a shared component is only worth it if a third use case shows up.
 
@@ -234,7 +234,7 @@ prevent.
   settings screen writes to config.json, same tier it already occupies; it does not add a new
   precedence tier or change how env vars interact with it.
 - No general authentication/authorization system — that's backlog item "Authentication /
-  multi-user hosting" (`docs/TODO_future_improvements.txt`, ROADMAP section), a materially bigger
+  multi-user hosting" (`docs/plans/TODO_future_improvements.txt`, ROADMAP section), a materially bigger
   initiative than this phase takes on. The loopback guard above is a stopgap scoped to this one
   new mutating endpoint, not a first installment of that broader item.
 
@@ -336,7 +336,7 @@ Phase 29 is complete when:
 3. Evidence view has a working `top_k` control and expandable sources/context.
 4. A working `/settings` screen exists, backed by a shared `config_service.py` that both the API
    and `reqbot init` use — no duplicated config-write logic between them.
-5. Backlog items #9, #10, and #17 in `docs/TODO_future_improvements.txt` are marked resolved.
+5. Backlog items #9, #10, and #17 in `docs/plans/TODO_future_improvements.txt` are marked resolved.
 
 ---
 

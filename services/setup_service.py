@@ -1,6 +1,6 @@
 """First-run setup checks: can ReqBot reach what it needs, and is every model it will use installed?
 
-Shared by `reqbot init`, `reqbot init --check` and the setup wizard (docs/WEB_UI_PARITY_PLAN.md, section 9a), so the command line and the web page never keep two copies
+Shared by `reqbot init`, `reqbot init --check` and the setup wizard (docs/plans/WEB_UI_PARITY_PLAN.md, section 9a), so the command line and the web page never keep two copies
 of "is this set up". Everything here only reads: it writes no setting, starts nothing and changes nothing on either service.
 """
 from __future__ import annotations

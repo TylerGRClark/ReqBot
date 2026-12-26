@@ -145,7 +145,7 @@ def skipped_because(item: dict) -> list[str]:
         result = requirement_kind.classify(item)
         kind = result["kind"]
         if kind in requirement_kind.POSITION_KINDS and result.get("kind_by_wording") not in (None, "unknown"):
-            kind = result["kind_by_wording"]  # a duty in a figure, front matter or table is still a duty: eligibility follows the wording (docs/PIPELINE_REDESIGN_PLAN.md)
+            kind = result["kind_by_wording"]  # a duty in a figure, front matter or table is still a duty: eligibility follows the wording (docs/plans/PIPELINE_REDESIGN_PLAN.md)
         if kind in gated:
             reasons.add(f"kind:{kind}")
     return sorted(reasons)

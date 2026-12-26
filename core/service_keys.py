@@ -1,4 +1,4 @@
-"""Service keys for the public checklist interface (docs/PUBLIC_CHECKLIST_PLAN.md, section 3).
+"""Service keys for the public checklist interface (docs/plans/PUBLIC_CHECKLIST_PLAN.md, section 3).
 
 A service key identifies the **calling server** (a customer's web site, or our own gateway), never an end user: the caller's own sign-in decides who a person is, and ReqBot only
 decides whether this server may submit PDFs. Each integrator has its own named key, so one can be cut off without touching the others and the usage record says which asked.

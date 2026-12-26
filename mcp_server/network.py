@@ -1,4 +1,4 @@
-"""The network door: the same seven read-only tools as `reqbot mcp`, served over HTTP to AI tools on other machines (docs/WEB_UI_PARITY_PLAN.md, section 4).
+"""The network door: the same seven read-only tools as `reqbot mcp`, served over HTTP to AI tools on other machines (docs/plans/WEB_UI_PARITY_PLAN.md, section 4).
 
 `reqbot mcp --http` starts it; it is never on unless asked for. It wraps the functions of mcp_server/server.py, so there is one implementation of every tool, and it differs
 from the stdio server only where a remote caller changes what is safe:

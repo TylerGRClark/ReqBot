@@ -1,4 +1,4 @@
-"""The app's side of the container wall: hand a PDF to the wall runner and collect the result (docs/HOSTILE_PDF_INTAKE_PLAN.md, the container wall).
+"""The app's side of the container wall: hand a PDF to the wall runner and collect the result (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, the container wall).
 
 Standard library only. The app never touches Docker. It writes a job into a spool folder shared with the runner (`deploy/wall_runner.py`) and waits for the runner to
 publish the result. Set `REQBOT_SEALED_WALL_DIR=<spool folder>` to use it; leave it unset and the wall is off (the sealed reader then runs as a separate process, or

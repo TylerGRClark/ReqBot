@@ -1,4 +1,4 @@
-"""core/text_scrub.py: remove only characters a reader cannot see; never alter visible wording (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 4)."""
+"""core/text_scrub.py: remove only characters a reader cannot see; never alter visible wording (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, section 4)."""
 import pytest
 
 from core import text_scrub as ts

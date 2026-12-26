@@ -1,4 +1,4 @@
-"""Requirement kind, stage 1 (docs/PIPELINE_REDESIGN_PLAN.md section 10): what sort of statement a checklist row is.
+"""Requirement kind, stage 1 (docs/plans/PIPELINE_REDESIGN_PLAN.md section 10): what sort of statement a checklist row is.
 
 Rule-based and verbatim: it reads the row's own words, its citation and its hint flags, never a model. It never edits the requirement, never drops a row. `unknown` is a legal answer.
 The only reader is the question gate (services/audit_questions.py), which calls `classify` itself; nothing is stored.

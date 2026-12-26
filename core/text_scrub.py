@@ -1,4 +1,4 @@
-"""Removing characters a reader cannot see from text read out of an untrusted PDF (docs/HOSTILE_PDF_INTAKE_PLAN.md, section 4).
+"""Removing characters a reader cannot see from text read out of an untrusted PDF (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, section 4).
 
 Invisible characters can hide instructions for a model (the Unicode "tag" block spells ASCII letters invisibly), reverse the displayed order of text (bidirectional
 overrides), or split a word so a check misses it (zero-width characters). They have no place in a requirement's wording, so they are removed before chunking.

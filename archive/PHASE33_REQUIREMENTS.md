@@ -1,13 +1,13 @@
 # ReqBot Phase 33 — Profile Vocabulary Deduplication, Skip-Section Gap Visibility & Actionability Spike
 
-**Status:** Locked (drafted 2026-07-28; source: `docs/TODO_future_improvements.txt` items 4, 5, and
+**Status:** Locked (drafted 2026-07-28; source: `docs/plans/TODO_future_improvements.txt` items 4, 5, and
 23 — the "Pipeline quality/cleanup" theme picked over UX continuation, retrieval experiments, and
 toolchain hygiene as the other live candidates)
 **Date:** 2026-07-28
 **Preceded by:** Phase 32 (Evidence Pipeline Provenance Investigation & Evidence/Search UX Cleanup) —
 closed 2026-07-28, all seven WPs complete.
 **Followed by:** None currently planned — next work will be selected from the live backlog
-(`docs/TODO_future_improvements.txt`) once Phase 33 closes.
+(`docs/plans/TODO_future_improvements.txt`) once Phase 33 closes.
 
 ---
 
@@ -20,14 +20,14 @@ in `CLAUDE.md` or anywhere else.
 |---|---|
 | WP-33.1 — Deduplicate Profile Vocabulary Constants | Complete — 4 files now derive from `core.profiles.default_profile()`; `pipeline/parse_and_normalize.py`'s dead copies deleted outright |
 | WP-33.2 — Surface the Skip-Section Docling-Only Gap | Complete — new `layout_mode_used`/`skip_sections_applied` fields in `stats.json`, surfaced via `reqbot docs`'s new Skip-Sect column; also fixed a discovered pre-existing bug where `mode` mislabeled every docling document as `pymupdf` |
-| WP-33.3 — Spike: Actionability Self-Verification | Spike complete — real, sizable problem confirmed, but not the single-cause "vagueness" problem the backlog assumed; it decomposes into 5 distinct root causes. Prompt-wording-alone tested empirically (twice, for stability) and does not reliably close any of them — actively counterproductive for the most dangerous category and for few-shot regurgitation risk. No fix shipped this phase — scoped as a follow-up backlog item (`docs/TODO_future_improvements.txt` item 23) |
+| WP-33.3 — Spike: Actionability Self-Verification | Spike complete — real, sizable problem confirmed, but not the single-cause "vagueness" problem the backlog assumed; it decomposes into 5 distinct root causes. Prompt-wording-alone tested empirically (twice, for stability) and does not reliably close any of them — actively counterproductive for the most dangerous category and for few-shot regurgitation risk. No fix shipped this phase — scoped as a follow-up backlog item (`docs/plans/TODO_future_improvements.txt` item 23) |
 
 ---
 
 ## 1. Phase Framing
 
 Unlike Phase 32 (triggered by one live walkthrough), this phase's items come from the existing
-backlog (`docs/TODO_future_improvements.txt` items 4, 5, 23), each verified against current code
+backlog (`docs/plans/TODO_future_improvements.txt` items 4, 5, 23), each verified against current code
 before being scoped here rather than trusting the backlog's own (in one case outdated) description.
 
 **WP-33.1 and WP-33.2 are bounded fixes with an already-understood failure mode. WP-33.3 is a spike,
@@ -81,7 +81,7 @@ actual footprint, not the backlog note's.
 
 ### WP-33.1 — Deduplicate Profile Vocabulary Constants
 
-**Source:** `docs/TODO_future_improvements.txt` item 4, rescoped after verifying against current code
+**Source:** `docs/plans/TODO_future_improvements.txt` item 4, rescoped after verifying against current code
 (see Phase Framing above).
 
 **Problem:** The cybersecurity profile's `domain_tags` (18 tags) and `requirement_types` (5 types)
@@ -167,7 +167,7 @@ using the now-profile-derived value).
 
 ### WP-33.2 — Surface the Skip-Section Docling-Only Gap
 
-**Source:** `docs/TODO_future_improvements.txt` item 5, rescoped (see this WP's Non-Goals and the
+**Source:** `docs/plans/TODO_future_improvements.txt` item 5, rescoped (see this WP's Non-Goals and the
 Phase Framing note above) after checking `pipeline/chunk_text.py`'s legacy path directly.
 
 **Problem:** A profile's `skip_sections` field only takes effect when the docling chunking path
@@ -241,7 +241,7 @@ showed `-` rather than being misreported as `no`.
 
 ### WP-33.3 — Spike: Actionability Self-Verification
 
-**Source:** `docs/TODO_future_improvements.txt` item 23.
+**Source:** `docs/plans/TODO_future_improvements.txt` item 23.
 
 **Goal:** Determine whether syntactically-obligation-shaped-but-not-independently-verifiable
 requirements ("too vague, contextual, administrative, or dependent on parent context" per the
@@ -292,7 +292,7 @@ the hand-labeled sample, not just "seems better."
 **Reject If / Next step:**
 - If the sampled failure rate is small, or stricter Step C prompt wording alone closes most of the
   gap: document the finding in this doc's Findings section (once written), leave the remaining edge
-  cases as a `docs/TODO_future_improvements.txt` note, and do not build a Step D.5 verifiability
+  cases as a `docs/plans/TODO_future_improvements.txt` note, and do not build a Step D.5 verifiability
   check this phase.
 - If the problem is real and sizable, and prompt-wording alone doesn't close it: do not merge a
   Step D.5 prompt/schema change inside this spike. Write up the confirmed pattern and false-positive/
@@ -412,7 +412,7 @@ and sizable (~37.5% of a random sample, well above noise), but stricter Step C p
 does **not** reliably close it, is actively counterproductive for the fragment category and for
 few-shot regurgitation risk across two independent runs, and shows no stable benefit anywhere else.
 No Step D.5 prompt/schema change is merged in this spike (per Guardrail #2 and the empirical result
-above). The actual fix is scoped as a follow-up in `docs/TODO_future_improvements.txt` item 23,
+above). The actual fix is scoped as a follow-up in `docs/plans/TODO_future_improvements.txt` item 23,
 rewritten with these five categories. They likely need different mechanisms rather than one
 `is_verifiable` classifier: a chunk-level or Step D structural filter for citation-list-shaped chunks
 (category 1), a minimum-predicate/no-trailing-colon structural check in Step D similar to the

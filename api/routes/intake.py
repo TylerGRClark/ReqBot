@@ -1,4 +1,4 @@
-"""Getting PDFs in, as an admin (docs/WEB_UI_PARITY_PLAN.md, section 6, stage 4).
+"""Getting PDFs in, as an admin (docs/plans/WEB_UI_PARITY_PLAN.md, section 6, stage 4).
 
 Every route here is admin only. A PDF arrives as the raw request body (no multipart library), is checked and stored by `services/intake_service.py`, and is started as an
 ingest job by a second request, so the same-name question can be asked between the two. The server never takes a path from a caller: an upload is named by the id this module

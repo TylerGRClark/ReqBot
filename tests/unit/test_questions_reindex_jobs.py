@@ -1,4 +1,4 @@
-"""Stage 6a of docs/WEB_UI_PARITY_PLAN.md, backend: draft questions and the library rebuild as jobs (job kinds, routes, progress)."""
+"""Stage 6a of docs/plans/WEB_UI_PARITY_PLAN.md, backend: draft questions and the library rebuild as jobs (job kinds, routes, progress)."""
 import json
 import sys
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Getting a PDF into the library as an admin: uploads, the inbox folder and the same-file rules (docs/WEB_UI_PARITY_PLAN.md, section 6, stage 4).
+"""Getting a PDF into the library as an admin: uploads, the inbox folder and the same-file rules (docs/plans/WEB_UI_PARITY_PLAN.md, section 6, stage 4).
 
 Only an admin adds documents. There is no end-user upload, and the server is never handed a path by a caller: an uploaded PDF is stored under
 `<processed_dir>/.uploads/<upload id>/<plain file name>`, and the only folder it reads PDFs from is the configured inbox. The PDF's stem is the document key everywhere in ReqBot,

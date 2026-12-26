@@ -96,7 +96,7 @@ The reviewer SDK is installed in the reviewer workflow and credential-free
 protocol-test job, with its direct version pinned in
 `.github/scripts/requirements-review.txt`; it is not a runtime dependency. Transitive packages are not
 locked by this first package. The architecture brief is
-[`.github/review_context.md`](../.github/review_context.md); keep it consistent with
+[`.github/review_context.md`](../../.github/review_context.md); keep it consistent with
 approved architecture changes.
 
 Automatic paid review runs only for non-draft PRs from this repository, on open,

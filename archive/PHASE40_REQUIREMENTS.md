@@ -409,7 +409,7 @@ structure-aware serialization work is real and evidenced, just not the top-ranke
 Explicitly not chosen by this phase — listed so the connection between WP-40's findings and WP-41's
 eventual scope is traceable, not implicit:
 
-- **Reranker** (`docs/TODO_future_improvements.txt`'s RETRIEVAL EXPERIMENTS item 1) — if ranking-miss
+- **Reranker** (`docs/plans/TODO_future_improvements.txt`'s RETRIEVAL EXPERIMENTS item 1) — if ranking-miss
   dominates: right requirements present in a larger candidate pool, just not well-ranked.
 - **`STEM_NEVER_EXTRACTED` / table-structure-aware serialization** (WP-39.2's own deferred backlog,
   `archive/PHASE39_REQUIREMENTS.md`'s Backlog) — if extraction failure / missing context / table

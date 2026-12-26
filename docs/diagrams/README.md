@@ -8,7 +8,7 @@ Last checked against the code on 2026-10-22 (the switch to clause labeling, WP-4
 - Boxes are work, diamonds are decisions, cylinders are files.
 - Green is built or passes. Amber is kept as it is, or a looser match. Red is rejected or nothing found.
   Blue is a side output or a note. Dashed grey is planned or switched off.
-- The stages are named by job, as in the [redesign plan](../PIPELINE_REDESIGN_PLAN.md). The old step letters
+- The stages are named by job, as in the [redesign plan](../plans/PIPELINE_REDESIGN_PLAN.md). The old step letters
   are not used here; section 6 of the plan translates them where an older document or a log line still has one.
 - The main diagrams show only what runs today. Planned and switched-off parts are on the roadmap diagram.
 - Code-style names (rejection labels, clause labels, hint flags) are the real names in the code, so they can be searched for.

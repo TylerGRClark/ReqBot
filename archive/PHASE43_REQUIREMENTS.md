@@ -53,7 +53,7 @@ This is the third phase in a row to surface or reaffirm the same recommendation 
 it. This phase is that scoping conversation, turned into an implementation plan.
 
 Prior planning already exists and this phase follows it rather than redesigning from scratch:
-`docs/TODO_future_improvements.txt`'s "Retrieval Experiments" §1, and the fuller architecture
+`docs/plans/TODO_future_improvements.txt`'s "Retrieval Experiments" §1, and the fuller architecture
 writeup in `archive/PHASE15_EXTENSION_RETRIEVAL_HARDENING.md` (WP-15.5), which specified the
 candidate-pool-then-rerank architecture, the FlashRank-first library choice, and explicit
 reject-if criteria.
@@ -136,7 +136,7 @@ Per the project's private agent-docs guide, a new dependency is a conversation, 
 call — flagging explicitly: this phase proposes **FlashRank** (lightweight, ONNX-based, no `torch`
 requirement — the same shape as `fastembed`'s existing BM25 model, downloading a small model to a
 local cache on first use). This matches existing project guidance in both
-`docs/TODO_future_improvements.txt` and the archived WP-15.5 writeup: "start with FlashRank for
+`docs/plans/TODO_future_improvements.txt` and the archived WP-15.5 writeup: "start with FlashRank for
 speed, escalate to a cross-encoder only if FlashRank precision is insufficient." Proposed as a new
 optional extra in `pyproject.toml` (mirroring `remote`/`mcp`/`grounding-check`) —
 `rerank = ["flashrank>=0.2.0"]` — kept out of the base install while this remains an opt-in spike.
@@ -189,7 +189,7 @@ If it later graduates to default-on, moving it into base dependencies is a separ
      evidence against reranking itself.
    - Add **Precision@5** to `compute_metrics()` — not currently computed (only recall@k and MRR
      exist today), but the primary gate metric per both Tyler's ask and
-     `docs/TODO_future_improvements.txt`'s existing gate criteria:
+     `docs/plans/TODO_future_improvements.txt`'s existing gate criteria:
      `precision@5 = |relevant ∩ top_5| / 5`.
    - `rerank_score` reporting: record each returned result's `rerank_score` in `per_query` output
      for **every** query, not only the 8 `shape == "zero"` ones. Codex review (PR #190) caught that

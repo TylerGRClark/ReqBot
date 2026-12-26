@@ -1046,7 +1046,7 @@ DECISIONS AND GUARDRAILS
 
 8. Do not build a second domain profile yet (2026-07-27)
    Cybersecurity is architecturally meant to be the first domain, not the only one
-   (docs/PRODUCT_PRD.md's PR-2 names hr_policy/safety/finance/acquisition as future
+   (docs/plans/PRODUCT_PRD.md's PR-2 names hr_policy/safety/finance/acquisition as future
    candidates), but building a real second profile now isn't worth it: no source
    documents exist for any candidate domain, non-default profiles bypass Step C's
    cache entirely (every iteration is a full re-extraction, not a resumed one --
@@ -1134,7 +1134,7 @@ DECISIONS AND GUARDRAILS
   known-good; the owner reviews only what is flagged, and the flag rate is reported before he reads
   anything. Weakness to measure: the same
   model family would be judging its own questions. If this catches the row 3 kind of problem, the repair
-  step in docs/PIPELINE_REDESIGN_PLAN.md (steps 8 to 10) may not be needed at all.
+  step in docs/plans/PIPELINE_REDESIGN_PLAN.md (steps 8 to 10) may not be needed at all.
 
 - [OBSOLETE: the junk flag was removed 2026-10-25, see eval/README.md] Make criticality and the junk flag mutually exclusive (2026-10-21, Tyler). Phase 1 of the checklist cleanup flag
   (docs/CLEANUP_FLAG_PLAN.md, deleted; in git history) shows both on a row. After the first runs across the 22 documents, count junk-flagged

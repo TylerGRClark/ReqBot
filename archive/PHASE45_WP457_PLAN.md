@@ -1,7 +1,7 @@
 # WP-45.7 plan: does separating discovery from resolution improve extraction? (measurement only)
 
 Status: **approved by Tyler 2026-10-05** (the resolver stage in scratch, and the held-out labeling), with the decisions in
-section 0. Part of `docs/PHASE45_REQUIREMENTS.md`. Everything below runs in a scratch directory against frozen inputs. No
+section 0. Part of `archive/PHASE45_REQUIREMENTS.md`. Everything below runs in a scratch directory against frozen inputs. No
 production code, prompt, schema, index or configuration changes.
 
 ## 0. Decisions (Tyler, 2026-10-05)
@@ -21,7 +21,7 @@ production code, prompt, schema, index or configuration changes.
   result is pushed as its own small PR for the Codex connector and the Gemini workflow to review. One open branch at a time.
 
 Prior art checked first (per the "check prior art" rule): this overlaps WP-45.2 C4 (neighbor window), WP-45.3 (pass two and
-grounded standalone statement), the parked "14B over-extract prompt", and backlog item 23 (`docs/TODO_future_improvements.txt`, item 23, the WP-33.3 actionability spike; Step C prompt changes are "the
+grounded standalone statement), the parked "14B over-extract prompt", and backlog item 23 (`docs/plans/TODO_future_improvements.txt`, item 23, the WP-33.3 actionability spike; Step C prompt changes are "the
 riskiest lever demonstrated": reference-list leakage fixes were unstable across two runs, and a longer prompt made the 8B
 regurgitate its few-shot examples verbatim). This plan does not replace those. It is the smallest test that tells us which of
 them is worth building, and it carries the regurgitation risk as a measured outcome.
@@ -82,7 +82,7 @@ Output: `{source_quote, source_ref}` only, constrained by a JSON schema. `num_ct
 | C4 | The only "not" categories are definitions, change logs, headings, cross-references and "general background". Scope text ("this issuance applies to ...") has no home, though Tyler wants it kept and attached | Tyler 2026-10-04 | Prompt plus a keep-and-flag bucket |
 | C5 | Binary output: keep or drop. An uncertain span has nowhere to go but out, which is exactly the loss we measured | No `uncertain` or `kind` field | Schema (scratch only here) |
 | C6 | The quote must be one contiguous verbatim span under 500 characters, so a list item cannot carry its stem. This is right for fidelity but means the governing clause is never captured at discovery | Step D grounding rules | Schema (optional second field, later) |
-| C7 | Context is one chunk. A stem or definition across a chunk boundary is invisible | `docs/PHASE45_REQUIREMENTS.md` C4 detail | Context assembly |
+| C7 | Context is one chunk. A stem or definition across a chunk boundary is invisible | `archive/PHASE45_REQUIREMENTS.md` C4 detail | Context assembly |
 | C8 | Few-shot regurgitation risk: a longer prompt made the 8B emit its examples verbatim on a clean chunk, twice | Backlog item 23 | Validation (measure and gate it) |
 
 ### Call 2: Step D.5 enrichment (`pipeline/enrich_requirements.py`)

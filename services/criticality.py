@@ -1,4 +1,4 @@
-"""Rough criticality flag for checklist rows (docs/CRITICALITY_FLAG_PLAN.md): a hint about what to look at first, never part of the requirement data.
+"""Rough criticality flag for checklist rows (docs/plans/CRITICALITY_FLAG_PLAN.md): a hint about what to look at first, never part of the requirement data.
 
 A second job beside the draft audit questions (`reqbot questions` runs both; `--no-criticality` skips this one), with its own model call per row and its own sidecar file
 (`<doc>_criticality.jsonl`) that `checklist_service.generate` reads back, so building a checklist never calls a model. The score is the plain scale below, read from the model's own

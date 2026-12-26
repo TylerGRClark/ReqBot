@@ -55,7 +55,7 @@ not re-litigated here.
   sparse BM25 + an optional third HyDE-generated-hypothesis dense leg, fused via Qdrant-native RRF,
   with an LLM query-rewrite step ahead of it (expands acronyms, extracts control IDs/domain tags) and
   a `min_score=0.02` floor after fusion. No reranking stage exists (`RETRIEVAL EXPERIMENTS` section of
-  `docs/TODO_future_improvements.txt` lists a reranker spike as an unstarted backlog item — not
+  `docs/plans/TODO_future_improvements.txt` lists a reranker spike as an unstarted backlog item — not
   duplicated by this phase, see Non-Goals).
 - **No retrieval-quality eval harness exists at all.** `eval/eval_harness.py` measures Step C
   extraction precision/recall only (does the LLM find the right requirements in a chunk) — nothing
@@ -96,7 +96,7 @@ not re-litigated here.
   (`pipeline/llm_extract_requirements.py`, Step C/D). This phase doesn't touch extraction logic,
   prompts, or the description-grounding gate — only what happens after a requirement record already
   exists, at embedding/search time.
-- **Not a reranker.** Already a separate, unstarted backlog item (`docs/TODO_future_improvements.txt`
+- **Not a reranker.** Already a separate, unstarted backlog item (`docs/plans/TODO_future_improvements.txt`
   RETRIEVAL EXPERIMENTS section, item 1). Worth its own phase, evaluated against this same harness
   once it exists — not bundled into this one to keep each change independently measurable.
 - **Not multi-vector retrieval, HyPE, or a corrective retrieval gate.** Same reasoning — separate,
@@ -346,7 +346,7 @@ look sane, not just that the numbers moved.
   *against* naively scaling straight to Anthropic's full LLM-generated-context technique next, since an
   LLM given the same section-heading/parent_context inputs could make the same mistake — a future
   attempt needs the LLM prompt to explicitly recognize and skip procedural/administrative framing, not
-  just summarize whatever surrounding text exists. See `docs/TODO_future_improvements.txt` for the
+  just summarize whatever surrounding text exists. See `docs/plans/TODO_future_improvements.txt` for the
   backlog item.
 
 ---
@@ -372,7 +372,7 @@ look sane, not just that the numbers moved.
   against the real harness first. This phase exists because that harness didn't exist at all; don't
   let it ship without one either.
 - Don't conflate this with extraction-quality work. If something looks like an extraction problem
-  while working on this phase, note it in `docs/TODO_future_improvements.txt` and move on — it
+  while working on this phase, note it in `docs/plans/TODO_future_improvements.txt` and move on — it
   belongs in a Phase 32-35-style extraction fix, not here.
 - The labeled query set's ground truth must be hand-verified against real corpus text, the same
   discipline as `eval/gold_description_grounding.jsonl` — an LLM-generated label is a candidate to

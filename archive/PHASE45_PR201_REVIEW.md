@@ -20,7 +20,7 @@ by this PR. No production code, corpus, index, or GitHub discussion was changed 
 ### 1. P2 — The negation scan cannot support “no dropped negation”
 
 Locations: `eval/spike_results/wp_45_audit/check_f07.py:48–58`,
-`docs/TODO_future_improvements.txt:499–500`, and the README's F07 result.
+`docs/plans/TODO_future_improvements.txt:499–500`, and the README's F07 result.
 
 The scan skips contiguous quotes and counts negation only inside RapidFuzz's selected
 destination span. Both choices can exclude the omitted negation itself. Fixing the
@@ -70,7 +70,7 @@ not establish that its contents still match the saved experiment.
 
 ### 3. P2 — Better attachments will not make governing clauses appear in checklists
 
-Location: `docs/TODO_future_improvements.txt:638–644`, particularly “it may largely solve
+Location: `docs/plans/TODO_future_improvements.txt:638–644`, particularly “it may largely solve
 itself once stem accuracy improves.”
 
 The item correctly identifies that `services/checklist_service.py` ignores `parent_stem`

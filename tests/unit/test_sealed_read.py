@@ -1,4 +1,4 @@
-"""pipeline/sealed_read.py: the JSON hand-off between reading a PDF and everything after it (docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
+"""pipeline/sealed_read.py: the JSON hand-off between reading a PDF and everything after it (docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, step 2).
 
 The Docling-dependent checks are skipped where docling-core is not installed; the contract checks (environment, limits, size cap, failures) run everywhere."""
 import json

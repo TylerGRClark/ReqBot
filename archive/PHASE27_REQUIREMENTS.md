@@ -27,7 +27,7 @@ Phase 26 added ReqBot's MCP server. Codex and Gemini's automated reviews on PR #
 caught four real bugs in the *shared* service layer — code that predates MCP and is used
 identically by the CLI and API — while reviewing the MCP tools that happen to call it. Per this
 project's thin-wrapper rule, none of them were patched inside `mcp_server/server.py`; each was
-logged as its own backlog item in `docs/TODO_future_improvements.txt` (items #12–15) for a
+logged as its own backlog item in `docs/plans/TODO_future_improvements.txt` (items #12–15) for a
 properly planned WP instead.
 
 Phase 27 is that WP work: close out all four findings at the shared service layer so CLI, API,
@@ -50,7 +50,7 @@ and MCP all benefit identically, before starting any new feature phase.
 - No new MCP tools, no new CLI commands, no new API routes beyond what's needed to expose an
   existing fix consistently.
 - No retrieval quality work (reranking, multi-vector, etc. — tracked separately under
-  "RETRIEVAL EXPERIMENTS" in `docs/TODO_future_improvements.txt`).
+  "RETRIEVAL EXPERIMENTS" in `docs/plans/TODO_future_improvements.txt`).
 - No broader `document_id` vs. `source_pdf` naming/schema unification across the whole codebase
   — WP-27.3 resolves this only for evidence's filter, not everywhere the ambiguity exists.
 - No touching `compare_service.py` — its `doc_keys`/`source_pdf` handling was reviewed in
@@ -326,7 +326,7 @@ Phase 27 is complete when:
 1. All four WPs are merged.
 2. Full unit suite passes; `ruff check .` passes.
 3. None of the five findings this phase closes (backlog items #12–16) remain open in
-   `docs/TODO_future_improvements.txt` — remove or mark resolved as each WP lands.
+   `docs/plans/TODO_future_improvements.txt` — remove or mark resolved as each WP lands.
 4. CLI, API, and MCP behave identically for every change in this phase — no interface-specific
    forks introduced while fixing these.
 5. No new bugs of the same shape (MCP-only patches, un-validated filter inputs, silently
@@ -351,4 +351,4 @@ Carried forward from Phase 26, still binding:
    amendment to the original lock; it doesn't open the door to further additions without the same
    explicit confirmation. New ideas surfaced while working these WPs beyond what's already scoped
    above (e.g. whether `evidence_service.build()`'s call-site duplication should be refactored
-   further) go back into `docs/TODO_future_improvements.txt`, not into this phase's diff.
+   further) go back into `docs/plans/TODO_future_improvements.txt`, not into this phase's diff.

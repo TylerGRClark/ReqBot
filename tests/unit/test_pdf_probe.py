@@ -1,5 +1,5 @@
 """The child process that opens an untrusted PDF for the web/API process (services/intake_service.run_probe) runs with none of the app's environment,
-an empty working folder, no ability to write files and tight limits. Plan: docs/HOSTILE_PDF_INTAKE_PLAN.md, step 2."""
+an empty working folder, no ability to write files and tight limits. Plan: docs/plans/HOSTILE_PDF_INTAKE_PLAN.md, step 2."""
 import os
 import subprocess
 from pathlib import Path

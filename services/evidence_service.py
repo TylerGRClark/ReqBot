@@ -72,7 +72,7 @@ def _resolve_synthesis_domain_tags(hits: list) -> list[str] | None:
     by trace_service.py/checklist_service.py/docs_service.py. The Evidence API
     filters by document/domain-tag/requirement-type, not by profile, so results
     spanning more than one profile aren't structurally prevented even though
-    today's corpus is cybersecurity-only end to end (docs/TODO_future_improvements.txt
+    today's corpus is cybersecurity-only end to end (docs/plans/TODO_future_improvements.txt
     Decisions and Guardrails #8). Handled simply per this WP's scope: agree on one
     profile or fall back, never guess or merge vocabularies.
     """

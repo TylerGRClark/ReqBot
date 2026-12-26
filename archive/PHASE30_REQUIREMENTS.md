@@ -6,7 +6,7 @@ WP-30.1)
 **Date:** 2026-07-26
 **Preceded by:** Phase 29 (Settings Screen & Evidence View UX)
 **Followed by:** None currently planned — next work will be selected from the live backlog
-(`docs/TODO_future_improvements.txt`) once Phase 30 closes.
+(`docs/plans/TODO_future_improvements.txt`) once Phase 30 closes.
 
 ---
 
@@ -230,7 +230,7 @@ Phase 30 is complete when:
    shared clamp/parse logic living in one place.
 4. At least `ConfigResponse` and `EvidenceResponse` are runtime-validated at the API client
    boundary.
-5. Backlog items #8, #18, and #19 in `docs/TODO_future_improvements.txt` are marked resolved.
+5. Backlog items #8, #18, and #19 in `docs/plans/TODO_future_improvements.txt` are marked resolved.
 
 ---
 

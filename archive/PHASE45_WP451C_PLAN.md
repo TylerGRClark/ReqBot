@@ -1,6 +1,6 @@
 # WP-45.1(c)/(d) — Fair retrieval test: plan (draft, local, untracked)
 
-*Draft 2026-10-04, **revised the same day after Codex's review (`docs/PHASE45_WP451C_REVIEW.md`; changes marked "Codex")**. Nothing in this plan has been built or run. The parts marked
+*Draft 2026-10-04, **revised the same day after Codex's review (`archive/PHASE45_WP451C_REVIEW.md`; changes marked "Codex")**. Nothing in this plan has been built or run. The parts marked
 "measured today" are read-only checks I ran while writing it; they changed no files in the repo and wrote nothing to
 Qdrant.*
 

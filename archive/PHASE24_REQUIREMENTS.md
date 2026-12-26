@@ -627,7 +627,7 @@ refresh work together without regressions.
 - Update README command descriptions for ingest, reindex, index, and index-context, including
   `--requirements-only`.
 - Update `docs/OPERATIONS.md` with the simplified setup and rebuild workflows.
-- Update `docs/TODO_future_improvements.txt` by removing or moving completed items (including the
+- Update `docs/plans/TODO_future_improvements.txt` by removing or moving completed items (including the
   HyDE promotion backlog item, now closed).
 - Move MCP tool surface into Phase 25 candidate/backlog docs.
 - Confirm the WP-24.6 corpus refresh gate passed.

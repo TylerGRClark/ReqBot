@@ -1,4 +1,4 @@
-"""First-run setup (docs/WEB_UI_PARITY_PLAN.md, section 9a): is ReqBot set up, and what would a given configuration find?
+"""First-run setup (docs/plans/WEB_UI_PARITY_PLAN.md, section 9a): is ReqBot set up, and what would a given configuration find?
 
 Read-only. Saving what the wizard collects goes through the existing `POST /api/config` (same writer `reqbot init` uses), and admin protection is switched with
 `reqbot token` on the server, never from a request: a route that could turn it off would be the one thing an attacker wants.

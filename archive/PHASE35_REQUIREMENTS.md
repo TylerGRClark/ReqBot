@@ -211,7 +211,7 @@ WP-35.2's sweep meaningful — not just WP-34.4's original 15 relabeled.
   - `REQ-c6d23854cd0b` surfaced a real gap in `parse_and_normalize.py`'s `_is_unrepairable_fragment`:
     it only fires on colon-terminated quotes, but this record — a bare enumerated list-item topic
     phrase with no trailing colon — has the identical fabrication shape. Logged as item 32 in
-    `docs/TODO_future_improvements.txt`; out of scope to fix in this WP.
+    `docs/plans/TODO_future_improvements.txt`; out of scope to fix in this WP.
 - **Self-caught data-completeness bug:** the first commit on this WP's PR was built from a harvest run
   where `afi10-2402.pdf`'s ingest (started in the background, ~135 chunks, much larger/slower than
   the other 5 fresh documents) hadn't actually finished — its completion notification arrived only
@@ -799,7 +799,7 @@ they compose correctly against a real, full pipeline run.
   paraphrase). This WP's integration run didn't discover a new blind spot; it **reproduced an
   already-known, already-measured weakness** that was already 80% of the reported false-positive
   rate WP-35.2 accepted when choosing the threshold — corrected in
-  `docs/TODO_future_improvements.txt` item 33, which now cites these exact numbers instead of the
+  `docs/plans/TODO_future_improvements.txt` item 33, which now cites these exact numbers instead of the
   "invisible to calibration" claim.
   WP-35.3's modality check correctly did not flag any of these 5 (nothing obligatory was invented) —
   the two checks' specificity is working as designed; this is purely an entailment-threshold
@@ -838,7 +838,7 @@ they compose correctly against a real, full pipeline run.
   fabrication symptom this phase fixes, plus the Conclusion's forward-looking "claim/entailment
   problem... worth scoping as its own investigation" note) updated with closing pointers to this
   phase's actual implementation, closing the loop WP-34.4's spike opened back in Phase 34.
-- `docs/TODO_future_improvements.txt` item 31 marked `[RESOLVED -- Phase 35, WP-35.1 through
+- `docs/plans/TODO_future_improvements.txt` item 31 marked `[RESOLVED -- Phase 35, WP-35.1 through
   WP-35.4]`, replacing its now-stale "not yet implemented" scoping text with a concise pointer to
   this phase doc — matching item 25's existing resolved-item format.
 - Full `pytest` suite (746 tests) passes; `ruff check .` clean.
@@ -861,9 +861,9 @@ Phase 35 is complete when:
    with WP-35.2's originally-measured 5.4%, not a new regression) — not as an unqualified 100%
    guarantee, which WP-35.2 never claimed. The exact-match false-positive pattern this surfaced is a
    real, already-known-and-accepted calibration weakness, tracked as
-   `docs/TODO_future_improvements.txt` item 33, not a phase blocker.
+   `docs/plans/TODO_future_improvements.txt` item 33, not a phase blocker.
 6. ✅ Full unit suite passes (`pytest`); `ruff check .` passes.
-7. ✅ `docs/TODO_future_improvements.txt` item 31 is marked resolved, pointing at this phase.
+7. ✅ `docs/plans/TODO_future_improvements.txt` item 31 is marked resolved, pointing at this phase.
 
 **Phase 35 is complete.** Item 5 is met on the precise terms above, not on the imprecise "known
 faithful descriptions pass" framing this doc first shipped with — corrected after Codex review
