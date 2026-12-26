@@ -9,12 +9,11 @@ RUN microdnf upgrade -y && microdnf clean all
 RUN echo 'umask 077' >> /etc/profile && sed -i -E 's/(\bumask) +022/\1 077/' /etc/bashrc && echo 'umask 077' >> /etc/bashrc \
     && mkdir -p /etc/tmpfiles.d && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do if [ -f "/root/$f" ]; then chmod 600 "/root/$f" || exit 1; echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; fi; done > /etc/tmpfiles.d/rootfiles.conf
 # Token signatures are checked with Red Hat's own cryptography package, which uses the system's OpenSSL (and so its FIPS module on a FIPS host). The wheel from PyPI carries a private
-# OpenSSL that FIPS mode does not reach, so it must not be installed here: PyJWT goes in without its [crypto] extra, into an environment that sees the system package.
+# OpenSSL that FIPS mode does not reach, so it must not be installed here: PyJWT goes in without its [crypto] extra, and the system's package folders are added after the image's own (a .pth file).
 RUN microdnf install -y python3.12-cryptography && microdnf clean all \
-    && /usr/bin/python3.12 -m venv --system-site-packages /opt/verify \
-    && /opt/verify/bin/pip install --no-cache-dir fastapi==0.168.3 "uvicorn==0.58.0" "httpx==0.29.0" "pyjwt==2.15.1" \
-    && /opt/verify/bin/python -c "import cryptography, sys; sys.exit(not cryptography.__file__.startswith('/usr/lib'))"
-ENV PATH=/opt/verify/bin:$PATH
+    && pip install --no-cache-dir fastapi==0.168.3 "uvicorn==0.58.0" "httpx==0.29.0" "pyjwt==2.15.1" \
+    && for d in /usr/lib64/python3.12/site-packages /usr/lib/python3.12/site-packages; do echo "$d"; done > "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/zz-system-packages.pth" \
+    && python -c "import cryptography, sys; sys.exit(not cryptography.__file__.startswith('/usr/lib'))"
 WORKDIR /app
 COPY deploy/connect/verify.py /app/verify.py
 # A numbered user with no account and no rights: it needs none, so no account tools are installed.
