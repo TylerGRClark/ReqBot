@@ -24,6 +24,7 @@ GUI (when frontend/dist/ is built):
 Swagger UI is at /api-docs.
 """
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -123,9 +124,10 @@ if _INDEX_HTML.exists():
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_fallback(full_path: str) -> _FileResponse:
-        candidate = (_DIST_DIR / full_path).resolve()
-        if candidate.is_file() and candidate.is_relative_to(_DIST_DIR_RESOLVED):
-            return _FileResponse(str(candidate))
+        root = str(_DIST_DIR_RESOLVED)
+        candidate = os.path.realpath(os.path.join(root, full_path))
+        if candidate.startswith(root + os.sep) and os.path.isfile(candidate):   # inside first, then look
+            return _FileResponse(candidate)
         # Known SPA routes with dotted path params always get index.html.
         if any(full_path.startswith(p) for p in _SPA_PREFIXES):
             return _FileResponse(str(_INDEX_HTML))

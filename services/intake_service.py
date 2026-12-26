@@ -177,7 +177,11 @@ class UploadWriter:
             self.id = f"UP-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             self.dir = uploads_dir(processed_dir) / self.id
             self.dir.mkdir(parents=True)
-        self._part = self.dir / (self.name + ".part")
+        folder = os.path.realpath(self.dir)
+        part = os.path.realpath(os.path.join(folder, self.name + ".part"))
+        if not part.startswith(folder + os.sep):
+            raise IntakeError("bad_name", "The file name has no usable characters.", 400)
+        self._part = Path(part)
         self._file = open(self._part, "wb")
         self._hash = hashlib.sha256()
         self._head = b""
@@ -232,8 +236,12 @@ def read_upload(processed_dir: Path, upload_id: str) -> dict:
     """The record written when an upload finished. Only an id of the exact shape this module makes is looked up, so no path can be built from caller input."""
     if not UPLOAD_ID.match(upload_id or ""):
         raise IntakeError("no_such_upload", "No such upload.", 404)
+    root = os.path.realpath(uploads_dir(processed_dir))
+    record = os.path.realpath(os.path.join(root, upload_id, "upload.json"))
+    if not record.startswith(root + os.sep):
+        raise IntakeError("no_such_upload", "No such upload.", 404)
     try:
-        meta = json.loads((uploads_dir(processed_dir) / upload_id / "upload.json").read_text(encoding="utf-8"))
+        meta = json.loads(Path(record).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise IntakeError("no_such_upload", "No such upload.", 404) from None
     if not Path(meta.get("path", "")).is_file():

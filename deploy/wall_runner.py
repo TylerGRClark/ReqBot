@@ -393,8 +393,8 @@ def run_job(cfg: Config, job_id: str, executor: Callable = default_executor) -> 
             _finish(cfg, job_id, False, 2, f"document.pdf was refused: {e}.", None)
             return
         shutil.rmtree(work, ignore_errors=True)
-        os.chmod(in_dir, 0o755)
-        os.chmod(in_dir / INPUT_NAME, 0o644)
+        os.chmod(in_dir, 0o755)  # NOSONAR - the unprivileged reader must enter it; the folders above are private (0700)
+        os.chmod(in_dir / INPUT_NAME, 0o644)  # NOSONAR - the unprivileged reader must read it; the folders above are private (0700)
         timeout = min(request["timeout"] or cfg.default_timeout, cfg.max_timeout)
         cmd = build_command(cfg, job_id, in_dir, request["max_pages"], request["mode"])
         kill = lambda: subprocess.run([cfg.docker, "kill", container_name(job_id)], capture_output=True, timeout=30)   # noqa: E731

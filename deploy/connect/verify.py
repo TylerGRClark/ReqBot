@@ -82,7 +82,7 @@ class Verifier:
         if not token:
             return None, "no token"
         try:
-            head = jwt.get_unverified_header(token)
+            head = jwt.get_unverified_header(token)  # NOSONAR - the header only picks the key; jwt.decode below verifies signature, audience, issuer and expiry
             if head.get("alg") not in ALGORITHMS:
                 return None, "algorithm"
             key = self._key(str(head.get("kid", "")))

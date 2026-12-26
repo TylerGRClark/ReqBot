@@ -927,7 +927,7 @@ def run(
                 syn_api_key = _os.environ.get(_cfg_syn.api_key_env, "")
                 if not syn_api_key:
                     print(
-                        f"[!] Remote synthesis configured but {_cfg_syn.api_key_env} "
+                        "[!] Remote synthesis configured but the environment variable named in the api_key_env setting "
                         "is not set — falling back to local",
                         file=sys.stderr,
                     )

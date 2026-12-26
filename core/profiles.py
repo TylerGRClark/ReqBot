@@ -7,6 +7,7 @@ and fails fast with a clear error on unknown or malformed input.
 
 import copy
 import json
+import os
 from pathlib import Path
 
 _PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
@@ -86,7 +87,11 @@ def load_profile(name: str) -> dict:
     if "/" in name or "\\" in name:
         raise ValueError(f"Profile name must not contain path separators: '{name}'")
 
-    profile_path = _PROFILES_DIR / f"{name}.json"
+    root = os.path.realpath(_PROFILES_DIR)
+    resolved = os.path.realpath(os.path.join(root, f"{name}.json"))
+    if not resolved.startswith(root + os.sep):
+        raise ValueError(f"Profile name must not leave the profiles folder: '{name}'")
+    profile_path = Path(resolved)
     if not profile_path.exists():
         raise FileNotFoundError(f"Profile not found: {profile_path}")
 

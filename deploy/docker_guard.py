@@ -131,7 +131,7 @@ def validate_create(body: object, cfg: Config) -> Optional[str]:
     if host.get("SecurityOpt") not in (["no-new-privileges"], ["no-new-privileges:true"]):
         return "field SecurityOpt"
     tmpfs = host.get("Tmpfs")
-    if not isinstance(tmpfs, dict) or set(tmpfs) != {"/tmp"} or not isinstance(tmpfs["/tmp"], str) or not TMPFS_OPTIONS.fullmatch(tmpfs["/tmp"]):
+    if not isinstance(tmpfs, dict) or set(tmpfs) != {"/tmp"} or not isinstance(tmpfs["/tmp"], str) or not TMPFS_OPTIONS.fullmatch(tmpfs["/tmp"]):  # NOSONAR - the sealed reader's own private memory folder, not a shared one on the host
         return "field Tmpfs"
     mem, swap = host.get("Memory"), host.get("MemorySwap")
     if not isinstance(mem, int) or isinstance(mem, bool) or not 0 < mem <= cfg.max_memory or swap != mem:
@@ -164,7 +164,7 @@ def canonical_create(doc: dict, cfg: Config) -> dict:
         "Env": list(doc["Env"]), "Cmd": list(doc["Cmd"]),
         "HostConfig": {
             "Binds": list(host["Binds"]), "LogConfig": {"Type": "none", "Config": {}}, "NetworkMode": "none", "AutoRemove": True, "CapDrop": ["ALL"], "Privileged": False,
-            "ReadonlyRootfs": True, "SecurityOpt": ["no-new-privileges"], "Tmpfs": {"/tmp": host["Tmpfs"]["/tmp"]},
+            "ReadonlyRootfs": True, "SecurityOpt": ["no-new-privileges"], "Tmpfs": {"/tmp": host["Tmpfs"]["/tmp"]},  # NOSONAR - the sealed reader's own private memory folder, not a shared one on the host
             "Memory": host["Memory"], "MemorySwap": host["Memory"], "NanoCpus": host["NanoCpus"], "PidsLimit": host["PidsLimit"],
         },
     }
