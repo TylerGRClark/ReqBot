@@ -19,7 +19,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 WORKDIR /app
 
 # Docling's OCR (rapidocr) depends on the non-headless opencv-python, which loads libGL, libxcb
@@ -27,7 +27,9 @@ WORKDIR /app
 # first PDF conversion fails with "cannot open shared object file" (libxcb.so.1 / libGL.so.1).
 # libgl1 pulls in libxcb transitively. CI's docker job runs build/smoke_parse_chunk.py to catch a
 # regression here.
+# `upgrade` takes the security fixes published since the base image above was built.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
