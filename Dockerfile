@@ -39,7 +39,7 @@ RUN microdnf upgrade -y && microdnf install -y --setopt=install_weak_deps=0 util
 # and root's shell start files readable by root only. The remaining findings are about disks, mounts and name lookup, which belong to the server.
 RUN echo 'umask 077' >> /etc/profile && sed -i -E 's/(\bumask) +022/\1 077/' /etc/bashrc && echo 'umask 077' >> /etc/bashrc \
     && sed -i 's/^#\(auth[[:space:]]*required[[:space:]]*pam_wheel.so use_uid\)/\1/' /etc/pam.d/su \
-    && mkdir -p /etc/tmpfiles.d && set -e && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; chmod 600 "/root/$f"; done > /etc/tmpfiles.d/rootfiles.conf
+    && mkdir -p /etc/tmpfiles.d && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do if [ -f "/root/$f" ]; then chmod 600 "/root/$f" || exit 1; echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; fi; done > /etc/tmpfiles.d/rootfiles.conf
 COPY pyproject.toml MANIFEST.in README.md ./
 COPY api/ ./api/
 COPY cli/ ./cli/
