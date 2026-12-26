@@ -21,3 +21,7 @@ def test_the_program_the_settings_and_the_client_are_the_same_version():
 def test_the_download_is_checked_and_the_base_is_pinned():
     assert "sha256sum -c -" in RECIPE and len(re.findall(r"sum=[0-9a-f]{64}", RECIPE)) == 2
     assert len(re.findall(r"^FROM registry\.access\.redhat\.com/ubi9/ubi-minimal@sha256:[0-9a-f]{64}", RECIPE, re.M)) == 2
+
+
+def test_the_database_sends_no_usage_reports():
+    assert re.search(r"^ENV .*QDRANT__TELEMETRY_DISABLED=true$", RECIPE, re.M)

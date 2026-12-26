@@ -26,6 +26,7 @@ COPY --from=official /qdrant/static ./static
 COPY --from=official /qdrant/entrypoint.sh /qdrant/qdrant.spdx.json ./
 # (the archive carries its builder's own account number, so ownership is reset)
 COPY --chown=0:0 --from=fetch /out/qdrant ./qdrant
-ENV TZ=Etc/UTC RUN_MODE=production
+# Qdrant reports anonymous usage to its maker unless told not to; this database sends nothing out. (Set QDRANT__TELEMETRY_DISABLED=false to turn it back on.)
+ENV TZ=Etc/UTC RUN_MODE=production QDRANT__TELEMETRY_DISABLED=true
 EXPOSE 6333 6334
 ENTRYPOINT ["./entrypoint.sh"]

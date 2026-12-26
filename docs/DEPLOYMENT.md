@@ -176,6 +176,7 @@ docker volume create reqbot-qdrant-storage
 docker run -d --name reqbot-qdrant \
   -p 127.0.0.1:6333:6333 \
   -v reqbot-qdrant-storage:/qdrant/storage \
+  -e QDRANT__TELEMETRY_DISABLED=true \
   qdrant/qdrant:v1.21.0
 ```
 
