@@ -6,7 +6,7 @@ FROM qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd
 FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d AS fetch
 ARG VERSION=1.21.0
 # (curl and sha256sum rather than ADD --checksum, which older Docker and Podman do not have)
-RUN microdnf install -y tar gzip && case "$(uname -m)" in \
+RUN microdnf install -y curl-minimal tar gzip && case "$(uname -m)" in \
         x86_64)  sum=3d31e85e54cf6e461680dafdbe7d45ac6e16635ba6e7fa721e1b65c707d03e69 ;; \
         aarch64) sum=dbd156b5242d99c132e29bf51d23fa54e2aa6dc6cb8efdb3d203703a201a1556 ;; \
         *) echo "no Qdrant release for $(uname -m)" >&2; exit 1 ;; \
