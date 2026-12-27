@@ -1,0 +1,18 @@
+# fapolicyd rules that let Podman start containers on a host with application allow-listing on (deny by default, as the DISA STIG asks).
+#
+# Why they are needed: Podman's runtime (crun) protects the host by running itself from memory. fapolicyd then sees a program with no file behind it (exe=/) and the
+# rule against the ld.so trick (30-patterns.rules) refuses it, so no container starts, with or without ReqBot.
+#
+# What they allow, and nothing more: a root process running from memory may OPEN (not run) the system's trusted libraries, the library index, Podman's own working
+# and storage folders, the time zone, and the two account-lookup files. They do apply to any such root process, not only crun; have your security officer accept that.
+#
+# Install: copy to /etc/fapolicyd/rules.d/ (the number places it before 30-patterns), then `sudo fagenrules --load && sudo systemctl restart fapolicyd`.
+# Checked on RHEL 9.9 with fapolicyd 2.0.1-1.el9 (from the install disc), Podman 5.8.5, SELinux enforcing, FIPS mode.
+allow perm=open uid=0 exe=/ : path=/etc/ld.so.cache
+allow perm=open uid=0 exe=/ : dir=/usr/lib64/ trust=1
+allow perm=open uid=0 exe=/ : dir=/run/containers/storage/
+allow perm=open uid=0 exe=/ : dir=/run/crun/
+allow perm=open uid=0 exe=/ : dir=/var/lib/containers/storage/
+allow perm=open uid=0 exe=/ : dir=/usr/share/zoneinfo/
+allow perm=open uid=0 exe=/ : path=/etc/passwd
+allow perm=open uid=0 exe=/ : path=/etc/authselect/nsswitch.conf
