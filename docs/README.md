@@ -10,7 +10,7 @@ differ.
 | Guide | Contents |
 |---|---|
 | [Getting started](GETTING_STARTED.md) | Step-by-step first run: Ollama, install, first PDF, first search. |
-| [Deployment](DEPLOYMENT.md) | Every install variant: Docker, source, extras, networking, and offline preparation. |
+| [Deployment](DEPLOYMENT.md) | Every install variant: Podman containers, source, extras, networking, and offline preparation. |
 | [Architecture](ARCHITECTURE.md) | Document-to-requirement flow, retrieval, validation, and component ownership. |
 | [Logic diagrams](diagrams/README.md) | What the pipeline and the checklist do today, one diagram per stage, with the real rejection labels and thresholds. |
 | [Configuration](CONFIGURATION.md) | Defaults, precedence, environment variables, and model changes. |
