@@ -15,6 +15,9 @@ RUN echo 'umask 077' >> /etc/profile && if [ -f /etc/bashrc ]; then sed -i -E 's
     && mkdir -p /etc/tmpfiles.d && for f in .bash_logout .bash_profile .bashrc .cshrc .tcshrc; do if [ -f "/root/$f" ]; then chmod 600 "/root/$f" || exit 1; echo "C /root/$f 600 root root - /usr/share/rootfiles/$f"; fi; done > /etc/tmpfiles.d/rootfiles.conf
 
 COPY deploy/connect/front-start.sh /usr/local/bin/front-start
+# Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
+COPY --chmod=444 LICENSE /licenses/ReqBot.LICENSE
+COPY --chmod=444 licenses/RedHat_UBI_EULA.pdf /licenses/
 USER 101:101
 EXPOSE 8080
 STOPSIGNAL SIGQUIT

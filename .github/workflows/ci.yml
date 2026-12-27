@@ -201,7 +201,12 @@ jobs:
           echo "database without a key: $code"; test "$code" = 401
           # From inside the front door: the connector refuses a call without the generated code and accepts one with it.
           $COMPOSE exec -T connect-front sh -c '
-            none=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Host: localhost:8765" http://mcp:8765/mcp)
+            # the front door answers before the connector behind it has finished starting, so wait for the connector
+            for i in $(seq 1 60); do
+              none=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Host: localhost:8765" http://mcp:8765/mcp)
+              [ "$none" != 000 ] && break
+              sleep 1
+            done
             with=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Host: localhost:8765" -H "Authorization: Bearer $(cat /run/reqbot-connect/code)" http://mcp:8765/mcp)
             echo "connector without the code: $none, with it: $with"
             test "$none" = 401 && test "$with" != 401 && test "$with" != 000'

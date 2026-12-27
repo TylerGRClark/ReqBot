@@ -19,4 +19,7 @@ COPY deploy/docker_guard.py /app/docker_guard.py
 WORKDIR /app
 # Root on purpose, and said out loud: it hands job folders to the app's group and clears them (the Compose file drops every other capability). The guard uses this image too.
 USER root
+# Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
+COPY --chmod=444 LICENSE /licenses/ReqBot.LICENSE
+COPY --chmod=444 licenses/ /licenses/
 ENTRYPOINT ["python", "/app/wall_runner.py"]
