@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts Qdrant with this install's own key (made by the keys-init service), so the database answers only to ReqBot. A key given as QDRANT__SERVICE__API_KEY wins.
+# Without either, Qdrant starts as it always has. /healthz and /readyz never ask for a key.
+if [ -z "${QDRANT__SERVICE__API_KEY:-}" ] && [ -s /run/reqbot-db/key ]; then
+    QDRANT__SERVICE__API_KEY="$(cat /run/reqbot-db/key)"
+    export QDRANT__SERVICE__API_KEY
+fi
+exec ./entrypoint.sh "$@"

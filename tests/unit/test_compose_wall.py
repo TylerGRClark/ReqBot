@@ -42,6 +42,18 @@ def test_only_the_guard_has_its_selinux_label_lifted():
     assert not any(s.get("privileged") for s in SERVICES.values())
 
 
+def test_each_secret_is_mounted_only_where_it_is_needed_and_is_made_before_anything_uses_it():
+    def holders(volume):
+        return {n for n, s in SERVICES.items() if any(isinstance(m, str) and m.startswith(volume + ":") for m in s.get("volumes", []))}
+    assert holders("db-key") == {"keys-init", "qdrant", "reqbot", "mcp"}
+    assert holders("connect-code") == {"keys-init", "mcp", "connect-front"}
+    for name in ("qdrant", "reqbot", "mcp"):
+        assert SERVICES[name]["depends_on"]["keys-init"] == {"condition": "service_completed_successfully"}, name
+    maker = SERVICES["keys-init"]
+    assert maker["network_mode"] == "none" and maker["read_only"] is True and maker["cap_drop"] == ["ALL"]
+    assert "deploy/make_secrets.py" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+
 def test_temporary_folders_use_only_options_podman_accepts():
     for name, svc in SERVICES.items():
         assert not any("uid=" in str(t) or "gid=" in str(t) for t in svc.get("tmpfs", [])), name

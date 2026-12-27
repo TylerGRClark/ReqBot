@@ -62,7 +62,8 @@ sudo systemctl enable --now podman.socket
 The commands in this guide use `sudo`: ReqBot has been tested with Podman running
 as root, not rootless.
 
-**Space for the first build.** Allow about 30 GB free under `/var`, and at least
+**Space to build.** An update builds the new image while the old one is still
+there, so keep that room free for updates too. Allow about 30 GB free under `/var`, and at least
 15 GB free in `/var/tmp` while building. Hardened servers often give `/var/tmp`
 its own small area (2 GB under the STIG layout), and the build then stops with
 `no space left on device`. Enlarge it, or lend it room on `/var` for the build:
@@ -117,6 +118,24 @@ or Node. CI builds this image and parses a test PDF inside it, though it does no
 run a full ingest, because there is no Ollama in CI. The default GUI is at
 `http://127.0.0.1:8000`; API documentation is at
 `http://127.0.0.1:8000/api-docs`.
+
+### Passwords made for your install
+
+The first start makes a random database key and, for the optional front door, a
+random connector code. They are different on every install and there is nothing
+to type. The bundled database then answers only with its key, including on
+`127.0.0.1:6333`. If you use that port yourself (the dashboard, a backup script,
+a source install sharing the database), read the key with:
+
+```bash
+sudo podman compose exec reqbot cat /run/reqbot-db/key
+```
+
+and send it as the `api-key` header. Updating an existing install needs no
+action. To replace a secret, stop everything (`sudo podman compose --profile
+connect down`), remove its volume (`sudo podman volume ls` shows the name ending
+in `db-key` or `connect-code`) and start again. The stored documents are not
+affected. A database you run elsewhere keeps using `REQBOT_QDRANT_API_KEY`.
 
 ### Graphics cards
 
