@@ -164,8 +164,36 @@ FIPS mode on, the DISA STIG profile applied and application allow-listing
 yours, and two things need attention:
 
 - **Allow-listing stops Podman from starting any container**, with or without
-  ReqBot. Install the rules in `deploy/rhel/`, after your security officer has
-  read what they allow (it is written at the top of the file):
+  ReqBot. Podman's runtime (`crun`) copies itself into memory before it starts a
+  container, so that a container cannot overwrite it, and allow-listing refuses a
+  program that has no file behind it. Red Hat's support article
+  [7072618](https://access.redhat.com/solutions/7072618) (sign-in needed) gets
+  past this by turning off fapolicyd's `ld_so` rule for the whole server. Both
+  ways below keep that rule. Have your security officer approve the one you use.
+
+  **Recommended: make the runtime's file read-only.** `crun` does not copy itself
+  when its file cannot be written to, so it keeps that protection and needs no
+  allow rules:
+
+  ```bash
+  echo '/usr/bin/crun /usr/bin/crun none bind,ro,nodev,nosuid 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload
+  sudo mount /usr/bin/crun
+  ```
+
+  It stays in place after a restart. **Updating `crun` needs it unlocked first.**
+  An update attempted while it is locked fails for that package and leaves the
+  old one in place. Run this around any patching that may include it:
+
+  ```bash
+  sudo umount /usr/bin/crun
+  sudo dnf upgrade
+  sudo mount /usr/bin/crun
+  ```
+
+  **Otherwise: add allow rules.** Patching works as usual, but the rules are
+  broader: they apply to any administrator program running from memory. Read what
+  they allow (written at the top of the file), then:
 
   ```bash
   sudo install -m 644 deploy/rhel/25-podman.rules /etc/fapolicyd/rules.d/

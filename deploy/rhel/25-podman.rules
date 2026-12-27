@@ -2,6 +2,7 @@
 #
 # Why they are needed: Podman's runtime (crun) protects the host by running itself from memory. fapolicyd then sees a program with no file behind it (exe=/) and the
 # rule against the ld.so trick (30-patterns.rules) refuses it, so no container starts, with or without ReqBot.
+# You may not need this file: making /usr/bin/crun read-only avoids the problem with no allow rules (docs/DEPLOYMENT.md, "Hardened Red Hat servers").
 #
 # What they allow, and nothing more: a root process running from memory may OPEN (not run) the system's trusted libraries, the library index, Podman's own working
 # and storage folders, the time zone, and the two account-lookup files. They do apply to any such root process, not only crun; have your security officer accept that.
