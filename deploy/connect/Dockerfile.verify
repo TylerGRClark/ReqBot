@@ -19,4 +19,7 @@ COPY deploy/connect/verify.py /app/verify.py
 # A numbered user with no account and no rights: it needs none, so no account tools are installed.
 USER 10001:10001
 EXPOSE 8781
+# Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
+COPY --chmod=444 LICENSE /licenses/ReqBot.LICENSE
+COPY --chmod=444 licenses/RedHat_UBI_EULA.pdf /licenses/
 CMD ["python", "-m", "uvicorn", "--factory", "verify:app_from_environment", "--host", "0.0.0.0", "--port", "8781", "--no-server-header", "--no-access-log"]

@@ -88,6 +88,9 @@ ENV HF_HUB_OFFLINE=1 \
 RUN useradd --uid 10001 --user-group --home-dir /root --no-create-home --shell /sbin/nologin reqbot \
     && mkdir -p /root/documents/processed && chown -R reqbot:reqbot /root && chmod 700 /root   # everything the build left under /root (caches included) belongs to the app user
 COPY deploy/make_secrets.py ./deploy/make_secrets.py
+# Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
+COPY --chmod=444 LICENSE /licenses/ReqBot.LICENSE
+COPY --chmod=444 licenses/RedHat_UBI_EULA.pdf /licenses/
 COPY deploy/docker-entrypoint.sh /usr/local/bin/reqbot-entrypoint
 ENTRYPOINT ["/usr/local/bin/reqbot-entrypoint"]
 
