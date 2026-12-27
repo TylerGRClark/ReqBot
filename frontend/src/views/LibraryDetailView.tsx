@@ -50,11 +50,11 @@ export default function LibraryDetailView() {
         {!loading && !error && doc && (
           <>
             <div>
-              <h1 className="text-xl font-bold text-gray-900 break-all">
-                {doc.source_pdf || doc.doc_key}
+              <h1 className="text-xl font-bold text-gray-900 break-words">
+                {doc.title || doc.source_pdf || doc.doc_key}
               </h1>
-              {doc.source_pdf && (
-                <p className="mt-1 text-xs text-gray-400 font-mono">{doc.doc_key}</p>
+              {(doc.title || doc.source_pdf) && (
+                <p className="mt-1 text-xs text-gray-400 font-mono">{doc.title ? doc.source_pdf || doc.doc_key : doc.doc_key}</p>
               )}
             </div>
 

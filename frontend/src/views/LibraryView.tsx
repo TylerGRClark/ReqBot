@@ -14,11 +14,13 @@ import { docValue } from '../utils/ui'
 
 type SortKey = 'name' | 'count' | 'date'
 
+// a document is listed under its title; the file name stands in when no title was found
+const nameOf = (d: DocsEntry) => d.title || d.source_pdf || d.doc_key
+
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function DocRow({ entry }: { entry: DocsEntry }) {
   const navigate = useNavigate()
-  const displayName = entry.source_pdf || entry.doc_key
   const detailPath = `/library/${encodeURIComponent(entry.doc_key)}`
 
   return (
@@ -33,9 +35,10 @@ function DocRow({ entry }: { entry: DocsEntry }) {
             onClick={e => e.stopPropagation()}
             className="text-sm font-medium text-gray-900 hover:text-blue-700 hover:underline truncate block"
           >
-            {displayName}
+            {nameOf(entry)}
           </Link>
           <p className="text-xs text-gray-400 mt-1">
+            {entry.title ? `${entry.source_pdf || entry.doc_key} · ` : ''}
             {entry.count.toLocaleString()} requirement{entry.count !== 1 ? 's' : ''}
             {' · '}
             {entry.mode}
@@ -124,7 +127,7 @@ export default function LibraryView() {
     const q = filter.trim().toLowerCase()
     if (!q) return data.docs
     return data.docs.filter(d => {
-      const haystack = `${d.source_pdf} ${d.doc_key}`.toLowerCase()
+      const haystack = `${d.title ?? ''} ${d.source_pdf} ${d.doc_key}`.toLowerCase()
       return haystack.includes(q)
     })
   }, [data, filter])
@@ -134,7 +137,7 @@ export default function LibraryView() {
     return [...filtered].sort((a, b) => {
       if (sortKey === 'count') return mult * (a.count - b.count)
       if (sortKey === 'date') return mult * a.run_date.localeCompare(b.run_date)
-      return mult * (a.source_pdf || a.doc_key).localeCompare(b.source_pdf || b.doc_key)
+      return mult * nameOf(a).localeCompare(nameOf(b))
     })
   }, [filtered, sortKey, sortAsc])
 
