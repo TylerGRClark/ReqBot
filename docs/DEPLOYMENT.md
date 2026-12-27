@@ -57,7 +57,11 @@ sudo apt install podman docker-compose-v2
 
 # Both
 sudo systemctl enable --now podman.socket
+sudo systemctl enable podman-restart.service   # start ReqBot again after a reboot
 ```
+
+ReqBot coming back by itself after a reboot has been checked on Red Hat. Ubuntu's
+older Podman may not do it; restart the server once and look.
 
 The commands in this guide use `sudo`: ReqBot has been tested with Podman running
 as root, not rootless.
@@ -151,6 +155,29 @@ None is required. What a card can speed up depends on its maker:
 The container image includes NVIDIA's libraries (about 4 GB) so that no separate
 build is needed; they sit unused on other hardware. The project has not tested
 AMD or Intel cards.
+
+### Hardened Red Hat servers
+
+ReqBot has been run on Red Hat Enterprise Linux 9.9 with SELinux enforcing,
+FIPS mode on, the DISA STIG profile applied and application allow-listing
+(fapolicyd, deny by default) on. That is a test machine, not an assessment of
+yours, and two things need attention:
+
+- **Allow-listing stops Podman from starting any container**, with or without
+  ReqBot. Install the rules in `deploy/rhel/`, after your security officer has
+  read what they allow (it is written at the top of the file):
+
+  ```bash
+  sudo install -m 644 deploy/rhel/25-podman.rules /etc/fapolicyd/rules.d/
+  sudo fagenrules --load
+  sudo systemctl restart fapolicyd
+  ```
+
+- **The first build needs room in `/var/tmp`** (see above).
+
+FIPS mode: ReqBot runs with it on. The OpenSSL module in the images may be newer
+than the one on Red Hat's current certificate, so do not describe the install as
+FIPS validated without checking.
 
 ### Using Docker instead
 

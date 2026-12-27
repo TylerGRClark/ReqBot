@@ -31,6 +31,7 @@ services:
       - no-new-privileges:true
 
   reqbot:
+    restart: unless-stopped
     build: .
     # Tagging the build output lets `docker compose up` reuse a pre-built/pre-loaded image
     # instead of always rebuilding from source — Compose only builds when no image with this
@@ -140,6 +141,7 @@ services:
       - label=disable
 
   qdrant:
+    restart: unless-stopped
     # Pinned to match this repo's qdrant-client==1.21.0 pin (pyproject.toml) — bump both
     # together rather than floating on :latest.
     # Qdrant's own program on Red Hat 9's base image, built here (deploy/qdrant/Dockerfile). The data volume is the same as with Qdrant's own image, in both directions.
@@ -162,6 +164,7 @@ services:
   #
   # 1. The ReqBot connector itself (the existing `reqbot mcp --http`), reachable only by the front door. Its one access code is the shared secret with the front door.
   mcp:
+    restart: unless-stopped
     profiles: ["connect"]
     image: ${REQBOT_IMAGE:-reqbot:latest}
     command: ["reqbot", "mcp", "--http", "--host", "0.0.0.0", "--port", "8765", "--allow-host", "localhost:8765"]
@@ -191,6 +194,7 @@ services:
 
   # 2. The sign-in checker: validates the signed token from your sign-in service (Cloudflare Access, Okta, Entra ID, Keycloak, ...). Holds no secrets.
   connect-verify:
+    restart: unless-stopped
     profiles: ["connect"]
     build:
       context: .
@@ -209,6 +213,7 @@ services:
 
   # 3. The front door (nginx, running as an ordinary user): asks the checker about every request, lets through only the read-only tools, limits rate and reply size, and logs one line per call.
   connect-front:
+    restart: unless-stopped
     profiles: ["connect"]
     build:
       context: .
@@ -248,6 +253,7 @@ services:
   # this, for an admin who wants it always-on) and reloads in ~5 seconds on the next search
   # (measured 2026-10-29).
   reranker:
+    restart: unless-stopped
     profiles: ["rerank"]
     # The same image as ReqBot, started as its own process: one image to patch and scan, and a crash here does not take ReqBot down.
     image: ${REQBOT_IMAGE:-reqbot:latest}

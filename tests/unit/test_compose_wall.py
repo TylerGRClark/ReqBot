@@ -54,6 +54,11 @@ def test_each_secret_is_mounted_only_where_it_is_needed_and_is_made_before_anyth
     assert "deploy/make_secrets.py" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
+def test_everything_that_serves_comes_back_after_a_restart_of_the_host():
+    for name, svc in SERVICES.items():
+        assert svc.get("restart") == (None if name == "keys-init" else "unless-stopped"), name
+
+
 def test_temporary_folders_use_only_options_podman_accepts():
     for name, svc in SERVICES.items():
         assert not any("uid=" in str(t) or "gid=" in str(t) for t in svc.get("tmpfs", [])), name
