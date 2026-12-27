@@ -108,6 +108,7 @@ export interface TraceResponse {
 export interface DocsEntry {
   doc_key: string
   source_pdf: string  // canonical Qdrant key, e.g. "afi17-101.pdf" (added WP-19.1)
+  title?: string      // the document's own title, read from its cover page; absent or empty when none was found
   path: string
   count: number
   mode: string

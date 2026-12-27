@@ -54,6 +54,19 @@ describe('Library page', () => {
     expect(screen.queryByText(/cybersecurity/)).not.toBeInTheDocument()
   })
 
+  it('lists a document under its title, keeps the file name beside it, and finds it by either', async () => {
+    docs.mockResolvedValue({ docs: [{ ...entry('test-policy-99-1', 8), title: 'Zebra Handling' }, { ...entry('test-policy-99-2', 3), title: 'Access Control' }], total_reqs: 11, total_docs: 2 } as never)
+    show()
+    const links = await screen.findAllByRole('link', { name: /Zebra Handling|Access Control/ })
+    expect(links.map(a => a.textContent)).toEqual(['Access Control', 'Zebra Handling'])   // sorted by the title shown, not the file name
+    expect(screen.getByText(/test-policy-99-1\.pdf/)).toBeInTheDocument()
+    const box = screen.getByRole('textbox', { name: 'Filter by name' })
+    fireEvent.change(box, { target: { value: 'zebra' } })
+    expect(screen.queryByText('Access Control')).not.toBeInTheDocument()
+    fireEvent.change(box, { target: { value: 'policy-99-2' } })
+    expect(screen.getByText('Access Control')).toBeInTheDocument()
+  })
+
   it('is the whole library: a heading, the totals and every document, with the add panel closed', async () => {
     show()
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument()
