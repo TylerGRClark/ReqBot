@@ -166,8 +166,10 @@ yours, and two things need attention:
 - **Allow-listing stops Podman from starting any container**, with or without
   ReqBot. Podman's runtime (`crun`) copies itself into memory before it starts a
   container, so that a container cannot overwrite it, and allow-listing refuses a
-  program that has no file behind it. There are two ways round this. Have your
-  security officer approve the one you use.
+  program that has no file behind it. Red Hat's support article
+  [7072618](https://access.redhat.com/solutions/7072618) (sign-in needed) gets
+  past this by turning off fapolicyd's `ld_so` rule for the whole server. Both
+  ways below keep that rule. Have your security officer approve the one you use.
 
   **Recommended: make the runtime's file read-only.** `crun` does not copy itself
   when its file cannot be written to, so it keeps that protection and needs no
