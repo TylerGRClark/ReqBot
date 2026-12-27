@@ -113,6 +113,7 @@ the environment variable `REQBOT_ADMIN_TOKEN`, so `GET /api/config` and Settings
 cannot reveal it.
 
 The network MCP door (`reqbot mcp --http`) is also configured by environment only:
+`REQBOT_MCP_CODE_FILE` (`name=/path` to a file holding one code),
 `REQBOT_MCP_CODES` (access codes as `name=code,name2=code2`, each code at least 24
 characters, for a container; saved codes live in `~/.config/reqbot/mcp_codes.json`,
 hashed, created by `reqbot mcp-code add`), `REQBOT_MCP_MAX_CONCURRENT` (calls at
@@ -194,6 +195,8 @@ With Docker Compose, put both in the `.env` file beside `docker-compose.yml`; no
 REQBOT_QDRANT_URL=https://db.example.com:6333
 REQBOT_QDRANT_API_KEY=...
 ```
+
+The bundled database gets a key of its own automatically (`REQBOT_QDRANT_API_KEY_FILE`, read only for the Compose service `qdrant`; see [Deployment](DEPLOYMENT.md#passwords-made-for-your-install)).
 
 The database needs no special settings: a plain Qdrant of the version `docker-compose.example.yml` pins, with a key if you want one. ReqBot creates its own collections. The bundled `qdrant` service still starts and
 stays empty; you may remove it, together with the `- qdrant` lines under `depends_on`.

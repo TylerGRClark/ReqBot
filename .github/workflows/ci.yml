@@ -185,9 +185,7 @@ jobs:
 
       - name: Verify the front door for AI tools starts and refuses a visitor who has not signed in
         run: |
-          code="$(openssl rand -hex 24)"
-          echo "::add-mask::$code"
-          printf 'REQBOT_CONNECT_INNER_CODE=%s\nCONNECT_JWKS_URL=https://sign-in.invalid/keys\nCONNECT_ISSUER=ci\nCONNECT_AUDIENCE=ci\n' "$code" > .env
+          printf 'CONNECT_JWKS_URL=https://sign-in.invalid/keys\nCONNECT_ISSUER=ci\nCONNECT_AUDIENCE=ci\n' > .env
           $COMPOSE --profile connect up -d --build
           for i in $(seq 1 30); do
             reply="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8780/mcp || true)"
@@ -196,6 +194,17 @@ jobs:
           done
           echo "front door answered $reply, not 401" >&2
           exit 1
+
+      - name: Verify this install's own database key and connector code are in force
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6333/collections)"
+          echo "database without a key: $code"; test "$code" = 401
+          # From inside the front door: the connector refuses a call without the generated code and accepts one with it.
+          $COMPOSE exec -T connect-front sh -c '
+            none=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Host: localhost:8765" http://mcp:8765/mcp)
+            with=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Host: localhost:8765" -H "Authorization: Bearer $(cat /run/reqbot-connect/code)" http://mcp:8765/mcp)
+            echo "connector without the code: $none, with it: $with"
+            test "$none" = 401 && test "$with" != 401 && test "$with" != 000'
 
       - name: Show container logs on failure
         if: failure()

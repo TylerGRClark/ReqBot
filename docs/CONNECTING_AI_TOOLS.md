@@ -23,16 +23,9 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
 
 ## Turn it on
 
-1. Make a long random secret that the front door and the connector share (nobody types it anywhere else):
-
-   ```bash
-   openssl rand -hex 24
-   ```
-
-2. Add these to `.env` next to `docker-compose.yml`:
+1. Add these to `.env` next to `docker-compose.yml`. The secret the front door and the connector share is made for your install on the first start; there is nothing to create.
 
    ```ini
-   REQBOT_CONNECT_INNER_CODE=<the secret from step 1>
    CONNECT_JWKS_URL=<where your sign-in service publishes its keys>
    CONNECT_ISSUER=<the issuer its tokens carry>
    CONNECT_AUDIENCE=<the audience its tokens carry>
@@ -44,7 +37,7 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
    REQBOT_CONNECT_TOOLS=get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence
    ```
 
-3. Start it:
+2. Start it:
 
    ```bash
    sudo podman compose --profile connect up -d
