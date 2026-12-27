@@ -1,5 +1,6 @@
 """Each install gets its own database key and connector code (deploy/make_secrets.py), and each is used only where it belongs."""
 import importlib.util
+import os
 import stat
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def test_a_secret_is_made_once_readable_and_different_every_time(tmp_path):
     assert make_secrets.make(first) and make_secrets.make(second)
     value = first.read_text()
     assert len(value) == 64 and value != second.read_text()
-    assert stat.S_IMODE(first.stat().st_mode) == 0o444
+    assert stat.S_IMODE(first.stat().st_mode) == 0o440
     assert make_secrets.make(first) is False and first.read_text() == value
 
 
@@ -26,6 +27,24 @@ def test_an_empty_file_left_by_a_broken_start_is_replaced(tmp_path):
     target = tmp_path / "key"
     target.write_text("")
     assert make_secrets.make(target) and len(target.read_text()) == 64
+
+
+def test_nobody_outside_the_readers_group_can_open_a_secret_or_its_folder(tmp_path):
+    folder = tmp_path / "volume"
+    folder.mkdir(mode=0o755)
+    target = folder / "key"
+    target.write_text("k" * 64)
+    target.chmod(0o444)      # as an earlier version left it
+    make_secrets.restrict(folder, 0o750, os.getgid())
+    assert make_secrets.make(target) is False
+    make_secrets.restrict(target, 0o440, os.getgid())
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o750 and stat.S_IMODE(target.stat().st_mode) == 0o440
+
+
+def test_the_compose_file_lets_each_reader_in():
+    text = (ROOT / "docker-compose.example.yml").read_text(encoding="utf-8")
+    assert f'group_add: ["{make_secrets.READERS}"]' in text
+    assert f"--uid {make_secrets.READERS} --user-group" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 @pytest.fixture
