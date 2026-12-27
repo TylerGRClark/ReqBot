@@ -118,6 +118,21 @@ run a full ingest, because there is no Ollama in CI. The default GUI is at
 `http://127.0.0.1:8000`; API documentation is at
 `http://127.0.0.1:8000/api-docs`.
 
+### Graphics cards
+
+None is required. What a card can speed up depends on its maker:
+
+- **Language models (Ollama):** Ollama runs outside ReqBot and supports NVIDIA,
+  many AMD and, through Vulkan, Intel cards. See
+  [Ollama's GPU page](https://docs.ollama.com/gpu) for models and drivers.
+- **Reading PDFs (Docling) and the optional re-ranker:** speeding these up needs
+  an NVIDIA card. Without one they run on the processor. Uploads read in the
+  sealed container always use the processor.
+
+The container image includes NVIDIA's libraries (about 4 GB) so that no separate
+build is needed; they sit unused on other hardware. The project has not tested
+AMD or Intel cards.
+
 ### Using Docker instead
 
 The same files work with Docker Engine and Compose. Add
