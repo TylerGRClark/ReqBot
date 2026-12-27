@@ -47,7 +47,7 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
 3. Start it:
 
    ```bash
-   docker compose --profile connect up -d
+   sudo podman compose --profile connect up -d
    ```
 
 The AI tool's address is then `https://<your published host>/mcp`.
@@ -71,7 +71,7 @@ Only RS256 tokens are accepted, and a token must carry an expiry, the right issu
 - Every tool is read-only: nothing can add, change or delete a document, start a job or read a setting.
 - Requests are limited to 120 a minute per caller address with a burst of 40, a request body to 64 KB, and a reply to 12 MB (a bigger reply becomes a readable `REPLY_TOO_LARGE` error that tells the assistant to ask for less, never a cut-off answer; the limit is `MAX_REPLY` in `gate.js`, kept below `subrequest_output_buffer_size` in the nginx template).
 - It does **not** give different people different documents. Everyone who gets in sees the whole library. It does not encrypt traffic (your gateway or tunnel does that) and it is not a substitute for your own network team's review.
-- The log (`docker compose logs connect-front`) shows the person, the tool name, sizes and timing. It never holds a token or the question text.
+- The log (`sudo podman compose logs connect-front`) shows the person, the tool name, sizes and timing. It never holds a token or the question text.
 
 ## Check that it works
 
@@ -102,12 +102,12 @@ Tested December 2026 with a Cloudflare Access sign-in (Managed OAuth) in front o
 
 **Gemini.** In the Gemini web app (not the phone app), Settings, Connected apps, add a custom app with the address. Your account must be 18 or older, in the US, with Gemini history turned on. Leave any client ID or secret fields empty. If it asks for them anyway, your sign-in service refused Google's registration: add Google's redirect addresses (see the Cloudflare notes above) and try again. Sign in when prompted, enable the app in a chat, and ask your question.
 
-What a healthy connection looks like in the front door's log (`docker compose logs connect-front`): a "method not found" for `server/discover`, then `initialize`, `tools/list`, and then your tool calls by name, each with the signed-in person. Gemini also tries a GET request for an optional stream; the front door answers 405, which is allowed and harmless.
+What a healthy connection looks like in the front door's log (`sudo podman compose logs connect-front`): a "method not found" for `server/discover`, then `initialize`, `tools/list`, and then your tool calls by name, each with the signed-in person. Gemini also tries a GET request for an optional stream; the front door answers 405, which is allowed and harmless.
 
 ## Troubleshooting
 
 - **The AI tool says it connected but shows no tools.** Remove the connector and add it again. Some tools remember a failed first attempt and need a fresh start.
-- **401 for everyone.** Check the audience and issuer match your sign-in service exactly (`docker compose logs connect-verify` says why a token was refused, never the token). Make sure the sign-in service sends the token in the header you named.
+- **401 for everyone.** Check the audience and issuer match your sign-in service exactly (`sudo podman compose logs connect-verify` says why a token was refused, never the token). Make sure the sign-in service sends the token in the header you named.
 - **The AI tool cannot register itself.** Your sign-in service may not offer automatic client registration, or does not list the tool's redirect address. See the Cloudflare notes above.
 - **Why unknown requests get "method not found" and not "forbidden".** AI tools first try newer-protocol calls; the standard answer ("method not found") tells them to fall back. A plain "forbidden" makes some of them give up. The front door answers the standard way on purpose; keep that if you replace it with your own gateway.
 - **Searches are slow.** The first search after a quiet period loads the models. See [Deployment](DEPLOYMENT.md) for the re-ranker and its CPU fallback.
@@ -115,7 +115,7 @@ What a healthy connection looks like in the front door's log (`docker compose lo
 ## Turn it off
 
 ```bash
-docker compose --profile connect down
+sudo podman compose --profile connect down
 ```
 
 The library, the sign-in service and everything else are untouched.

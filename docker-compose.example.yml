@@ -190,8 +190,9 @@ services:
       - ./deploy/connect/connect.conf.template:/etc/nginx/templates/connect.conf.template:ro,z
     read_only: true
     tmpfs:
-      - /tmp:uid=101,gid=101,mode=1777
-      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /tmp:mode=1777
+      # Podman takes no uid= or gid= here. Only the nginx user (101) runs in this container, so an open folder with the sticky bit is enough.
+      - /etc/nginx/conf.d:mode=1777
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     depends_on:

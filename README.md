@@ -33,7 +33,8 @@ been tested.
 
 ## Requirements
 
-- **Container install (recommended):** Docker Engine/Desktop with Docker Compose.
+- **Container install (recommended):** Podman with the Compose program, on Linux
+  (Docker is checked at each release).
   The image includes Python, Node-built web interface, and system libraries.
 - **Source install:** Python 3.12+ and Git, installed in a virtual environment.
   On a minimal Debian/Ubuntu system, also `libgl1` and `libglib2.0-0`. Building
@@ -41,7 +42,7 @@ been tested.
   release supported by the build script, with npm.
 - **Both:** reachable Ollama and Qdrant services, and models installed in Ollama.
   ReqBot configures connections; it does not install or start those services.
-  The Docker example starts Qdrant for you.
+  The Compose example starts Qdrant for you.
 
 ## Get Started
 
@@ -49,7 +50,7 @@ New to ReqBot? Follow the [Getting started guide](docs/GETTING_STARTED.md). It
 walks through every step, with a check after each one:
 
 1. Install Ollama and download two models.
-2. Install ReqBot, with Docker Compose (recommended) or Python.
+2. Install ReqBot, with Podman containers (recommended) or Python.
 3. Ingest a PDF with `reqbot ingest`.
 4. Search with `reqbot ask` or the web interface at `http://127.0.0.1:8000`.
 

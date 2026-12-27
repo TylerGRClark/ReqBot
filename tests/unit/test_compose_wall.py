@@ -42,6 +42,11 @@ def test_only_the_guard_has_its_selinux_label_lifted():
     assert not any(s.get("privileged") for s in SERVICES.values())
 
 
+def test_temporary_folders_use_only_options_podman_accepts():
+    for name, svc in SERVICES.items():
+        assert not any("uid=" in str(t) or "gid=" in str(t) for t in svc.get("tmpfs", [])), name
+
+
 def test_every_folder_shared_from_the_host_is_usable_under_selinux():
     for name, svc in SERVICES.items():
         for mount in (v for v in svc.get("volumes", []) if isinstance(v, str) and v.startswith((".", "/", "${"))):

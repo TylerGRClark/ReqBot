@@ -15,7 +15,7 @@ different machine:
 |---|---|---|
 | **ReqBot** | Reads PDFs, finds the requirements in them, and gives you search, a web page, and exports. | This guide. |
 | **Ollama** | Runs the AI models on your own hardware. ReqBot asks it to read your PDFs and to understand your searches. | You (step 1). |
-| **Qdrant** | A database that stores the search index. | Docker setup: included. Python setup: one command (step 2). |
+| **Qdrant** | A database that stores the search index. | Container setup: included. Python setup: one command (step 2). |
 
 Your documents stay on your machines unless you turn on the optional remote
 answer-writing feature or connect an outside AI assistant. ReqBot does not
@@ -34,8 +34,8 @@ A few words you will see:
 
 ## What you need
 
-- ReqBot is built and tested on Linux. The Docker path should also work with
-  Docker Desktop on macOS or Windows, but the project does not test those.
+- ReqBot is built and tested on Linux. On Windows or macOS, run it in a Linux
+  virtual machine; the project does not test those systems.
 - A computer that can run an 8-billion-parameter AI model. The extraction
   model used by default is about 4.6 GB on disk, and Ollama needs roughly that
   much free memory (GPU memory if you have a GPU, otherwise ordinary RAM).
@@ -47,7 +47,8 @@ A few words you will see:
   ingest a PDF.
 - An internet connection for the first run. See
   [Deployment](DEPLOYMENT.md#air-gapped-deployment) for fully offline setups.
-- **Either** Docker with Docker Compose (recommended: nothing else to install),
+- **Either** Podman with the Compose program (recommended; see
+  [installing them](DEPLOYMENT.md#container-installation-podman)),
   **or** Python 3.12 or newer.
 - One PDF to try, ideally one whose text you can select with your mouse and
   that is short (10 to 20 pages). Image-only scans depend on character
@@ -55,7 +56,7 @@ A few words you will see:
 
 ## Step 1: Install Ollama and download the models
 
-(Planning to run Ollama inside Docker Compose? Skip this step; Path A below
+(Planning to run Ollama as a container? Skip this step; Path A below
 covers it.)
 
 Install Ollama from <https://ollama.com/download>, then download the two models
@@ -79,7 +80,10 @@ writes summary answers; search, trace, compare, and checklists work without it.
 
 Pick one path.
 
-### Path A: Docker (recommended)
+### Path A: containers with Podman (recommended)
+
+First [install Podman and Compose](DEPLOYMENT.md#container-installation-podman),
+and read its note on the space the first build needs.
 
 ```bash
 git clone https://github.com/TylerGRClark/ReqBot.git
@@ -99,15 +103,14 @@ for now, and decide where Ollama is:
 ```
 
 The default `REQBOT_OLLAMA_URL` above means "Ollama running on this same
-computer, outside Docker". Choose one setup:
+computer, outside a container". Choose one setup:
 
-- **Ollama installed on this computer (step 1 as written).** On Docker Desktop
-  (macOS or Windows) the default usually works as is. On **Linux**, Ollama
+- **Ollama installed on this computer (step 1 as written).** On **Linux**, Ollama
   listens only on loopback by default, and a container cannot reach that. Set
   `OLLAMA_HOST=0.0.0.0:11434` for the Ollama service and restart it (Ollama's
   documentation describes this for systemd). Ollama has no login, so keep that
   port behind a firewall.
-- **Ollama inside Docker Compose** (no host setup, and not exposed to your
+- **Ollama as a container** (no host setup, and not exposed to your
   network). Skip step 1's `ollama pull` commands for now. In
   `docker-compose.yml`, remove the leading `# ` from the commented-out
   `ollama:` service and from `# ollama-storage:` under `volumes:`, and change
@@ -120,9 +123,9 @@ computer, outside Docker". Choose one setup:
   Then start Ollama alone and download the models into it:
 
   ```bash
-  docker compose up -d ollama
-  docker compose exec ollama ollama pull nomic-embed-text
-  docker compose exec ollama ollama pull llama3.1:8b-instruct-q4_K_M
+  sudo podman compose up -d ollama
+  sudo podman compose exec ollama ollama pull nomic-embed-text
+  sudo podman compose exec ollama ollama pull llama3.1:8b-instruct-q4_K_M
   ```
 
   Without a GPU passed through to the container, this runs on CPU and is slower;
@@ -132,20 +135,20 @@ Then start everything. The first build downloads and installs several GB and
 takes several minutes:
 
 ```bash
-docker compose up -d --build
-docker compose exec reqbot reqbot status
+sudo podman compose up -d --build
+sudo podman compose exec reqbot reqbot status
 ```
 
 **Check:** the status output says `Status: Running` under both Ollama and
 Qdrant. If either says `NOT REACHABLE`, see [If something goes wrong](#if-something-goes-wrong).
 
-The Docker setup is configured by the settings in `docker-compose.yml`, so you
+The container setup is configured by the settings in `docker-compose.yml`, so you
 do not run `reqbot init`. Skip ahead to [Step 4](#step-4-ingest-your-first-pdf).
 
 ### Path B: Python
 
 This path installs ReqBot on your computer directly. It is aimed at developers
-and people who want the command-line tool on their own machine; Docker (Path A)
+and people who want the command-line tool on their own machine; containers (Path A)
 is the simpler and better-tested route. It needs Python 3.12 or newer, Git, and
 Qdrant running somewhere.
 
@@ -164,17 +167,17 @@ usually have them already:
 sudo apt install libgl1 libglib2.0-0
 ```
 
-Start Qdrant (this uses Docker; see Qdrant's own
+Start Qdrant (this uses Podman; see Qdrant's own
 [installation guide](https://qdrant.tech/documentation/guides/installation/)
-if you cannot use Docker):
+if you cannot use containers):
 
 ```bash
-docker volume create reqbot-qdrant-storage
-docker run -d --name reqbot-qdrant \
+sudo podman volume create reqbot-qdrant-storage
+sudo podman run -d --name reqbot-qdrant \
   -p 127.0.0.1:6333:6333 \
   -v reqbot-qdrant-storage:/qdrant/storage \
   -e QDRANT__TELEMETRY_DISABLED=true \
-  qdrant/qdrant:v1.21.0
+  docker.io/qdrant/qdrant:v1.21.0
 ```
 
 Install ReqBot into its own virtual environment, so it does not touch your
@@ -245,11 +248,11 @@ folder, onto the panel. The page shows progress and keeps a list of jobs. See [O
 reqbot ingest /path/to/your-document.pdf
 ```
 
-**Docker path** (copy the file into the container, then ingest it):
+**Container path** (copy the file into the container, then ingest it):
 
 ```bash
-docker compose cp /path/to/your-document.pdf reqbot:/tmp/your-document.pdf
-docker compose exec reqbot reqbot ingest /tmp/your-document.pdf
+sudo podman compose cp /path/to/your-document.pdf reqbot:/tmp/your-document.pdf
+sudo podman compose exec reqbot reqbot ingest /tmp/your-document.pdf
 ```
 
 What to expect:
@@ -272,12 +275,12 @@ What to expect:
 reqbot docs
 ```
 
-(Docker: `docker compose exec reqbot reqbot docs`.) Your PDF's name appears in
+(Containers: `sudo podman compose exec reqbot reqbot docs`.) Your PDF's name appears in
 the list with a requirement count. This confirms the files were written; the
 next step confirms search.
 
-To ingest a whole folder of PDFs, use `reqbot batch /path/to/folder` (Docker:
-copy the folder in first with `docker compose cp ./folder reqbot:/tmp/folder`).
+To ingest a whole folder of PDFs, use `reqbot batch /path/to/folder` (containers:
+copy the folder in first with `sudo podman compose cp ./folder reqbot:/tmp/folder`).
 
 ## Step 5: Search
 
@@ -316,7 +319,7 @@ a requirement really says what ReqBot says it does.
 reqbot serve
 ```
 
-(Docker: it is already running.) Open <http://127.0.0.1:8000> in a browser.
+(Containers: it is already running.) Open <http://127.0.0.1:8000> in a browser.
 The left-hand menu has:
 
 | Page | Use it to |
@@ -327,7 +330,7 @@ The left-hand menu has:
 | Checklists | Build and download an audit checklist (CSV, JSON, Markdown, or Excel) for one document. |
 | Library | See each ingested document and its requirements, and add or remove documents. |
 | System | Check that Ollama and Qdrant are healthy. |
-| Settings | Change service addresses and models. With Docker, edit `docker-compose.yml` instead; saving here may be refused for connections that come through the container. |
+| Settings | Change service addresses and models. With containers, edit `docker-compose.yml` instead; saving here may be refused for connections that come through the container. |
 
 With synthesis set to None, the written-answer features (such as the
 Evidence summary) stay empty; search, trace, compare, the library view, and
@@ -344,7 +347,7 @@ To get a checklist from the command line, use the document name shown by
 reqbot checklist --doc your-document --format csv > checklist.csv
 ```
 
-(Docker: `docker compose exec -T reqbot reqbot checklist --doc your-document --format csv > checklist.csv`.)
+(Containers: `sudo podman compose exec -T reqbot reqbot checklist --doc your-document --format csv > checklist.csv`.)
 
 ## Using the results responsibly
 
@@ -363,9 +366,9 @@ organization complies.
 | `reqbot: command not found` | Activate the virtual environment: `. ~/reqbot-venv/bin/activate` (see Step 2, Path B). |
 | `requires a different Python` during `pip install` | Your Python is older than 3.12. Use Path A or install a newer Python. |
 | `externally-managed-environment` during `pip install` | You are installing into the system Python. Create and activate the virtual environment first (Step 2, Path B). |
-| Ingest fails with `libGL.so.1` or `libxcb.so.1: cannot open shared object file` (Python path) | Run `sudo apt install libgl1 libglib2.0-0`. The Docker image does not need them. |
-| `Status: NOT REACHABLE` for Ollama or Qdrant | The program is not running, or the address is wrong. Start it, then run `reqbot status` again. In Docker, `localhost` means the container itself; use the Compose service name or `host.docker.internal`. |
-| Docker: Ollama is running but ReqBot cannot reach it (Linux) | Ollama is listening on loopback only. See the Ollama options in Path A, step 2. |
+| Ingest fails with `libGL.so.1` or `libxcb.so.1: cannot open shared object file` (Python path) | Run `sudo apt install libgl1 libglib2.0-0`. The container image does not need them. |
+| `Status: NOT REACHABLE` for Ollama or Qdrant | The program is not running, or the address is wrong. Start it, then run `reqbot status` again. In a container, `localhost` means the container itself; use the Compose service name or `host.docker.internal`. |
+| Containers: Ollama is running but ReqBot cannot reach it (Linux) | Ollama is listening on loopback only. See the Ollama options in Path A, step 2. |
 | `Failed to connect to Ollama` | Same as above: Ollama is not reachable at the configured address. |
 | Model not found or `not available on the configured Ollama server` | Pull the model on the machine running Ollama, then check `ollama list`. |
 | `reqbot docs` says `Processed documents directory not found` (or the Library page shows the same error) | The documents folder does not exist yet. `reqbot init` creates it, and so does the first ingest. |
@@ -377,14 +380,14 @@ organization complies.
 
 ## Start, stop, and where things live
 
-- **Docker:** `docker compose stop` pauses everything and `docker compose up -d`
-  starts it again. Avoid `docker compose down -v`; the `-v` deletes the search
+- **Containers:** `sudo podman compose stop` pauses everything and `sudo podman compose up -d`
+  starts it again. Avoid `sudo podman compose down -v`; the `-v` deletes the search
   index (it can be rebuilt with `reqbot reindex`, but that takes time).
 - **Python:** `reqbot serve` runs until you press Ctrl+C. Qdrant runs in its own
-  container (`docker stop reqbot-qdrant`, `docker start reqbot-qdrant`); after
-  a reboot, start it again with `docker start reqbot-qdrant`.
+  container (`sudo podman stop reqbot-qdrant`, `sudo podman start reqbot-qdrant`); after
+  a reboot, start it again with `sudo podman start reqbot-qdrant`.
 - **Your data:** each ingested document is a folder under
-  `~/documents/processed` (Docker: `./documents/processed` next to
+  `~/documents/processed` (Containers: `./documents/processed` next to
   `docker-compose.yml`). These files are the source of truth; the search index
   can always be rebuilt from them. Keep your original PDFs too.
 

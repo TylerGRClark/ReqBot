@@ -22,7 +22,7 @@ the command returns 0 even when its output says a service is unreachable.
 Search and trace exercise the live Qdrant index. Counts can differ after a
 failed index, an artifact-only ingest, or a partial reindex.
 
-For containers, prefix commands with `docker compose exec reqbot`.
+For containers, prefix commands with `sudo podman compose exec reqbot`.
 `localhost` inside a container refers to that container. Inspect effective
 settings through `GET /api/config` when URLs or paths are unexpected.
 
@@ -59,7 +59,7 @@ reqbot jobs list              # state and progress; reqbot jobs show <id> for th
 
 The job writes the same run folder a direct `reqbot ingest` writes, so everything
 else (`docs`, `checklist`, `questions`, `reindex`) treats it the same way. Its state
-and log are under `<processed_dir>/.jobs/` (inside the folder the Docker example
+and log are under `<processed_dir>/.jobs/` (inside the folder the Compose example
 already mounts).
 
 - **One at a time.** Whichever runner started it, only one job runs; the rest wait
@@ -261,7 +261,7 @@ preserving timestamps, verify model/service configuration, then run
 the replacement host cannot download them.
 
 For Compose, artifacts are in the host bind mount; Qdrant storage is a named
-volume. `docker compose down -v` deletes named volumes, so it is not a routine
+volume. `sudo podman compose down -v` deletes named volumes, so it is not a routine
 restart command for a library you intend to retain.
 
 ## Update an installation
@@ -272,7 +272,7 @@ Rebuild the GUI before a non-editable package install so its package data includ
 the new frontend. For an editable development install, rebuilding updates the
 checkout's served files.
 
-For Docker, preserve mounts and file-only configuration, rebuild/recreate the
+For containers, preserve mounts and file-only configuration, rebuild/recreate the
 ReqBot service, and verify status/search/trace afterward. Container replacement
 can lose unmounted model caches or config.
 
@@ -286,10 +286,10 @@ Qdrant only reads storage written by the version just before it, so 1.21 is not 
 on a machine with a GPU). Search is unavailable until the rebuild finishes; the documents and checklists are untouched.
 
 ```
-docker compose stop qdrant && docker compose rm -f qdrant
-docker volume rm <project>_qdrant-storage        # the old index only; `docker volume ls` shows the name
-docker compose up -d --build
-docker compose exec reqbot reqbot reindex
+sudo podman compose stop qdrant && sudo podman compose rm -f qdrant
+sudo podman volume rm <project>_qdrant-storage        # the old index only; `sudo podman volume ls` shows the name
+sudo podman compose up -d --build
+sudo podman compose exec reqbot reqbot reindex
 ```
 
 To be able to go back, keep a copy of the volume before removing it.
@@ -311,8 +311,8 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | Duty | How often | Check | If it fails |
 |---|---|---|---|
 | Review held files | As they appear (they wait, unindexed, until someone decides) | Jobs list: **Held for review** | Approve or leave rejected, as above |
-| Keep the wall runner running | Always | With Compose: `docker compose ps wall-runner docker-guard` (they restart themselves; if the guard is down the runner cannot start readers, so reads fail closed, and `docker compose logs docker-guard` lists every request it refused); otherwise `systemctl status reqbot-wall-runner`. `docker ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
-| Patch the host kernel and Docker | Promptly: the wall depends on them | Your normal patch tooling | A container wall is only as strong as the kernel under it |
+| Keep the wall runner running | Always | With Compose: `sudo podman compose ps wall-runner docker-guard` (they restart themselves; if the guard is down the runner cannot start readers, so reads fail closed, and `sudo podman compose logs docker-guard` lists every request it refused); otherwise `systemctl status reqbot-wall-runner`. `sudo podman ps` shows no stale `reqbot-wall-*` containers | Start it; reads fail closed (upload error `wall_down`, HTTP 503) until it is up |
+| Patch the host kernel and Podman (or Docker) | Promptly: the wall depends on them | Your normal patch tooling | A container wall is only as strong as the kernel under it |
 | Rebuild the ReqBot image | When Docling, pypdfium2 or their libraries get a security fix, and after any ReqBot update (runner and app images must match) | They are pinned in `pyproject.toml`, so a fix is a deliberate version bump | Rebuild and restart both |
 | Watch the logs | Weekly, or alert on it | Ingest log for `Held for review`, `Rejected`, `Removed N invisible character(s)`; failed jobs; disk under the processed folder | See the table below |
 | Plan capacity | When uploads queue | The sealed reader needs about 5 GB per running read; jobs run one at a time | Add memory, or accept the queue |
@@ -325,7 +325,7 @@ Strict installs set `REQBOT_HIDDEN_TEXT=drop`: such files are rejected with no a
 | `Rejected: This PDF contains text a reader cannot see: ...` | `REQBOT_HIDDEN_TEXT=drop`: no approval possible. | Tell the uploader why. |
 | `Hidden text found in <file>: ...` | The same finding, logged in every mode. | As above. |
 | `Removed N invisible character(s) from M text item(s) (U+XXXX xN, ...)` | Invisible characters were stripped from the text. | Normal in small numbers. Many tag characters (U+E00xx) or bidirectional overrides (U+202E) in a policy document is a strong sign of tampering. |
-| `Docling's models could not be downloaded` | First start on a source install with no internet access. | Download them on a connected host, copy the folder over, set `DOCLING_ARTIFACTS_PATH` (the message gives the command). The Docker image never needs this. |
+| `Docling's models could not be downloaded` | First start on a source install with no internet access. | Download them on a connected host, copy the folder over, set `DOCLING_ARTIFACTS_PATH` (the message gives the command). The container image never needs this. |
 | `the sealed reader has no network, and Docling's models are not on disk` | A custom setup without the models; the official image and a normal source install have them. | Run the download command in the message. |
 | `the sealed reader ran longer than N seconds and was stopped` | Timeout. | Check the page count and the host's load; raise the timeout only for a trusted file. |
 | `the sealed reader's document is N MB, over the ... limit` or `did not validate` | The reader returned something unexpected. | Treat as suspicious: keep the file, do not retry in-process, read the job log. |
@@ -359,7 +359,7 @@ submitter, the caller's key name and timestamps, never the file's name or text. 
 |---|---|
 | `reqbot` runs an old version | Inspect `command -v reqbot` and `reqbot --version`; check PATH and reinstall the intended revision. |
 | `pip` refuses to install (`externally-managed-environment`) | Install inside a virtual environment; see [Deployment](DEPLOYMENT.md#source-installation). |
-| Ingest fails at PDF reading (Step A) with `libGL.so.1` or `libxcb.so.1` not found | Install the system libraries: `sudo apt install libgl1 libglib2.0-0`. The Docker image does not need them. |
+| Ingest fails at PDF reading (Step A) with `libGL.so.1` or `libxcb.so.1` not found | Install the system libraries: `sudo apt install libgl1 libglib2.0-0`. The container image does not need them. |
 | Ollama model not found | Compare configured roles to `ollama list` on the configured service. |
 | Browser root returns no GUI | Build frontend before package install; API may still be available at `/api-docs`. |
 | Browser shows old frontend | Reload/hard-refresh; for a packaged install, rebuild and reinstall/recreate. |

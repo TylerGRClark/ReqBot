@@ -68,7 +68,7 @@ review evidence, CI checks, finding dispositions and owner acceptance.
 The source/development workflow uses **system Python without virtual
 environments**, with dependencies installed using
 `pip3 install --break-system-packages .`. Use the
-[deployment guide](docs/DEPLOYMENT.md) for source installation or Docker setup.
+[deployment guide](docs/DEPLOYMENT.md) for source installation or container setup.
 The [operations runbook](docs/OPERATIONS.md) covers
 resume, backups, reindex, and troubleshooting; the
 [developer architecture reference](ARCHITECTURE.md) covers module ownership and
@@ -112,3 +112,9 @@ change dependencies.
 
 If you're unsure whether a contribution is welcome, open an issue first or email
 **[EMAIL]** before investing time.
+
+## Before a release
+
+- Publishing a release runs the Docker check (`.github/workflows/docker-release.yml`); fix what it finds.
+- Run the release on a Red Hat machine with SELinux, FIPS mode and the STIG profile on, with Podman: build, upload, the front door (`--profile connect`) and the hostile-file test
+  (`tests/hostile/`). CI runners have neither SELinux nor FIPS.
