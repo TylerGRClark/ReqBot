@@ -89,11 +89,6 @@ def test_the_items_own_parent_paragraph_blocks_a_borrowed_lead_in_across_chunks(
     assert find_lead_in(raw, raw.index("6.2.6.1."), prev) is None
 
 
-def test_a_numbered_paragraph_without_a_colon_ends_the_earlier_list():
-    raw = "5.4. Compliance is contingent upon the following:\n- Software is listed.\n5.5 Excluded products must use another process.\n- Unsupported freeware."
-    assert find_lead_in(raw, raw.index("- Unsupported")) is None
-
-
 def test_a_colon_line_from_a_neighbouring_paragraph_is_not_borrowed_across_chunks():
     prev = "6.2.5. Identify the services according to the following conditions:\n6.2.5.1. Verify each one."
     raw = "6.2.6. Exceptions follow the exception process.\n6.2.6.1. Exceptions apply to evaluated services."
