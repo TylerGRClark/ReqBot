@@ -133,7 +133,7 @@ there is no CLI `ingest --skip-to` flag.
 
 ```bash
 reqbot batch /path/to/pdfs
-reqbot batch /path/to/pdfs --extraction-model ornith:35b
+reqbot batch /path/to/pdfs --extraction-model gemma4:26b
 ```
 
 Processes immediate `*.pdf` and `*.PDF` files in the directory, not recursive

@@ -7,6 +7,11 @@ A requirement tells someone to do something, not to do something, or that they m
 - NOT_REQUIREMENT: does not ask or allow anything. Headings and titles, definitions, background or explanation of how something works, statements of purpose or scope, what something is or where it is located, statements of fact or description that give no instruction ("X is a core function of Y", "Data is collected by spot observations"), bare cross-references, effective dates, names and signature blocks, notices, step or section titles and figure captions ("Step 3 - Develop Controls", "Figure 6.3. Actions by Leaders"), a lead-in line ending in a colon with no content of its own, table headers.
 - UNSURE: you cannot tell.
 
+Two more rules:
+- A list item, even a short fragment with no verb, is a requirement when the lead-in line above it requires, forbids or allows the items (lead-in "The plan will include:", item "A point of contact." is DUTY).
+- These are NOT_REQUIREMENT: text saying who or what the document applies to, what it implements, establishes or changes, or that it was revised; and a line that only points to another publication ("See AFI 1-1.", "Reference NIST SP 800-30.").
+- A statement with no command wording is still DUTY when it sets an expectation an inspector could check: how a process is carried out, what a system or record must be used for, or what condition holds ("Access is removed when a member departs." "The register is the official source for asset data."). Definitions and background explanation remain NOT_REQUIREMENT.
+
 Answer ONLY with a JSON list, one entry per clause, like:
 [{"id": 1, "label": "DUTY"}, {"id": 2, "label": "NOT_REQUIREMENT"}]
 

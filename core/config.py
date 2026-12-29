@@ -19,9 +19,9 @@ CONFIG_PATH = Path.home() / ".config" / "reqbot" / "config.json"
 AUTHORITY_REGISTRY_PATH = Path.home() / ".config" / "reqbot" / "authority.json"
 
 # The model suggested for requirement finding (the clause labeler, pipeline/clause_labeling.py) when a new configuration is written by `reqbot init`, and the
-# standalone pipeline's default. It was measured with this model (reqbot-agent-docs history/extraction-replacement-design_2026-10-22.md, section 5). It is NOT
+# standalone pipeline's default. It was measured with this model and the current prompt (docs/QUALITY.md). It is NOT
 # the fallback for a configuration that leaves extraction_model unset: that still follows default_model, so no stored configuration changes meaning.
-RECOMMENDED_EXTRACTION_MODEL = "ornith:35b"
+RECOMMENDED_EXTRACTION_MODEL = "gemma4:26b"
 
 _DEFAULTS: dict = {
     "ollama_url": "http://localhost:11434",

@@ -54,4 +54,4 @@ def test_the_standalone_default_model_is_the_measured_labeler(capsys, monkeypatc
     monkeypatch.setattr(sys, "argv", ["run_pipeline.py", "--help"])
     with pytest.raises(SystemExit):
         run_pipeline.main()
-    assert "ornith:35b" in capsys.readouterr().out
+    assert "gemma4:26b" in capsys.readouterr().out

@@ -1,10 +1,27 @@
 # Measured quality
 
-*Last updated 2026-11-13. Every figure below comes from a test or a count run against this repository's code, and names its source. These are small labeled samples, so read them as indicators, not guarantees. ReqBot's output always needs human review.*
+*Last updated 2026-12-29. Every figure below comes from a test or a count run against this repository's code, and names its source. These are small labeled samples, so read them as indicators, not guarantees. ReqBot's output always needs human review.*
 
 ## Finding requirements
 
 Requirement finding is clause labeling (since 2026-10-23): rules cut each chunk into clauses at exact offsets, and a local model labels each clause. It replaced a method in which the model wrote a list of requirements.
+
+### Current prompt and model (2026-12-29)
+
+The prompt now counts a checkable statement with no command wording ("Access is removed when a member departs.") as a requirement, and the suggested model is `gemma4:26b`. Three publications never used in tuning (DoDI 8551.01, AFI 17-203, DAFI 90-802; 650 requirements, one run):
+
+| Model and prompt | Requirements found | Missed | Rows matching nothing on the answer sheet |
+|---|---|---|---|
+| `ornith:35b`, earlier prompt | 86% | 92 | 29 of 527 |
+| `gemma4:26b`, earlier prompt | 92% | 55 | 46 of 583 |
+| `gemma4:26b`, current prompt | **94%** | **42** | 69 of 627 |
+| 8B model (`llama3.1:8b`), earlier prompt | 94% | 37 | 151 of 718 |
+
+Read these as indicators. The answer sheets were built by AI readers and checked by a second AI, not by a person. Matching is automatic, on shared wording. Tier tags, paragraph numbers and exact wording were not scored. They cannot be compared with the figures below, which were graded differently. The 8B model was not measured with the current prompt on these three; on six tuning publications the current prompt made it keep about a third more unmatched rows.
+
+### Earlier prompt
+
+The figures in this table were measured with the prompt used from 2026-10-23 to 2026-12-28.
 
 | Test | Method | Recall | Precision |
 |---|---|---|---|
@@ -18,7 +35,7 @@ Quote integrity: in these runs no row quoted text that was not in the document (
 
 **Older figures you may find in the archive.** Early October 2026 development notes (`archive/PHASE45*`) report roughly 62 to 70 percent recall on the same 74-obligation set. That was the retired list-writing method. The same set scores 94.6% under clause labeling.
 
-**Which model.** The guides' default setup (an 8B model) works and finds nearly as many requirements, but it adds many more rows that are not requirements (precision 73% against 91%). For best results set `extraction_model` to a 35B-class model; the numbers above were measured with Ornith 1.5 35B-A3B (Q4_K_M, about 23 GB), configured as `ornith:35b`.
+**Which model.** The guides' default setup (an 8B model) works and finds nearly as many requirements, but it adds many more rows that are not requirements (precision 73% against 91%). For best results set `extraction_model` to `gemma4:26b` (see above); the earlier-prompt numbers were measured with Ornith 1.5 35B-A3B (Q4_K_M, about 23 GB), configured as `ornith:35b`.
 
 **Limits.** The truth in these tests comes from two AI labeler families plus 31 rulings by the owner, not a full human audit. Precision is measured against the agreed lists, so it is a lower bound. Units were paragraph-sized; whole-document behavior was tested once (one document, 59% of the added rows were real, just under the bar). Tables of controls are the weak spot (CNSSI 1253: 10 agreed requirements, precision 57.7%).
 

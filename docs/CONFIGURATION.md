@@ -40,7 +40,7 @@ column means no dedicated `REQBOT_*` override is implemented.
 | `ollama_url` | `http://localhost:11434` | Ollama for embeddings, extraction, enrichment, rewrite, and local synthesis. | `REQBOT_OLLAMA_URL` |
 | `qdrant_url` | `http://localhost:6333` | Qdrant requirements/context indexes. | `REQBOT_QDRANT_URL` |
 | `default_model` | `llama3.1:8b-instruct-q4_K_M` | Fallback for the three inheriting model roles below. | `REQBOT_DEFAULT_MODEL` |
-| `extraction_model` | `null` → `default_model` | Requirement finding (Step C): the model labels each clause of the document. `reqbot init` suggests `ornith:35b`, the model the labels were measured with; an existing configuration is never changed. | `REQBOT_EXTRACTION_MODEL` |
+| `extraction_model` | `null` → `default_model` | Requirement finding (Step C): the model labels each clause of the document. `reqbot init` suggests `gemma4:26b` (about 16 GB), the model the current prompt was measured with ([QUALITY](QUALITY.md)); an existing configuration is never changed. | `REQBOT_EXTRACTION_MODEL` |
 | `enrichment_model` | `null` → `default_model` | Unused: enrichment was removed. The key is still accepted so older config files load. | `REQBOT_ENRICHMENT_MODEL` |
 | `rewrite_model` | `null` → `default_model` | Search query rewriting and HyDE hypotheses. | `REQBOT_REWRITE_MODEL` |
 | `synthesis_model` | `qwen2.5:14b` | Local answer/evidence synthesis. | `REQBOT_SYNTHESIS_MODEL` |
