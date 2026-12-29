@@ -126,7 +126,7 @@ python3 pipeline/run_pipeline.py /path/to/policy.pdf \
   --output-dir /path/to/existing_run \
   --skip-to C \
   --ollama-url http://localhost:11434 \
-  --extraction-model ornith:35b
+  --extraction-model gemma4:26b
 ```
 
 Replace the URL and model names with those from the original run. The direct

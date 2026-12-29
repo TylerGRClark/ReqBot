@@ -7,7 +7,7 @@ How it works:
 - Clauses come from pipeline/clauses.py, in document order (chunk file order, then clause order), and are sent BATCH_SIZE at a time; a batch may span two chunks.
 - The prompt's "Lead-in line above" is the checklist's lead-in (pipeline/lead_in.find_lead_in, set in document_clauses): for a list item, the nearest earlier line ending in a colon that is not
   a sibling of the item, looked up in the previous chunk too when it is in the same section; a plain sentence gets none. (Before, it was the nearest colon clause in the chunk, even a stale one.)
-- The prompt is pipeline/prompts/clause_label_v3.txt, frozen (sha256 PROMPT_SHA256, checked on load). It holds JSON braces, so it is filled with str.replace, never format().
+- The prompt is pipeline/prompts/clause_label_v4.txt, frozen (sha256 PROMPT_SHA256, checked on load). It holds JSON braces, so it is filled with str.replace, never format().
 - Ollama /api/chat, temperature 0, num_ctx 8192, num_predict 300, thinking off (retried without the field for a model that refuses it). Request errors are retried with
   backoff (2, 4, 8 s); a batch whose call still fails is `failed`: it writes no labels, every chunk it touches gets no rows, and the next run in the same folder redoes it.
 - An answer must be a JSON list with ids 1..n, each label one of LABELS. Two attempts per batch; still unparsed -> every clause in the batch is UNSURE (kept, so a reader
@@ -39,8 +39,8 @@ log = logging.getLogger(__name__)
 LABELS = ("DUTY", "PROHIBITION", "PERMISSION", "NOT_REQUIREMENT", "UNSURE")
 NOT_REQUIREMENT = "NOT_REQUIREMENT"
 UNSURE = "UNSURE"
-PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "clause_label_v3.txt"
-PROMPT_SHA256 = "b9b20379597d04b346f6d7f30b1e6df6257f86fd15c372588dc06a1bbdd8dbc4"
+PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "clause_label_v4.txt"
+PROMPT_SHA256 = "c5de6d50d7891e1110c6f19e0b3d2431f255d7c39f4f22712c44c887bfb09828"
 BATCH_SIZE = 4
 ATTEMPTS = 2
 HEADING_CHARS, PARAGRAPH_CHARS, LEAD_IN_CHARS, CLAUSE_CHARS = 150, 60, 300, 1200  # what the prompt shows; the stored quote is the whole clause

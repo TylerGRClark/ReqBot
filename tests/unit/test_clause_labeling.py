@@ -12,7 +12,7 @@ from pipeline import clause_labeling as cl
 from pipeline.sentence_expand import tidy
 
 REPO = Path(__file__).resolve().parents[2]
-FROZEN_SHA = "b9b20379597d04b346f6d7f30b1e6df6257f86fd15c372588dc06a1bbdd8dbc4"
+FROZEN_SHA = "c5de6d50d7891e1110c6f19e0b3d2431f255d7c39f4f22712c44c887bfb09828"
 
 CHUNKS = [
     {"chunk_id": 0, "raw_text": "3.1. Purpose. This manual sets policy.\n3.1.1. Units shall keep logs. Units shall not share passwords.",
@@ -74,20 +74,20 @@ def _read(path):
 
 
 def _run(tmp_path, call):
-    out = cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="ornith:35b", call=call)
+    out = cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="gemma4:26b", call=call)
     return _read(out)
 
 
 def _run_incomplete(tmp_path, call):
     """A run with a failed batch stops the pipeline (RuntimeError) but keeps its finished rows and the ledger on disk; returns the rows."""
     with pytest.raises(RuntimeError, match="Clause labeling is incomplete"):
-        cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="ornith:35b", call=call)
+        cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="gemma4:26b", call=call)
     return _read(tmp_path / "out" / "doc_extracted_requirements.jsonl")
 
 
 # ---- prompt
 def test_the_prompt_file_is_the_frozen_one():
-    path = REPO / "pipeline" / "prompts" / "clause_label_v3.txt"
+    path = REPO / "pipeline" / "prompts" / "clause_label_v4.txt"
     assert hashlib.sha256(path.read_bytes()).hexdigest() == FROZEN_SHA
     assert cl.PROMPT_SHA256 == FROZEN_SHA
     assert cl.load_prompt().count("{CLAUSES}") == 1
@@ -95,7 +95,7 @@ def test_the_prompt_file_is_the_frozen_one():
 
 def test_a_changed_prompt_file_is_refused(tmp_path):
     p = tmp_path / "p.txt"
-    p.write_bytes((REPO / "pipeline" / "prompts" / "clause_label_v3.txt").read_bytes() + b" ")
+    p.write_bytes((REPO / "pipeline" / "prompts" / "clause_label_v4.txt").read_bytes() + b" ")
     with pytest.raises(RuntimeError, match="frozen"):
         cl.load_prompt(p)
 
@@ -167,7 +167,7 @@ def test_rows_are_the_flagged_clauses_with_citations_and_exact_anchors(tmp_path)
     for r in rows:
         assert r["anchor_status"] == "exact"
         assert r["schema_version"] == "3.0" and r["pipeline_version"] == "2.0"
-        assert r["label_prompt_sha"] == FROZEN_SHA and r["extraction_model"] == "ornith:35b"
+        assert r["label_prompt_sha"] == FROZEN_SHA and r["extraction_model"] == "gemma4:26b"
         assert r["description"] == "" and r["domain_tags"] == [] and r["requirement_type"] == ""
         assert r["requirement_id"] == f"R-{r['chunk_id']}-{r['clause_index']}"
     assert rows[3]["anchor_start"] == 0 and rows[3]["anchor_end"] == 31
@@ -224,7 +224,7 @@ def test_the_ledger_line_records_the_batch(tmp_path):
     _run(tmp_path, FakeModel())
     first = _read(tmp_path / "out" / "doc_raw_responses.jsonl")[0]
     assert first["batch_id"] == "b00000" and first["chunk_ids"] == [0] and first["clause_keys"] == [[0, 0], [0, 1], [0, 2], [0, 3]]
-    assert first["model"] == "ornith:35b" and first["prompt_sha"] == FROZEN_SHA
+    assert first["model"] == "gemma4:26b" and first["prompt_sha"] == FROZEN_SHA
     assert first["labels"] == ["NOT_REQUIREMENT", "NOT_REQUIREMENT", "DUTY", "PROHIBITION"]
     assert first["raw_answer"].startswith("[{") and first["status"] == "complete"
 
@@ -270,7 +270,7 @@ def test_an_unreachable_server_fails_before_any_labeling(tmp_path, monkeypatch):
     monkeypatch.setattr(requests, "get", get)
     monkeypatch.setattr(requests, "post", lambda *a, **k: pytest.fail("no labeling call once the server is known to be down"))
     with pytest.raises(RuntimeError, match="Cannot reach Ollama at http://ollama.invalid:11434"):
-        cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="ornith:35b", ollama_url="http://ollama.invalid:11434")
+        cl.run(str(_write_chunks(tmp_path)), str(tmp_path / "out"), model="gemma4:26b", ollama_url="http://ollama.invalid:11434")
     assert not (tmp_path / "out" / "doc_extracted_requirements.jsonl").exists()
 
 
@@ -279,10 +279,10 @@ def test_a_model_the_server_does_not_list_only_warns(monkeypatch, caplog):
 
     def get(url, timeout):
         seen.append(url)
-        return _Resp(200, {"models": [{"name": "llama3.1:8b"}, {"name": "ornith:35b"}]})
+        return _Resp(200, {"models": [{"name": "llama3.1:8b"}, {"name": "gemma4:26b"}]})
 
     monkeypatch.setattr(requests, "get", get)
-    cl.check_server("http://ollama.invalid:11434/", "ornith:35b")
+    cl.check_server("http://ollama.invalid:11434/", "gemma4:26b")
     assert seen == ["http://ollama.invalid:11434/api/tags"] and "not found" not in caplog.text
     cl.check_server("http://ollama.invalid:11434", "other:1b")
     assert "Model 'other:1b' not found" in caplog.text

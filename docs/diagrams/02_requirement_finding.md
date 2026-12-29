@@ -10,7 +10,7 @@ flowchart TD
     B1["Clauses in document order, 4 per call<br/>(a call may span two chunks)"]
     R1{"Same clauses, same model,<br/>same filled prompt as a batch<br/>finished in an earlier run?"}
     REUSE["Reused from the raw responses file:<br/>no model call"]
-    R2["The frozen labeling prompt (its sha256 is checked)<br/>temperature 0, thinking off, 8192-token context<br/>the configured extraction model (ornith:35b measured),<br/>on whichever model server that job is set to use"]
+    R2["The frozen labeling prompt (its sha256 is checked)<br/>temperature 0, thinking off, 8192-token context<br/>the configured extraction model (gemma4:26b measured),<br/>on whichever model server that job is set to use"]
     R3{"The request failed after 3 retries?"}
     F1["Batch failed: its chunks get no rows<br/>the next run in the same folder redoes it<br/>(5 failures in a row stop the run: not_attempted)"]
     R4{"A JSON list with ids 1 to 4,<br/>each label one of five?"}
