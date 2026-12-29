@@ -21,6 +21,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 # Ensure repo root is on sys.path when run as a standalone script from pipeline/.
 _ROOT = Path(__file__).resolve().parent.parent
@@ -274,6 +275,43 @@ def _raw_text_with_table_grids(chunk: object, doc: object, tables: list, table_o
     return text.strip()
 
 
+def _own_items(chunk: object, doc: object, written: set) -> tuple[object, set]:
+    """(chunk as it should be written, refs of the text items it writes).
+
+    When HybridChunker splits a long paragraph it often merges the tail with the paragraphs that follow, and the merged chunk's doc_items are generic
+    `DocItem` references with no text of their own. Reading only the typed items then writes the long paragraph a second time, in full, and silently drops
+    the ones after it. So every reference is resolved to its real item, and an item already in `written` is left out: each paragraph is written once, whole.
+    A chunk that cannot be resolved, or that holds tables as generic references (see _generic_tables), is returned unchanged.
+    """
+    if doc is None or _generic_tables(chunk, doc):
+        return chunk, set()
+    try:
+        from docling_core.types.doc import SectionHeaderItem, TableItem, TitleItem
+        from docling_core.types.doc.document import DocItem, RefItem
+
+        items, refs, dropped, as_chunker = [], set(), False, {}
+        for item in chunk.meta.doc_items:
+            if type(item) is DocItem:
+                item = RefItem(cref=item.self_ref).resolve(doc)
+                if not isinstance(item, (TitleItem, SectionHeaderItem, TableItem)):
+                    # written the way HybridChunker writes it: `item.text` alone leaves out a list item's marker, which can be its paragraph number
+                    as_chunker[item.self_ref] = (_chunk_serializer(doc).serialize(item=item).text or "").strip()
+            if not isinstance(item, (TitleItem, SectionHeaderItem, TableItem)):  # tables have their own once-only set; headings are kept for ancestry
+                ref = getattr(item, "self_ref", None)
+                if ref is not None:
+                    if ref in written or ref in refs:
+                        dropped = True
+                        continue
+                    refs.add(ref)
+            items.append(item)
+    except Exception:
+        return chunk, set()
+    body = [i for i in items if not isinstance(i, (TitleItem, SectionHeaderItem))]
+    text = "" if dropped and not body else chunk.text  # nothing new left: the chunk is empty and the caller drops it
+    meta = SimpleNamespace(doc_items=items if body or not dropped else [])
+    return SimpleNamespace(meta=meta, text=text, as_chunker=as_chunker), refs
+
+
 def _chunk_raw_text(chunk: object, doc: object = None, *, seen_table_refs: set | None = None) -> str:
     """Extract body text from a DocChunk, excluding heading items.
 
@@ -358,7 +396,7 @@ def _chunk_raw_text(chunk: object, doc: object = None, *, seen_table_refs: set |
                     self_ref, len(text), len(text) // 4,
                 )
         if not text and not isinstance(item, TableItem):
-            text = getattr(item, "text", "") or ""
+            text = getattr(chunk, "as_chunker", {}).get(getattr(item, "self_ref", None)) or getattr(item, "text", "") or ""
         if not text and not isinstance(item, TableItem):
             try:
                 text = item.export_to_text() or ""
@@ -491,7 +529,10 @@ def run_structure_aware(
     chunk_id = 0
     seen_table_refs: set = set()
 
-    for chunk in all_chunks:
+    written: set = set()  # refs of text items already in a kept chunk
+
+    for source_chunk in all_chunks:
+        chunk, refs = _own_items(source_chunk, doc, written)
         raw_text = _chunk_raw_text(chunk, doc, seen_table_refs=seen_table_refs)
 
         # Filter 1: drop ToC chunks (>40% dotted-leader lines)
@@ -531,6 +572,7 @@ def run_structure_aware(
         else:
             text = raw_text
 
+        written |= refs
         records.append({
             "chunk_id": chunk_id,
             "page_start": page_start,
