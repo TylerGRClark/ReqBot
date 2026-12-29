@@ -76,3 +76,25 @@ def test_a_lead_in_whose_colon_is_followed_by_a_tier_tag_is_a_lead_in():
     prev = "Intro.\nUnits shall do the following: (T-3)."
     raw3 = "- Keep logs."
     assert find_lead_in(raw3, 2, prev) == "Units shall do the following: (T-3)."
+
+
+def test_a_numbered_paragraph_without_a_colon_ends_the_earlier_list():
+    raw = "5.4. Compliance is contingent upon the following:\n- Software is listed.\n5.5 Excluded products must use another process.\n- Unsupported freeware."
+    assert find_lead_in(raw, raw.index("- Unsupported")) is None
+
+
+def test_the_items_own_parent_paragraph_blocks_a_borrowed_lead_in_across_chunks():
+    prev = "6.2.5. Identify the services according to the following conditions:\n6.2.5.1. Verify each one."
+    raw = "6.2.6. Exceptions follow the exception process.\n6.2.6.1. Exceptions apply to evaluated services."
+    assert find_lead_in(raw, raw.index("6.2.6.1."), prev) is None
+
+
+def test_a_colon_line_from_a_neighbouring_paragraph_is_not_borrowed_across_chunks():
+    prev = "6.2.5. Identify the services according to the following conditions:\n6.2.5.1. Verify each one."
+    raw = "6.2.6. Exceptions follow the exception process.\n6.2.6.1. Exceptions apply to evaluated services."
+    assert find_lead_in(raw, raw.index("6.2.6.1."), prev) is None
+
+
+def test_a_colon_line_above_the_items_own_paragraph_still_governs():
+    raw = "3.1. The managers will:\n3.1.2. Screen each year.\n3.1.2.1. Enter the requirements."
+    assert find_lead_in(raw, raw.index("3.1.2.1.")) == "The managers will:"

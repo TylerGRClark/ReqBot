@@ -13,6 +13,7 @@ MAX_LEAD_IN_CHARS = 300
 _DOTTED = re.compile(r"^(?:[A-Z]{1,2})?\d+(?:\.\d+)+\.?\s")
 _COLON_END = re.compile(r":(\s*\(T-\d\)\.?)?$")  # same rule as pipeline/clauses._LEAD_IN_END: "will:" and, after a tier tag, "options: (T-2)."
 _TAG_AFTER_COLON = re.compile(r"(?<=:)\s*\(T-\d\)\.?$")
+_NO_LEAD_IN = object()  # the only colon line in reach belongs to another paragraph: give none, and do not look in the previous chunk
 _STYLES = (
     ("alpha_p", re.compile(r"^\([a-z]{1,2}\)\s")),
     ("alpha", re.compile(r"^[a-z]{1,2}[.)]\s")),
@@ -43,6 +44,12 @@ def _marker_style(unit: str) -> tuple[str, int]:
     return ("bullet" if bullet else "none"), 0
 
 
+def _number(unit: str) -> tuple[str, ...]:
+    """The unit's own dotted paragraph number as parts ("6.2.6." -> ("6", "2", "6")), or () when it has none."""
+    m = re.match(r"^(?:[-•*]\s+)?((?:[A-Z]{1,2})?\d+(?:\.\d+)+)\.?\s", unit.lstrip())
+    return tuple(m.group(1).split(".")) if m else ()
+
+
 def _text_of(unit: str) -> str:
     """The unit's words without its marker, and for a long unit only its last sentence (the one that ends in the colon)."""
     body = unit.strip()
@@ -57,11 +64,16 @@ def _text_of(unit: str) -> str:
     return body[last_start:].strip()
 
 
-def _candidate(units: list[tuple[int, str]], index: int, item_style: tuple[str, int]):
-    """Scan back from unit `index - 1`: (lead-in text, units used) or None. Stops at a plain paragraph that does not end with a colon."""
+def _candidate(units: list[tuple[int, str]], index: int, item_style: tuple[str, int], scope: list[tuple[str, ...]]):
+    """Scan back from unit `index - 1`: the lead-in text, None, or _NO_LEAD_IN. Stops at a plain paragraph that does not end with a colon.
+
+    `scope` holds the paragraph number the item sits under (empty until one is known): the item's own, or for an unnumbered item the first numbered paragraph above it that
+    does not end with a colon. A numbered colon line governs only when its number is above that one: 6.2 introduces 6.2.6.1, but 6.2.5 does not, and 5.4 does not introduce
+    the bullets under 5.5."""
     for j in range(index - 1, max(-1, index - 1 - MAX_UNITS_BACK), -1):
         unit = units[j][1]
         style = _marker_style(unit)
+        number = _number(unit)
         text = _text_of(unit)
         if _COLON_END.search(text):
             same_style = style[0] == item_style[0] and style[0] not in ("none", "bullet")
@@ -69,7 +81,11 @@ def _candidate(units: list[tuple[int, str]], index: int, item_style: tuple[str, 
                 continue  # a sibling that also introduces a list (or a deeper one), not the item's parent
             if style[0] == "dotted" and item_style[0] == "dotted" and style[1] >= item_style[1]:
                 continue
+            if number and scope and scope[0][: len(number)] != number:
+                return _NO_LEAD_IN
             return text if len(text) <= MAX_LEAD_IN_CHARS else None
+        if number and not scope:
+            scope.append(number)
         if style[0] == "none":
             return None  # an ordinary paragraph: the list, if there was one, began after it
     return None
@@ -101,10 +117,15 @@ def find_lead_in(raw: str, item_start: int, prev_raw: str = "") -> str | None:
     item_style = _marker_style(units[index][1])
     if item_style[0] == "none":
         return None  # a plain sentence stands on its own
-    found = _candidate(units, index, item_style)
+    own = _number(units[index][1])
+    scope = [own] if own else []
+    found = _candidate(units, index, item_style, scope)
+    if found is _NO_LEAD_IN:
+        return None
     if found:
         return found
     if any(_marker_style(u)[0] == "none" for _, u in units[:index]):
         return None  # an ordinary paragraph comes before the item in this chunk: the list began after it
     prev_units = _units(prev_raw) if prev_raw else []
-    return _candidate(prev_units, len(prev_units), item_style) if prev_units else None
+    found = _candidate(prev_units, len(prev_units), item_style, scope) if prev_units else None
+    return None if found is _NO_LEAD_IN else found
