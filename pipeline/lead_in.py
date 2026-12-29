@@ -14,6 +14,7 @@ _DOTTED = re.compile(r"^(?:[A-Z]{1,2})?\d+(?:\.\d+)+\.?\s")
 _COLON_END = re.compile(r":(\s*\(T-\d\)\.?)?$")  # same rule as pipeline/clauses._LEAD_IN_END: "will:" and, after a tier tag, "options: (T-2)."
 _TAG_AFTER_COLON = re.compile(r"(?<=:)\s*\(T-\d\)\.?$")
 _NO_LEAD_IN = object()  # the only colon line in reach belongs to another paragraph: give none, and do not look in the previous chunk
+_LEADING_TAG = re.compile(r"^\(\s*T\s*-\s*\d\s*\)\.?\s*", re.IGNORECASE)
 _STYLES = (
     ("alpha_p", re.compile(r"^\([a-z]{1,2}\)\s")),
     ("alpha", re.compile(r"^[a-z]{1,2}[.)]\s")),
@@ -61,7 +62,7 @@ def _text_of(unit: str) -> str:
     for t in _TERMINAL.finditer(scan):
         if _is_sentence_end(scan, t):  # abbreviations ("U.S. Cyber Command") and initials do not end a sentence
             last_start = t.end()
-    return body[last_start:].strip()
+    return _LEADING_TAG.sub("", body[last_start:].strip())  # "(T-1) The CISO:": the tag closes the sentence before, so it must not tier the items under the colon line
 
 
 def _candidate(units: list[tuple[int, str]], index: int, item_style: tuple[str, int], scope: list[tuple[str, ...]]):

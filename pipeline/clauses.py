@@ -31,7 +31,7 @@ ABBR = ("e.g.", "i.e.", "u.s.", "no.", "para.", "paras.", "fig.", "etc.", "vs.",
 SENT = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?!\(T-\d\))(?=[\"'(\[]?[A-Z0-9])")
 LISTSTART = re.compile(r"^\s*([-*•]\s|\(?[0-9]{1,2}[.)]\s|\(?[a-zA-Z][.)]\s|\([0-9a-zA-Z]{1,3}\)\s|\|)")
 ENDS = re.compile(r"[.!?:;][\"')\]]*(\s*\(T-\d\)\.?)?\s*$")
-ABBRRE = re.compile(r"^(\(?[A-Za-z]\.){1,}$|^(no|nos|para|paras|fig|etc|vs|dr|mr|sec|art|cf|inc|dept|gen|col|lt|mil|ch|vol|att|atch)\.$", re.I)
+ABBRRE = re.compile(r"^(\(?[A-Za-z]\.){1,}$|^(no|nos|para|paras|fig|etc|vs|dr|mr|sec|art|cf|inc|dept|gen|col|lt|mil|ch|vol|att|atch|rev)\.$", re.I)
 _NUMBER_TOKEN = re.compile(r"\d+\.\d+\.?|[A-Za-z0-9]{1,2}\.")
 _TWO_LETTERS = re.compile(r"[A-Za-z]{2}")
 _CLOSERS = re.compile(r"[\"')\]]*")
