@@ -60,3 +60,9 @@ def test_a_suspended_hyphen_keeps_its_space():
     doc = _doc(("text", "The commander shall review all on-", 3), ("text", "and off-duty activities.", 4))
     assert page_joins.restore(doc) == 1
     assert doc.texts[0].text == "The commander shall review all on- and off-duty activities."
+
+
+def test_command_and_control_split_at_the_hyphen_gets_no_space():
+    doc = _doc(("text", "The unit shall establish its own command-", 3), ("text", "and-control procedures.", 4))
+    assert page_joins.restore(doc) == 1
+    assert doc.texts[0].text == "The unit shall establish its own command-and-control procedures."

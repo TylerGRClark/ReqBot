@@ -9,7 +9,7 @@ import re
 _OPEN_END = re.compile(r"[A-Za-z0-9,%-]$")
 _OWN_MARKER = re.compile(r"^\(?[A-Za-z0-9]{1,3}[.)]\s")
 _BODY = ("text", "list_item", "paragraph")
-_SUSPENDED = re.compile(r"(?:and|or)\b")                # "on-" | "and off-duty": the hyphen stays and so does the space
+_SUSPENDED = re.compile(r"(?:and|or)(?=\s|$)")                # "on-" | "and off-duty": the hyphen stays and so does the space
 _FURNITURE = ("page_header", "page_footer", "footnote")
 _BARRIERS = ("table", "picture", "document_index")
 _MIN_WORDS = 5                                  # a shorter open-ended line is a heading or a table label, not half a sentence
