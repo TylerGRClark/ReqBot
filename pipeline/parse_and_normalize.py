@@ -106,6 +106,10 @@ _TITLE_MAX_WORDS = 10
 _OBLIGATION_WORDS = frozenset("are cannot is may must not shall should will".split())
 
 
+# A paragraph that opens with one of these is an order, however its words are capitalised ("Notify AFOSI.").
+_ORDER_VERBS = frozenset("contact complete coordinate document ensure forward inform maintain notify obtain provide report review send submit verify".split())
+
+
 def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> bool:
     """True when the clause is only the title a numbered paragraph opens with: the paragraph number and nothing else before it on its line, every word capitalised
     (bar small words), at most ten words, ending in a full stop, and more text following it on the same line."""
@@ -113,7 +117,7 @@ def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> 
     if not title.endswith(".") or len(title.split()) > _TITLE_MAX_WORDS:
         return False
     words = re.findall(r"[A-Za-z][A-Za-z'\u2019-]*", title)
-    if not words or title.upper() == title or any(w.lower() in _OBLIGATION_WORDS for w in words):
+    if not words or title.upper() == title or words[0].lower() in _ORDER_VERBS or any(w.lower() in _OBLIGATION_WORDS for w in words):
         return False   # "PERSONNEL MUST WEAR HELMETS." is an order that happens to be capitalised, and an all-capitals line cannot be told apart from one
     if not all(w[0].isupper() or w.lower() in _TITLE_SMALL_WORDS for w in words):
         return False
