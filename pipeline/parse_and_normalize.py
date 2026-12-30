@@ -8,7 +8,7 @@ Output:
   - <doc>_normalization_failures.jsonl: rows rejected here, with the reason
 
 Deterministic. Rejections: an empty clause, a clause that only repeats a heading of its own section, a clause that ends with a colon (a list's lead-in on its own; it is put in front
-of its items instead), and a definitional pointer ("Term, as defined in DoDI 2000.26."). Invariant: the clause's offsets give back its text (clause_offset_mismatch otherwise, which
+of its items instead), a bare "... will:" line whose items already quote it, and a definitional pointer ("Term, as defined in DoDI 2000.26."). Invariant: the clause's offsets give back its text (clause_offset_mismatch otherwise, which
 should never happen). Then page and section metadata, de-duplication and the stable requirement ID. An extraction file from the old list-writing step (rows without clause_index)
 is refused: re-run requirement finding on that folder.
 """
@@ -127,6 +127,41 @@ def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> 
         return False
     line_end = raw_text.find("\n", end)
     return bool(raw_text[end:line_end if line_end >= 0 else len(raw_text)].strip())
+
+
+# "The FM shall:" asks for nothing by itself: the duties are the items under it, which carry this line with them.
+_BARE_LEAD_IN_RE = re.compile(r"\b(?:will|shall|must)(?:,? (?:as appropriate|at a minimum))?\s*:(?:\s*\(T-\d\)\.?)?$", re.IGNORECASE)
+_CLAUSE_RE = re.compile(r"\b(?:who|whom|which|that)\b|;", re.IGNORECASE)  # "designates an official who will:" holds a duty of its own
+_MODAL_RE = re.compile(r"\b(?:will|shall|must|should|may)\b", re.IGNORECASE)
+
+
+def _is_bare_lead_in(source_quote: str) -> bool:
+    """True for an introductory line that is only who it applies to and "will:" / "shall:" / "must:". A second such word means the line carries a duty of its own
+    ("The head must appoint a manager, who will:"), and it is kept; so is any line that says what follows ("... the following documents are required:")."""
+    quote = source_quote.strip()
+    return bool(_BARE_LEAD_IN_RE.search(quote)) and len(_MODAL_RE.findall(quote)) == 1 and not _CLAUSE_RE.search(quote)
+
+
+def _shows_line(record: dict, line: str) -> bool:
+    """True when the record shows exactly this lead-in: at the start of its displayed text, or as one of the lead-ins attached to it. Part of a longer line ("The Deputy to The
+    Director will:") does not count."""
+    shown = " ".join((record.get("explained_text") or record["source_quote"]).split())  # what the checklist displays
+    lead_ins = [shown] + [" ".join(part["text"].split()) for part in record.get("explained_parts") or [] if part.get("kind") == "lead_in"]
+    return any(_LEADING_NUMBER_RE.sub("", text).startswith(line) for text in lead_ins)
+
+
+def _set_aside_carried_lead_ins(records: list[dict], failures: list[dict]) -> list[dict]:
+    """Set aside a bare lead-in only when one of the next three rows, the items under it, already quotes it: then nothing is lost. Otherwise it stays, as it may be the only row naming who acts."""
+    kept = []
+    for i, record in enumerate(records):
+        quote = " ".join(record["source_quote"].split())
+        if _is_bare_lead_in(quote):
+            line = _LEADING_NUMBER_RE.sub("", quote)
+            if any(_shows_line(r, line) for r in records[i + 1:i + 4] if not _is_bare_lead_in(r["source_quote"])):
+                failures.append({"requirement_id": record.get("requirement_id", "UNKNOWN"), "chunk_id": record.get("chunk_id"), "error": "bare_lead_in_quote", "raw": record})
+                continue
+        kept.append(record)
+    return kept
 
 
 # WP-38.2: an entire quote whose only content is a term followed by a
@@ -676,6 +711,7 @@ def run(
         {cid: (tuple(h.get("section_ref_path") or ()), tuple(h.get("section_title_path") or ())) for cid, h in chunk_hierarchy_map.items()},
     )
     log.info("Explained layer: %s", explain_counts)
+    valid_reqs = _set_aside_carried_lead_ins(valid_reqs, failures)
 
     for req in valid_reqs:
         req["requirement_id"] = compute_stable_id(
