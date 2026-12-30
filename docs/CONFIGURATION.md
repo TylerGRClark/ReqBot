@@ -69,6 +69,10 @@ browser-editable settings screen cannot raise them: `REQBOT_MAX_UPLOAD_MB` (defa
 `pypdfium2`, which `pyproject.toml` pins by name (`==5.5.0`, the version in the
 known-good set; it also arrives through Docling's standard install).
 
+**Names the web server answers to.** `reqbot serve` refuses a request sent under a name it does not know, so that a web page cannot reach it through your browser under the
+page's own domain. IP addresses, single-word names, names under `.local`, `.localhost`, `.internal` and `.home.arpa`, and the machine's own name always work. If you reach
+ReqBot by any other name (behind a reverse proxy, or a VPN's DNS), list it in `REQBOT_ALLOWED_HOSTS`, comma separated.
+
 `REQBOT_CHECKLIST_SCRATCH_DIR` (default `<processed folder>/.checklist-scratch`) is where the public checklist service works: each job gets an owner-only folder with an unguessable name, and
 nothing there is ever written to the library or the search index. `REQBOT_CHECKLIST_RESULT_SECONDS` (default 3600) is how long a finished result, or a failure reason, is kept if nobody downloads
 it; after that a sweep (at start and every five minutes while the job runner is up) deletes the folder and the job's record. `REQBOT_SERVICE_KEYS` (optional) supplies service keys for the public checklist interface as `name=key,name2=key2`; otherwise they are kept, hashed, in `~/.config/reqbot/service_keys.json`

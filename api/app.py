@@ -33,9 +33,11 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 
+from api import host_check
 from api.routes import (
     access,
     ask,
@@ -83,6 +85,16 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def refuse_unknown_host(request: Request, call_next):
+    """See api/host_check.py: stops a web page from reaching this server through the user's browser under its own domain name."""
+    header = request.headers.get("host", "")
+    if not host_check.allowed(header, request.url.path):
+        log.warning("Refused a request for host %r. If that is a name for this server, add it to %s.", header[:200], host_check.ENV_ALLOWED_HOSTS)
+        return PlainTextResponse(f"This server does not go by that name. Add it to {host_check.ENV_ALLOWED_HOSTS} on the server.", status_code=400)
+    return await call_next(request)
+
 
 # API routes — all under /api/ prefix so they don't shadow SPA client-side routes.
 app.include_router(status.router, prefix="/api")

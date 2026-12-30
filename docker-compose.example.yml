@@ -65,6 +65,8 @@ services:
       # If you uncomment the "ollama" service further down instead, change this to
       # "http://ollama:11434" — host.docker.internal won't reach a Compose-managed service.
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
+      # Extra names the web server answers to (docs/CONFIGURATION.md), e.g. behind a reverse proxy. IP addresses and single-word names always work.
+      REQBOT_ALLOWED_HOSTS: "${REQBOT_ALLOWED_HOSTS:-}"
     volumes:
       - ./documents/processed:/root/documents/processed:z
       # The settings file (made by `reqbot init` or the Settings page) and the service keys live here; a named volume so they survive `docker compose up` replacing the container.
