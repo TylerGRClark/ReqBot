@@ -204,12 +204,12 @@ def test_explained_layer_takes_the_marker_off_and_attaches_the_lead_in(tmp_path)
     chunk = _chunk(1, text)
     rows = [_row(chunk, "The Director will:", 0), _row(chunk, "a. Identify the mission owner.", 1), _row(chunk, "b. Report incidents to the ISSM.", 2)]
     records, failures = _run(tmp_path, [chunk], rows)
-    assert failures == []  # the lead-in is kept as a row of its own
-    assert [r["source_quote"] for r in records] == ["The Director will:", "a. Identify the mission owner.", "b. Report incidents to the ISSM."]  # the root is never changed
-    assert [r["explained_text"] for r in records[1:]] == ["The Director will: Identify the mission owner.", "The Director will: Report incidents to the ISSM."]
-    assert records[1]["explained_parts"] == [{"kind": "lead_in", "text": "The Director will:", "origin": "rule"},
+    assert [f["error"] for f in failures] == ["bare_lead_in_quote"]  # its items show the line, so it is not a row of its own
+    assert [r["source_quote"] for r in records] == ["a. Identify the mission owner.", "b. Report incidents to the ISSM."]  # the root is never changed
+    assert [r["explained_text"] for r in records] == ["The Director will: Identify the mission owner.", "The Director will: Report incidents to the ISSM."]
+    assert records[0]["explained_parts"] == [{"kind": "lead_in", "text": "The Director will:", "origin": "rule"},
                                              {"kind": "sentence", "text": "Identify the mission owner.", "origin": "rule"}]
-    assert records[1]["explain_notes"] == ["list number or dash taken off", "lead-in attached from the line above that ends with a colon"]
+    assert records[0]["explain_notes"] == ["list number or dash taken off", "lead-in attached from the line above that ends with a colon"]
 
 
 def test_explained_layer_of_a_plain_sentence_is_the_clause(tmp_path):
