@@ -131,6 +131,7 @@ def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> 
 
 # "The FM shall:" asks for nothing by itself: the duties are the items under it, which carry this line with them.
 _BARE_LEAD_IN_RE = re.compile(r"\b(?:will|shall|must)(?:,? (?:as appropriate|at a minimum))?\s*:(?:\s*\(T-\d\)\.?)?$", re.IGNORECASE)
+_CLAUSE_RE = re.compile(r"\b(?:who|whom|which|that)\b|;", re.IGNORECASE)  # "designates an official who will:" holds a duty of its own
 _MODAL_RE = re.compile(r"\b(?:will|shall|must|should|may)\b", re.IGNORECASE)
 
 
@@ -138,7 +139,15 @@ def _is_bare_lead_in(source_quote: str) -> bool:
     """True for an introductory line that is only who it applies to and "will:" / "shall:" / "must:". A second such word means the line carries a duty of its own
     ("The head must appoint a manager, who will:"), and it is kept; so is any line that says what follows ("... the following documents are required:")."""
     quote = source_quote.strip()
-    return bool(_BARE_LEAD_IN_RE.search(quote)) and len(_MODAL_RE.findall(quote)) == 1
+    return bool(_BARE_LEAD_IN_RE.search(quote)) and len(_MODAL_RE.findall(quote)) == 1 and not _CLAUSE_RE.search(quote)
+
+
+def _shows_line(record: dict, line: str) -> bool:
+    """True when the record shows exactly this lead-in: at the start of its displayed text, or as one of the lead-ins attached to it. Part of a longer line ("The Deputy to The
+    Director will:") does not count."""
+    shown = " ".join((record.get("explained_text") or record["source_quote"]).split())  # what the checklist displays
+    lead_ins = [shown] + [" ".join(part["text"].split()) for part in record.get("explained_parts") or [] if part.get("kind") == "lead_in"]
+    return any(_LEADING_NUMBER_RE.sub("", text).startswith(line) for text in lead_ins)
 
 
 def _set_aside_carried_lead_ins(records: list[dict], failures: list[dict]) -> list[dict]:
@@ -148,8 +157,7 @@ def _set_aside_carried_lead_ins(records: list[dict], failures: list[dict]) -> li
         quote = " ".join(record["source_quote"].split())
         if _is_bare_lead_in(quote):
             line = _LEADING_NUMBER_RE.sub("", quote)
-            shown = [" ".join((r.get("explained_text") or r["source_quote"]).split()) for r in records[i + 1:i + 4] if not _is_bare_lead_in(r["source_quote"])]  # what the checklist displays
-            if any(line in text.split(":", 1)[0] + ":" for text in shown):
+            if any(_shows_line(r, line) for r in records[i + 1:i + 4] if not _is_bare_lead_in(r["source_quote"])):
                 failures.append({"requirement_id": record.get("requirement_id", "UNKNOWN"), "chunk_id": record.get("chunk_id"), "error": "bare_lead_in_quote", "raw": record})
                 continue
         kept.append(record)

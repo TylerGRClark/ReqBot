@@ -45,3 +45,13 @@ def test_kept_when_it_is_the_only_row_that_names_who_acts():
     failures = []
     rows = _rows("The Director will:", "a. Identify the mission owner.", "b. Report incidents.")
     assert _set_aside_carried_lead_ins(rows, failures) == rows and failures == []
+
+
+def test_a_clause_with_its_own_duty_is_kept():
+    assert not _is_bare_lead_in("The commander designates an official who will:")
+
+
+def test_another_actors_longer_line_does_not_count():
+    failures = []
+    rows = _rows("The Director will:", "The Deputy to The Director will: Advise.")
+    assert _set_aside_carried_lead_ins(rows, failures) == rows and failures == []
