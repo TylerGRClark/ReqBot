@@ -28,6 +28,7 @@ from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
 from core import config as _config
+from core import artifact_resolver, doc_titles
 from core import constants as _constants
 from core import model_gateway
 from core.display import requirement_citation, requirement_text
@@ -264,7 +265,23 @@ def _context_text_for_hit(hit, context_map: dict | None, window: int = 300) -> s
     return ctx
 
 
-def format_evidence(results: list[dict]) -> str:
+def publication_titles(processed_dir: Path, results: list[dict]) -> dict[str, str]:
+    """{source_pdf: publication title} for the documents in `results` that have one saved (core/doc_titles.py)."""
+    wanted = {r.get("source_pdf") for r in results if r.get("source_pdf")}
+    if not wanted:
+        return {}
+    runs = artifact_resolver.resolve_latest_requirement_files(processed_dir)
+    found = {}
+    for source_pdf in wanted:
+        doc_key = Path(source_pdf).stem
+        if doc_key in runs:
+            title = doc_titles.read_title(runs[doc_key].parent, doc_key)
+            if title:
+                found[source_pdf] = title
+    return found
+
+
+def format_evidence(results: list[dict], titles: dict[str, str] | None = None) -> str:
     """Format result dicts as numbered evidence for the LLM.
 
     Expects dicts from retrieve() — each dict has score + payload fields,
@@ -287,6 +304,12 @@ def format_evidence(results: list[dict]) -> str:
         primary = requirement_text(hit)
         # Type and tags are no longer assigned (docs/plans/PIPELINE_REDESIGN_PLAN.md): show them only on records that have them; show the quote only when it differs from the requirement text.
         entry = f"[{i}] ({cite})\n"
+        # The publication and section say what a rule is about: "access must be validated every 6 months" is about travel cards only if the model is told so.
+        if titles and titles.get(source):
+            entry += f"    Publication: {titles[source]}\n"
+        headings = hit.get("section_title_path")
+        if isinstance(headings, list) and headings:
+            entry += f"    Section: {' > '.join(str(h) for h in headings[-2:])[:200]}\n"
         if hit.get("requirement_type"):
             entry += f"    Type: {hit['requirement_type']}\n"
         if hit.get("domain_tags"):
@@ -854,7 +877,7 @@ def retrieve(
         effective_model = model or (
             remote_model if synthesis_backend == "remote" and remote_model else synthesis_model
         )
-        evidence = format_evidence(result_dicts)
+        evidence = format_evidence(result_dicts, publication_titles(cfg.processed_dir_path(), result_dicts))
         synthesis_text = synthesize_answer(
             question, evidence, effective_model, ollama_client,
             backend=synthesis_backend,

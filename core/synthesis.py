@@ -40,6 +40,8 @@ SYNTHESIS_PROMPT = """You are a GRC (Governance, Risk, Compliance) analyst. Answ
 4. If the evidence is insufficient to answer the question fully, say so explicitly
 5. Do not infer or add information beyond what the evidence states
 6. Organize your answer clearly with bullet points or numbered items
+7. Each piece of evidence is a rule for its own subject, shown by its publication and section. Apply it only to that subject. Never answer a question about one subject with a rule about another.
+8. Begin with the direct answer from the evidence that is about the question's subject, then add only what helps. Leave unrelated evidence out. If no evidence is about that subject, say so and stop.
 
 EVIDENCE:
 {evidence}
