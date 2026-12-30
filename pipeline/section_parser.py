@@ -386,7 +386,7 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     Raises RuntimeError on failure.
     """
     from core import text_scrub
-    from pipeline import list_numbers, sealed_read
+    from pipeline import list_numbers, page_joins, sealed_read
     if sealed_read.enabled():
         doc, seconds = sealed_read.read_document(pdf_path, max_pages)
     else:
@@ -399,6 +399,9 @@ def _run_docling(pdf_path: Path, max_pages: Optional[int]) -> tuple[Any, float]:
     restored = list_numbers.restore(doc)
     if restored:
         log.info("Put the paragraph number back into the text of %d item(s)", restored)
+    joined = page_joins.restore(doc)
+    if joined:
+        log.info("Rejoined %d sentence(s) that a page break had cut in two", joined)
     return doc, seconds
 
 
