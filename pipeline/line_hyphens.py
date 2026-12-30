@@ -75,8 +75,7 @@ def apply(doc: Any, words: dict[str, str]) -> int:
 def restore(doc: Any, pdf_path: Path, max_pages: Optional[int] = None) -> int:
     """Restore dropped line-end hyphens from the PDF's text layer. A PDF the text layer cannot be read from is left as the reader gave it."""
     try:
-        words = broken_words(_page_texts(pdf_path, max_pages))
+        return apply(doc, broken_words(_page_texts(pdf_path, max_pages)))
     except Exception as e:  # the repair is a nicety: never the reason a document fails to be read
         log.warning("Could not check the PDF for line-end hyphens (%s)", e)
         return 0
-    return apply(doc, words)
