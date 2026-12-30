@@ -103,6 +103,7 @@ _LEADING_NUMBER_RE = re.compile(rf"^\s*(?:[-*]\s+)?{_PARA_NUMBER}\s*")
 _NUMBER_ONLY_RE = re.compile(rf"^\s*(?:[-*]\s+)?(?:{_PARA_NUMBER})?\s*$")
 _TITLE_SMALL_WORDS = frozenset("a an and as at by for from in of on or per the to via with".split())
 _TITLE_MAX_WORDS = 10
+_OBLIGATION_WORDS = frozenset("are cannot is may must not shall should will".split())
 
 
 def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> bool:
@@ -112,7 +113,9 @@ def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> 
     if not title.endswith(".") or len(title.split()) > _TITLE_MAX_WORDS:
         return False
     words = re.findall(r"[A-Za-z][A-Za-z'\u2019-]*", title)
-    if not words or not all(w[0].isupper() or w.lower() in _TITLE_SMALL_WORDS for w in words):
+    if not words or title.upper() == title or any(w.lower() in _OBLIGATION_WORDS for w in words):
+        return False   # "PERSONNEL MUST WEAR HELMETS." is an order that happens to be capitalised, and an all-capitals line cannot be told apart from one
+    if not all(w[0].isupper() or w.lower() in _TITLE_SMALL_WORDS for w in words):
         return False
     before = raw_text[raw_text.rfind("\n", 0, start) + 1:start]
     numbered = _LEADING_NUMBER_RE.match(source_quote) is not None or bool(before.strip(" -*"))

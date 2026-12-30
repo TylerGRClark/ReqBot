@@ -27,6 +27,8 @@ def test_a_title_that_opens_a_numbered_paragraph_is_set_aside(raw, quote):
     ("3.3. Commanders Must Comply. They report yearly.", "They report yearly."),                 # not at the start of the paragraph
     ("3.3. Commanders manage resources. They report yearly.", "3.3. Commanders manage resources."),  # ordinary sentence case
     ("See 3.3. Manage Resources. More text.", "Manage Resources."),                              # words before the number
+    ("3.3. PERSONNEL MUST WEAR SAFETY HELMETS. Supervisors enforce this.", "3.3. PERSONNEL MUST WEAR SAFETY HELMETS."),
+    ("3.3. Personnel Will Not Smoke. Supervisors enforce this.", "3.3. Personnel Will Not Smoke."),
 ])
 def test_anything_else_is_kept(raw, quote):
     assert not _check(raw, quote)
