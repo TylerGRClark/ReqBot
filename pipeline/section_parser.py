@@ -433,6 +433,11 @@ def _run_docling_in_process(pdf_path: Path, max_pages: Optional[int]) -> tuple[A
         raise RuntimeError(f"Docling conversion failed: {e}") from e
     elapsed = round(time.time() - t0, 1)
     log.info("Docling conversion complete in %.1fs", elapsed)
+    # Done here, where the PDF is already open to the reader (with sealed reading on, this is inside the sealed process).
+    from pipeline import line_hyphens
+    restored = line_hyphens.restore(result.document, pdf_path, max_pages)
+    if restored:
+        log.info("Put back %d hyphen(s) the reader dropped at line ends", restored)
     return result.document, elapsed
 
 
