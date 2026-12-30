@@ -54,3 +54,9 @@ def test_nothing_is_joined_across_a_table():
     other = _doc(("text", "civilians on station", 4)).texts[0]
     doc.add_text(label=other.label, text=other.text, prov=other.prov[0])
     assert page_joins.restore(doc) == 0 and len(doc.texts) == 2
+
+
+def test_a_suspended_hyphen_keeps_its_space():
+    doc = _doc(("text", "The commander shall review all on-", 3), ("text", "and off-duty activities.", 4))
+    assert page_joins.restore(doc) == 1
+    assert doc.texts[0].text == "The commander shall review all on- and off-duty activities."
