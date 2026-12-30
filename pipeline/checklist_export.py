@@ -126,7 +126,7 @@ def to_csv(checklist: dict) -> str:
     writer = csv.DictWriter(buf, fieldnames=_CSV_COLUMNS + extra, lineterminator="\r\n")
     writer.writeheader()
     for item in rows:
-        writer.writerow({**_csv_row(item), **({"criticality": item.get("criticality", "")} if extra else {})})
+        writer.writerow({**_csv_row(item), **({"criticality": _csv_safe(item.get("criticality", ""))} if extra else {})})
     return buf.getvalue()
 
 
@@ -289,7 +289,7 @@ def _xlsx_values(item: dict) -> dict:
     return {
         "source_quote": _csv_safe(item.get("source_quote") or ""),
         "audit_question": _csv_safe(item.get("audit_question") or ""),
-        "criticality": item.get("criticality", ""),
+        "criticality": _csv_safe(item.get("criticality", "")),
         "status": _csv_safe(item.get("status") or ""),
         "assessor_notes": _csv_safe(item.get("assessor_notes") or ""),
         "heads_up": _csv_safe("\n".join(_heads_up(item))),
