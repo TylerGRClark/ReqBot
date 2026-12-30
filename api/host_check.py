@@ -13,6 +13,8 @@ ENV_ALLOWED_HOSTS = "REQBOT_ALLOWED_HOSTS"
 _PRIVATE_SUFFIXES = (".local", ".localhost", ".internal", ".home.arpa")
 # The public checklist interface is reached through other servers' proxies and every call needs a secret key, which a rebinding page does not have.
 _KEYED_PREFIX = "/api/v1/"
+# Asked once, at start: looking a name up can wait on DNS, which must not happen while a request is being served.
+_OWN_NAMES = frozenset({socket.gethostname().lower(), socket.getfqdn().lower()})
 
 
 def host_name(header: str) -> str:
@@ -39,4 +41,4 @@ def allowed(header: str, path: str) -> bool:
     if "." not in name or name.endswith(_PRIVATE_SUFFIXES):
         return True
     listed = {host_name(h) for h in os.environ.get(ENV_ALLOWED_HOSTS, "").split(",") if h.strip()}
-    return name in listed or name in {socket.gethostname().lower(), socket.getfqdn().lower()}
+    return name in listed or name in _OWN_NAMES
