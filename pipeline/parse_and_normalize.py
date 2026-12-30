@@ -96,6 +96,32 @@ def _is_heading_echo(source_quote: str, section_title_path: list[str]) -> bool:
     return False
 
 
+# A run-in title is the name a paragraph starts with ("3.3. Manage Resources. Commanders must ..."): the clause splitter cuts it off as a sentence of its own and the
+# labeler sometimes calls it a requirement. It is recognised by place and shape together, so a short item of a list is not mistaken for one.
+_PARA_NUMBER = r"[A-Z]?\d{1,3}(?:\.\d{1,3})+\.?"
+_LEADING_NUMBER_RE = re.compile(rf"^\s*(?:[-*]\s+)?{_PARA_NUMBER}\s*")
+_NUMBER_ONLY_RE = re.compile(rf"^\s*(?:[-*]\s+)?(?:{_PARA_NUMBER})?\s*$")
+_TITLE_SMALL_WORDS = frozenset("a an and as at by for from in of on or per the to via with".split())
+_TITLE_MAX_WORDS = 10
+
+
+def _is_run_in_title(source_quote: str, raw_text: str, start: int, end: int) -> bool:
+    """True when the clause is only the title a numbered paragraph opens with: the paragraph number and nothing else before it on its line, every word capitalised
+    (bar small words), at most ten words, ending in a full stop, and more text following it on the same line."""
+    title = _LEADING_NUMBER_RE.sub("", source_quote).strip()
+    if not title.endswith(".") or len(title.split()) > _TITLE_MAX_WORDS:
+        return False
+    words = re.findall(r"[A-Za-z][A-Za-z'\u2019-]*", title)
+    if not words or not all(w[0].isupper() or w.lower() in _TITLE_SMALL_WORDS for w in words):
+        return False
+    before = raw_text[raw_text.rfind("\n", 0, start) + 1:start]
+    numbered = _LEADING_NUMBER_RE.match(source_quote) is not None or bool(before.strip(" -*"))
+    if not (numbered and _NUMBER_ONLY_RE.match(before)):
+        return False
+    line_end = raw_text.find("\n", end)
+    return bool(raw_text[end:line_end if line_end >= 0 else len(raw_text)].strip())
+
+
 # WP-38.2: an entire quote whose only content is a term followed by a
 # "as defined in <citation>" cross-reference carries no independent
 # obligation -- it's a definitional pointer, not a requirement (e.g.
@@ -575,6 +601,10 @@ def run(
         # WP-34.2: a clause that only repeats a heading of its own section (e.g. "COMPLIANCE WITH THIS PUBLICATION IS MANDATORY").
         if _is_heading_echo(source_quote, section_title_path):
             failures.append({"requirement_id": req.get("requirement_id", "UNKNOWN"), "chunk_id": chunk_id, "error": "heading_echo_quote", "raw": req})
+            continue
+
+        if _is_run_in_title(source_quote, chunk_raw_text_map[chunk_id], req["anchor_start"], req["anchor_end"]):
+            failures.append({"requirement_id": req.get("requirement_id", "UNKNOWN"), "chunk_id": chunk_id, "error": "run_in_title_quote", "raw": req})
             continue
 
         # WP-38.2: a definitional cross-reference with no obligation of its own ("Term, as defined in CNSSI 4009."); see _is_orphaned_list_item().
