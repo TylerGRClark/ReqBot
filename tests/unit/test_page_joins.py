@@ -40,3 +40,17 @@ def test_a_sentence_over_a_page_break_is_one_again():
 def test_anything_else_is_left_alone(first, second):
     doc = _doc(first, second)
     assert page_joins.restore(doc) == 0 and len(doc.texts) == 2
+
+
+def test_a_bulleted_second_half_stays_its_own_item():
+    doc = _doc(("list_item", "Maintain current copies of all applicable publications", 3), ("list_item", "ensure personnel receive annual training.", 4))
+    doc.texts[1].marker = "•"
+    assert page_joins.restore(doc) == 0
+
+
+def test_nothing_is_joined_across_a_table():
+    doc = _doc(("list_item", "Members will report to the unit", 3))
+    doc.add_table(data=docling.TableData(num_rows=0, num_cols=0, table_cells=[]))
+    other = _doc(("text", "civilians on station", 4)).texts[0]
+    doc.add_text(label=other.label, text=other.text, prov=other.prov[0])
+    assert page_joins.restore(doc) == 0 and len(doc.texts) == 2

@@ -10,6 +10,7 @@ _OPEN_END = re.compile(r"[A-Za-z0-9,%-]$")
 _OWN_MARKER = re.compile(r"^\(?[A-Za-z0-9]{1,3}[.)]\s")
 _BODY = ("text", "list_item")
 _FURNITURE = ("page_header", "page_footer", "footnote")
+_BARRIERS = ("table", "picture", "document_index")
 _MIN_WORDS = 5                                  # a shorter open-ended line is a heading or a table label, not half a sentence
 
 
@@ -21,7 +22,7 @@ def _continues(first, second) -> bool:
     a, b = first.text.rstrip(), second.text.lstrip()
     if _label(first) not in _BODY or _label(second) not in _BODY or not first.prov or not second.prov:
         return False
-    if second.prov[0].page_no != first.prov[-1].page_no + 1 or (getattr(second, "marker", "") or "").strip() not in ("", "-", "•"):
+    if second.prov[0].page_no != first.prov[-1].page_no + 1 or (getattr(second, "marker", "") or "").strip():
         return False
     return bool(_OPEN_END.search(a) and len(a.split()) >= _MIN_WORDS and b[:1].islower() and not _OWN_MARKER.match(b))
 
@@ -30,9 +31,15 @@ def restore(doc) -> int:
     """Edit the document in place; returns how many sentences were rejoined."""
     if not hasattr(doc, "delete_items"):
         return 0
-    items = [t for t in doc.texts if _label(t) not in _FURNITURE and (getattr(t, "text", "") or "").strip()]
     joined, previous = [], None
-    for item in items:
+    for item, _ in doc.iterate_items():                              # reading order, so that nothing between the two halves is jumped over
+        if _label(item) in _FURNITURE:
+            continue
+        if _label(item) in _BARRIERS:
+            previous = None
+            continue
+        if not (getattr(item, "text", "") or "").strip():
+            continue
         if previous is not None and _continues(previous, item):
             head = previous.text.rstrip()
             previous.text = head + ("" if head.endswith("-") else " ") + item.text.lstrip()
