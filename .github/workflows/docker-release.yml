@@ -21,7 +21,7 @@ jobs:
     env:
       REQBOT_ENGINE_SOCKET: /var/run/docker.sock
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Build and start stack
         run: |
