@@ -25,6 +25,19 @@ map "${REQBOT_CONNECT_PUBLIC_URL}" $signin_hint {
     default 'Bearer resource_metadata="${REQBOT_CONNECT_PUBLIC_URL}/.well-known/oauth-protected-resource/mcp"';
 }
 
+# The connector and the sign-in checker get a new address when their container is replaced (an update, say). nginx would otherwise keep the address it found at start and
+# fail every call until restarted, so it asks the container network's name server again. ${REQBOT_CONNECT_RESOLVER} is read from /etc/resolv.conf at start.
+resolver ${REQBOT_CONNECT_RESOLVER} valid=10s;
+resolver_timeout 5s;
+upstream reqbot_verify {
+    zone reqbot_verify 64k;
+    server connect-verify:8781 resolve;
+}
+upstream reqbot_mcp {
+    zone reqbot_mcp 64k;
+    server mcp:8765 resolve;
+}
+
 server {
     listen 8080 default_server;
     server_name _;
@@ -50,14 +63,15 @@ server {
     }
     location = /_verify {
         internal;
-        proxy_pass http://connect-verify:8781/verify;
+        proxy_pass http://reqbot_verify/verify;
+        proxy_set_header Host connect-verify:8781;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_read_timeout 5s;
     }
     location = /_inner {
         internal;
-        proxy_pass http://mcp:8765/mcp;
+        proxy_pass http://reqbot_mcp/mcp;
         proxy_http_version 1.1;
         proxy_set_header Host localhost:8765;
         proxy_set_header Authorization "Bearer ${REQBOT_CONNECT_INNER_CODE}";

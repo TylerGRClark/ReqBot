@@ -29,6 +29,12 @@ if [ -n "${REQBOT_CONNECT_CLIENT_IP_HEADER:-}" ]; then
     REQBOT_CONNECT_CALLER_VAR="http_$(printf '%s' "$REQBOT_CONNECT_CLIENT_IP_HEADER" | tr 'A-Z-' 'a-z_')"
 fi
 export REQBOT_CONNECT_CALLER_VAR
+# The name server(s) of the container network (Docker's and Podman's differ), for the template's `resolver`. IPv6 addresses go in brackets; link-local ones are unusable there.
+REQBOT_CONNECT_RESOLVER="$(sed -n '/%/d; s/^nameserver[[:space:]]\{1,\}\([^[:space:]]*:[^[:space:]]*\).*/[\1]/p; t; s/^nameserver[[:space:]]\{1,\}\([0-9.]*\).*/\1/p' /etc/resolv.conf | tr '\n' ' ')"
+if [ -z "$REQBOT_CONNECT_RESOLVER" ]; then
+    echo "No name server found in /etc/resolv.conf; the front door cannot find the connector" >&2; exit 1
+fi
+export REQBOT_CONNECT_RESOLVER
 names=$(env | sed -n 's/^\(REQBOT_[A-Z0-9_]*\)=.*/${\1}/p' | tr '\n' ' ')
 for template in /etc/nginx/templates/*.template; do
     [ -f "$template" ] || continue
