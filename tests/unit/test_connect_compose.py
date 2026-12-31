@@ -81,3 +81,11 @@ def test_behind_a_gateway_the_caller_is_told_apart_only_when_the_deployer_names_
 def test_the_front_door_keeps_a_whole_permitted_request_in_memory():
     text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
     assert "client_max_body_size 64k;" in text and "client_body_buffer_size 64k;" in text
+
+
+def test_the_front_door_looks_the_connector_and_checker_up_again():
+    text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
+    assert "resolver ${REQBOT_CONNECT_RESOLVER} " in text
+    assert "server connect-verify:8781 resolve;" in text and "server mcp:8765 resolve;" in text
+    assert "proxy_pass http://mcp:" not in text and "proxy_pass http://connect-verify:" not in text
+    assert "export REQBOT_CONNECT_RESOLVER" in (ROOT / "deploy" / "connect" / "front-start.sh").read_text(encoding="utf-8")
