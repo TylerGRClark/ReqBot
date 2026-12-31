@@ -69,6 +69,15 @@ def test_the_sign_in_signpost_is_off_unless_the_public_address_is_given():
     assert 'if ($signin_hint = "") { return 404; }' in text and "error_page 401 = @sign_in;" in text
 
 
+def test_behind_a_gateway_the_caller_is_told_apart_only_when_the_deployer_names_the_header():
+    env = SERVICES["connect-front"]["environment"]
+    assert env["REQBOT_CONNECT_CLIENT_IP_HEADER"] == "${CONNECT_CLIENT_IP_HEADER:-}" and env["REQBOT_CONNECT_LOG"] == "${CONNECT_LOG:-/dev/stdout}"
+    start = (ROOT / "deploy" / "connect" / "front-start.sh").read_text(encoding="utf-8")
+    assert "REQBOT_CONNECT_CALLER_VAR=remote_addr" in start and "*[!A-Za-z0-9-]*" in start
+    text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
+    assert "limit_req_zone $caller " in text and "user=$auth_user src=$caller" in text
+
+
 def test_the_front_door_keeps_a_whole_permitted_request_in_memory():
     text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
     assert "client_max_body_size 64k;" in text and "client_body_buffer_size 64k;" in text

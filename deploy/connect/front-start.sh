@@ -19,6 +19,16 @@ if [ -n "${REQBOT_CONNECT_SCOPES:-}" ]; then
     REQBOT_CONNECT_SCOPES_FIELD=",\"scopes_supported\":[$list]"
 fi
 export REQBOT_CONNECT_SCOPES_FIELD
+# Where the log goes, and which request header (if any) carries the caller's real address. Only name a header your own tunnel or gateway always sets: a caller could otherwise invent it.
+export REQBOT_CONNECT_LOG="${REQBOT_CONNECT_LOG:-/dev/stdout}"
+REQBOT_CONNECT_CALLER_VAR=remote_addr
+if [ -n "${REQBOT_CONNECT_CLIENT_IP_HEADER:-}" ]; then
+    case "$REQBOT_CONNECT_CLIENT_IP_HEADER" in
+        *[!A-Za-z0-9-]*) echo "CONNECT_CLIENT_IP_HEADER must be a header name (letters, digits, dashes)" >&2; exit 1 ;;
+    esac
+    REQBOT_CONNECT_CALLER_VAR="http_$(printf '%s' "$REQBOT_CONNECT_CLIENT_IP_HEADER" | tr 'A-Z-' 'a-z_')"
+fi
+export REQBOT_CONNECT_CALLER_VAR
 names=$(env | sed -n 's/^\(REQBOT_[A-Z0-9_]*\)=.*/${\1}/p' | tr '\n' ' ')
 for template in /etc/nginx/templates/*.template; do
     [ -f "$template" ] || continue

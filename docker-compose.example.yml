@@ -234,6 +234,10 @@ services:
       REQBOT_CONNECT_PUBLIC_URL: "${CONNECT_PUBLIC_URL:-}"
       REQBOT_CONNECT_ISSUER: "${CONNECT_ISSUER:-}"
       REQBOT_CONNECT_SCOPES: "${CONNECT_SCOPES:-}"
+      # Behind a tunnel or gateway, the header it puts the caller's real address in (e.g. CF-Connecting-IP), for the request limit and the log. Leave empty otherwise.
+      REQBOT_CONNECT_CLIENT_IP_HEADER: "${CONNECT_CLIENT_IP_HEADER:-}"
+      # Where the door's log goes. The default shows it with `logs connect-front`; a file needs its folder mounted in an override file.
+      REQBOT_CONNECT_LOG: "${CONNECT_LOG:-/dev/stdout}"
       # Comma list of the tools to offer. The default leaves out generate_checklist (its replies are large); add it here to offer it.
       REQBOT_CONNECT_TOOLS: "${REQBOT_CONNECT_TOOLS:-get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence}"
       NGINX_ENVSUBST_FILTER: "REQBOT_"
