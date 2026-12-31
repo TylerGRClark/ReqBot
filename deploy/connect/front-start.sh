@@ -9,6 +9,13 @@ if [ -z "${REQBOT_CONNECT_INNER_CODE:-}" ] && [ -s /run/reqbot-connect/code ]; t
 fi
 # Empty unless given; the template needs both to exist.
 export REQBOT_CONNECT_PUBLIC_URL="${REQBOT_CONNECT_PUBLIC_URL:-}" REQBOT_CONNECT_ISSUER="${REQBOT_CONNECT_ISSUER:-}"
+# These go into nginx's settings and into the JSON signpost as they are, so refuse anything that could break out of either.
+for name in REQBOT_CONNECT_PUBLIC_URL REQBOT_CONNECT_ISSUER REQBOT_CONNECT_SCOPES; do
+    eval "value=\${$name:-}"
+    case "$value" in
+        *\"*|*\'*|*\\*|*\$*) echo "${name#REQBOT_} must not contain quotes, backslashes or \$" >&2; exit 1 ;;
+    esac
+done
 # The scopes an AI tool should ask for, if given, as the signpost's JSON field. Without it, tools ask for every scope the sign-in service has, which some services refuse.
 REQBOT_CONNECT_SCOPES_FIELD=""
 if [ -n "${REQBOT_CONNECT_SCOPES:-}" ]; then

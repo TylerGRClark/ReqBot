@@ -12,6 +12,9 @@ if [ "$(id -u)" = "0" ]; then
             chown -R reqbot:reqbot "$dir" 2>/dev/null || echo "reqbot: could not give $dir to the reqbot user (uid 10001); fix the folder's ownership on the host" >&2
         fi
     done
+    if [ -d /root/mcp-log ] && [ "$(stat -c %u /root/mcp-log)" != "10001" ]; then      # the AI-tool connector's log folder, when one is mounted
+        chown -R reqbot:reqbot /root/mcp-log 2>/dev/null || echo "reqbot: could not give /root/mcp-log to the reqbot user (uid 10001); fix the folder's ownership on the host" >&2
+    fi
     if [ -d /models ] && [ "$(stat -c %u /models)" != "10001" ]; then      # the re-ranker's model volume, when one is mounted
         chown -R reqbot:reqbot /models 2>/dev/null || echo "reqbot: could not give /models to the reqbot user (uid 10001); fix the folder's ownership on the host" >&2
     fi

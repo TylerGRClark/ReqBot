@@ -138,7 +138,8 @@ sudo podman compose exec reqbot cat /run/reqbot-db/key
 and send it as the `api-key` header. Updating an existing install needs no
 action. To replace a secret, stop everything (`sudo podman compose --profile
 connect down`), remove its volume (`sudo podman volume ls` shows the name ending
-in `db-key` or `connect-code`) and start again. The stored documents are not
+in `db-key`, `db-read-key` or `connect-code`) and start again. `db-read-key` is a
+second database key that can only read; the AI-tool connector gets that one. The stored documents are not
 affected. A database you run elsewhere keeps using `REQBOT_QDRANT_API_KEY`.
 
 ### Graphics cards

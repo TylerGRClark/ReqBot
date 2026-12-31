@@ -1,5 +1,7 @@
 """The optional "connect an AI tool" bundle in the Compose example keeps its security shape (docs/CONNECTING_AI_TOOLS.md)."""
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -89,3 +91,20 @@ def test_the_front_door_looks_the_connector_and_checker_up_again():
     assert "server connect-verify:8781 resolve;" in text and "server mcp:8765 resolve;" in text
     assert "proxy_pass http://mcp:" not in text and "proxy_pass http://connect-verify:" not in text
     assert "export REQBOT_CONNECT_RESOLVER" in (ROOT / "deploy" / "connect" / "front-start.sh").read_text(encoding="utf-8")
+
+
+def test_the_connector_can_only_read():
+    mcp, database = SERVICES["mcp"], SERVICES["qdrant"]
+    assert "./documents/processed:/root/documents/processed:ro,z" in mcp["volumes"]
+    assert "db-read-key:/run/reqbot-db-read:ro" in mcp["volumes"] and not any(str(v).startswith("db-key:") for v in mcp["volumes"])
+    assert mcp["environment"]["REQBOT_QDRANT_API_KEY_FILE"] == "/run/reqbot-db-read/key"
+    assert "db-read-key:/run/reqbot-db-read:ro" in database["volumes"] and "/run/reqbot-db-read/key" in SERVICES["keys-init"]["command"]
+    assert "QDRANT__SERVICE__READ_ONLY_API_KEY" in (ROOT / "deploy" / "qdrant" / "start.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["REQBOT_CONNECT_PUBLIC_URL", "REQBOT_CONNECT_ISSUER", "REQBOT_CONNECT_SCOPES"])
+@pytest.mark.parametrize("value", ["https://a'b", 'https://a"b', "https://a\\b", "https://$host"])
+def test_the_front_door_refuses_a_setting_that_could_break_its_own_configuration(name, value):
+    start = ROOT / "deploy" / "connect" / "front-start.sh"
+    run = subprocess.run(["sh", str(start)], env={"PATH": os.environ["PATH"], name: value}, capture_output=True, text=True, timeout=30)
+    assert run.returncode == 1 and name.removeprefix("REQBOT_") in run.stderr

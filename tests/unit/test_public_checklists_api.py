@@ -1,5 +1,6 @@
 """The public checklist interface (api/routes/public_checklists.py): keys, limits, tickets, one-time download, nothing left behind (docs/plans/PUBLIC_CHECKLIST_PLAN.md, step 4)."""
 import json
+import re
 import sys
 
 import pytest
@@ -197,3 +198,12 @@ def test_the_service_can_be_switched_off(env, monkeypatch):
     assert env.c.get(f"/api/v1/checklists/{ticket}", headers=env.h).status_code == 503
     assert env.c.get(f"/api/v1/checklists/{ticket}/result", headers=env.h).status_code == 503
     assert len(env.folders()) == 1
+
+
+def test_every_route_under_the_keyed_prefix_asks_for_a_key(env):
+    """/api/v1/ is let through under any host name (api/host_check.py) because each call needs a key. A new route there must keep that true."""
+    routes = [(method, path) for path, ops in env.c.app.openapi()["paths"].items() if path.startswith("/api/v1/") for method in ops]
+    assert len(routes) >= 3
+    for method, path in routes:
+        r = env.c.request(method.upper(), re.sub(r"\{[^}]+\}", "x", path))
+        assert r.status_code in (401, 403), f"{method} {path} answered {r.status_code} without a key"

@@ -45,7 +45,8 @@ def test_only_the_guard_has_its_selinux_label_lifted():
 def test_each_secret_is_mounted_only_where_it_is_needed_and_is_made_before_anything_uses_it():
     def holders(volume):
         return {n for n, s in SERVICES.items() if any(isinstance(m, str) and m.startswith(volume + ":") for m in s.get("volumes", []))}
-    assert holders("db-key") == {"keys-init", "qdrant", "reqbot", "mcp"}
+    assert holders("db-key") == {"keys-init", "qdrant", "reqbot"}
+    assert holders("db-read-key") == {"keys-init", "qdrant", "mcp"}
     assert holders("connect-code") == {"keys-init", "mcp", "connect-front"}
     for name in ("qdrant", "reqbot", "mcp"):
         assert SERVICES[name]["depends_on"]["keys-init"] == {"condition": "service_completed_successfully"}, name

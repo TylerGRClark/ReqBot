@@ -21,7 +21,7 @@ function reply(r, status, id, code, message) {
     r.return(status, JSON.stringify({jsonrpc: '2.0', id: id === undefined ? null : id, error: {code: code, message: message}}));
 }
 
-// The tool list a client is shown must match what it may call: drop the tools that are switched off. (If the reply is not plain JSON it is left alone; calls are refused either way.)
+// The tool list a client is shown must match what it may call: drop the tools that are switched off. (Null when the reply cannot be read, so that nothing is shown rather than everything.)
 function onlyAllowed(text, tools) {
     try {
         var body = JSON.parse(text);
@@ -33,7 +33,7 @@ function onlyAllowed(text, tools) {
         });
         return JSON.stringify(body);
     } catch (e) {
-        return text;
+        return null;
     }
 }
 
@@ -79,6 +79,9 @@ async function gate(r) {
         return;
     }
     r.headersOut['Content-Type'] = rep.headersOut['Content-Type'] || 'application/json';
-    r.return(rep.status, listing && buf ? onlyAllowed(buf.toString(), tools) : buf);
+    if (!listing || !buf) { r.return(rep.status, buf); return; }
+    var shown = onlyAllowed(buf.toString(), tools);
+    if (shown === null) { reply(r, 502, msgs[0].id, -32603, 'the tool list could not be read'); return; }
+    r.return(rep.status, shown);
 }
 export default {gate};

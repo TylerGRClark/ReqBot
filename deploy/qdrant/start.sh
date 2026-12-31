@@ -5,4 +5,9 @@ if [ -z "${QDRANT__SERVICE__API_KEY:-}" ] && [ -s /run/reqbot-db/key ]; then
     QDRANT__SERVICE__API_KEY="$(cat /run/reqbot-db/key)"
     export QDRANT__SERVICE__API_KEY
 fi
+# A second key that can only read, for the AI-tool connector. One given as QDRANT__SERVICE__READ_ONLY_API_KEY wins.
+if [ -z "${QDRANT__SERVICE__READ_ONLY_API_KEY:-}" ] && [ -s /run/reqbot-db-read/key ]; then
+    QDRANT__SERVICE__READ_ONLY_API_KEY="$(cat /run/reqbot-db-read/key)"
+    export QDRANT__SERVICE__READ_ONLY_API_KEY
+fi
 exec ./entrypoint.sh "$@"

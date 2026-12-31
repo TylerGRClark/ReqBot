@@ -113,3 +113,8 @@ def test_the_readable_too_large_error_always_carries_an_id():
     call = json.dumps({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "search_requirements", "arguments": {}}})   # no id
     [r] = _run({"req": {"body": call}, "upstream": "x" * (12 * 1024 * 1024 + 1)})
     assert "id" in json.loads(r["body"]) and json.loads(r["body"])["id"] is None
+
+
+def test_a_tool_list_that_cannot_be_read_is_not_passed_on():
+    [r] = _run({"req": {"body": _rpc("tools/list")}, "upstream": 'event: message\ndata: {"result":{"tools":[{"name":"generate_checklist"}]}}'})
+    assert r["status"] == 502 and "generate_checklist" not in r["body"]

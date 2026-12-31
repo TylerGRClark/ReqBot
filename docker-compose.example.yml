@@ -19,9 +19,10 @@ services:
     image: ${REQBOT_IMAGE:-reqbot:latest}
     user: "0:0"
     entrypoint: ["python", "/app/deploy/make_secrets.py"]
-    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code"]
+    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key"]
     volumes:
       - db-key:/run/reqbot-db
+      - db-read-key:/run/reqbot-db-read
       - connect-code:/run/reqbot-connect
     network_mode: none
     read_only: true
@@ -158,6 +159,8 @@ services:
       - qdrant-storage:/qdrant/storage
       # The database answers only with this install's key.
       - db-key:/run/reqbot-db:ro
+      # A second key that can only read, for the AI-tool connector.
+      - db-read-key:/run/reqbot-db-read:ro
     depends_on:
       keys-init:
         condition: service_completed_successfully
@@ -180,14 +183,18 @@ services:
       REQBOT_QDRANT_URL: "${REQBOT_QDRANT_URL:-http://qdrant:6333}"
       # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
-      # The key made for the bundled database (keys-init). Used only for that database.
-      REQBOT_QDRANT_API_KEY_FILE: /run/reqbot-db/key
+      # The read-only key made for the bundled database (keys-init): the connector can search it and cannot change it. Used only for that database.
+      REQBOT_QDRANT_API_KEY_FILE: /run/reqbot-db-read/key
+      # The one thing the connector writes: its log of who asked what.
+      REQBOT_MCP_LOG: /root/mcp-log/requests.jsonl
       REQBOT_OLLAMA_URL: "http://host.docker.internal:11434"
     volumes:
-      - ./documents/processed:/root/documents/processed:z
+      # Read-only: the connector answers from the records and never writes them.
+      - ./documents/processed:/root/documents/processed:ro,z
+      - mcp-log:/root/mcp-log
       # The same saved settings as the main app (embedding and query-rewrite models), read-only: a search must use the models the library was indexed with.
       - reqbot-config:/root/.config/reqbot:ro
-      - db-key:/run/reqbot-db:ro
+      - db-read-key:/run/reqbot-db-read:ro
       - connect-code:/run/reqbot-connect:ro
     depends_on:
       keys-init:
@@ -309,6 +316,8 @@ volumes:
   qdrant-storage:
   reqbot-config:
   db-key:
+  db-read-key:
+  mcp-log:
   connect-code:
   guard-socket:
   reranker-models:
