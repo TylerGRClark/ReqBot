@@ -21,6 +21,7 @@ This page maps implementation ownership and change dependencies for contributors
 | `core/text_scrub.py` | Removes invisible characters (tag characters, bidirectional overrides, zero-width, stray controls) from text read out of an untrusted PDF; never changes visible wording. |
 | `core/access.py` | The admin access code: who may start jobs from the browser or the CLI. |
 | `core/mcp_codes.py` | Access codes for the network MCP door. |
+| `core/private_file.py` | Saves the access code and key files, keeping their owner. |
 | `core/artifact_resolver.py` | Anchored artifact suffix parsing and latest-run/fresh-tier selection. |
 | `core/doc_titles.py` | Reads and writes a document's title file (`<doc_key>_title.json`) beside its requirements; the library listing carries the title. |
 | `core/constants.py` | Shared context UUID namespace. |

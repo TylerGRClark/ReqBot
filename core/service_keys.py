@@ -18,6 +18,8 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.private_file import write_private_json
+
 KEYS_PATH = Path.home() / ".config" / "reqbot" / "service_keys.json"
 ENV_KEYS = "REQBOT_SERVICE_KEYS"
 KEY_PREFIX = "rbsvc_"
@@ -56,14 +58,7 @@ def _read() -> list[dict]:
 
 
 def _write(entries: list[dict]) -> None:
-    KEYS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = KEYS_PATH.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(fd, 0o600)  # a leftover .tmp file keeps its old mode otherwise
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"keys": entries}, f)
-    os.replace(tmp, KEYS_PATH)
+    write_private_json(KEYS_PATH, {"keys": entries})
 
 
 def _from_environment() -> tuple[list[dict], list[str]]:
