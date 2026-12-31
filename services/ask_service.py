@@ -16,11 +16,6 @@ if str(_ROOT) not in sys.path:
 log = logging.getLogger(__name__)
 
 
-# Measured 2026-12-31: 200 over 50 on 172 reworded questions raised recall@20 from 0.436 to 0.535 (19 better, 2 worse), 78 plain ones 0.936 to 0.962. A right rule worded unlike the question often
-# misses the first 50, and the re-ranker can only promote what it is given.
-RERANK_POOL_SIZE = 200
-
-
 def ask(
     question: str,
     qdrant_url: str,
@@ -94,7 +89,7 @@ def ask(
         synthesis_api_key=synthesis_api_key,
         rerank=bool(rerank_url),
         rerank_model=rerank_url or _ask.DEFAULT_RERANK_MODEL,
-        rerank_pool_size=RERANK_POOL_SIZE,
+        rerank_pool_size=_ask.RERANK_POOL_SIZE,
     )
     return {
         "query": question,
