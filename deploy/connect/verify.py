@@ -2,6 +2,7 @@
 
 It checks a signed token from YOUR sign-in service (Cloudflare Access, Okta, Entra ID, Keycloak, anything that issues RS256 JWTs with a
 published key list): the signature against the service's published keys, the issuer, the audience, the expiry, and that the token names a person.
+An email address the service marks as unverified is refused.
 It replies 204 (with X-Auth-User, for the log) or 401. It stores nothing and logs only the reason for a refusal, never the token.
 
 Settings (environment):
@@ -95,6 +96,9 @@ class Verifier:
         who = claims.get(self.claim)
         if not isinstance(who, str) or not who.strip():
             return None, f"no {self.claim} in the token (not a person)"
+        # A service that says the address is unverified may let anyone type in someone@yourcompany.com. Many services send no such claim, so only an explicit "no" is refused.
+        if self.claim == "email" and str(claims.get("email_verified")).lower() == "false":
+            return None, "email address not verified"
         if not self._permitted(who):
             return None, "person not permitted"
         return who, ""

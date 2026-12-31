@@ -55,13 +55,13 @@ An AI tool that gets "401" from your address needs to be told where to sign in. 
 
 ### Keycloak
 
-Tested with Keycloak 26.8 and the official MCP Python client on one private network over plain HTTP, not with Claude, ChatGPT or Gemini. In your realm:
+Tested with Keycloak 26.8 and the official MCP Python client on one private network over plain HTTP, not with Claude, ChatGPT or Gemini. The administrator-made client with its own mapper was checked on 26.8.4. In your realm:
 
 1. Set `CONNECT_SCOPES=email`. Without named scopes a client asks for every scope Keycloak has and is refused (`invalid_scope`).
-2. Make tokens carry your audience: add a client scope with an *Audience* mapper (included custom audience = your `CONNECT_AUDIENCE`, added to the access token) and make it a default client scope of the realm.
-3. Give each AI tool a client entry, one of two ways:
-   - **An administrator creates it** (public client, standard flow, PKCE S256, the tool's redirect address) and the user types the client ID into the tool. No other Keycloak rule changes.
-   - **The tool registers itself.** Keycloak refuses this by default (the anonymous *Trusted Hosts* client registration policy). Allow the hosts your tools use. The test removed the policy, which lets anyone who can reach Keycloak register an app: do not do that on an exposed server.
+2. Turn on *Verify email* for the realm (or leave user self-registration off and set the addresses yourself). Unverified addresses are refused.
+3. Give each AI tool a client entry that carries your audience (`CONNECT_AUDIENCE`). The audience is what says "this token is for ReqBot", so hand it only to apps meant to reach ReqBot. Either way:
+   - **An administrator creates the client (recommended).** Public client, standard flow, PKCE S256, the tool's redirect address; the user types the client ID into the tool. Under the client's own *dedicated scope*, add an *Audience* mapper (included custom audience = your `CONNECT_AUDIENCE`, added to the access token). No other Keycloak rule changes, and no other app gets the audience.
+   - **The tool registers itself.** The new client cannot be given a mapper in advance, so the *Audience* mapper has to sit in a client scope that is a **default of the whole realm**, which gives the audience to every app in that realm: use a realm kept for ReqBot alone. Keycloak also refuses self-registration by default (the anonymous *Trusted Hosts* client registration policy): allow the hosts your tools use. The test removed the policy, which lets anyone who can reach Keycloak register an app: do not do that on an exposed server.
 
 ### Sign-in service settings
 
@@ -71,7 +71,7 @@ Tested with Keycloak 26.8 and the official MCP Python client on one private netw
 | **Okta** | the authorization server's `/v1/keys` | the authorization server's issuer URL | the audience you set on it | `Authorization` |
 | **Microsoft Entra ID / Keycloak / others** | its `jwks_uri` (from its `/.well-known/openid-configuration`) | its `issuer` | the app's audience | `Authorization` |
 
-Only RS256 tokens are accepted, and a token must carry an expiry, the right issuer and the right audience, and name a person (the identity claim). Tokens for machines or services with no person in them are refused.
+Only RS256 tokens are accepted, and a token must carry an expiry, the right issuer and the right audience, and name a person (the identity claim). When that claim is `email`, a token saying `email_verified` is false is refused; a token that says nothing about it is accepted, so make sure your service only hands out addresses it has checked. Tokens for machines or services with no person in them are refused.
 
 **Cloudflare Access notes (what we found testing with Claude, ChatGPT and Gemini, December 2026).** Turn on *Managed OAuth* for the application (Advanced settings) and allow dynamic client registration with these redirect addresses, because Cloudflare refuses a registration if any one address is missing: `https://claude.ai/*`, `https://claude.com/*`, `https://chatgpt.com/*`, `https://oauth-redirect.googleusercontent.com/*`, `https://oauth-redirect-sandbox.googleusercontent.com/*`, `https://oauth-redirect-test.googleusercontent.com/*`. A change to that list can take a minute to take effect. Apps change; if one is refused, its sign-in error names the address it tried.
 
