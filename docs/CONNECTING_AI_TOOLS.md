@@ -34,6 +34,8 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
    CONNECT_IDENTITY_CLAIM=email              # the claim naming the person (default); use "sub" if there is no email in the token
    CONNECT_ALLOWED=@yourcompany.com          # people or @domains allowed; empty = anyone your sign-in service lets through
    CONNECT_PUBLIC_URL=                       # your published address without /mcp, e.g. https://reqbot.yourcompany.com. Turns on the sign-in signpost (below). Leave empty behind Cloudflare Access.
+   CONNECT_CLIENT_IP_HEADER=                 # behind a tunnel or gateway: the header it puts the caller's address in (Cloudflare: CF-Connecting-IP). Used for the request limit and the log.
+   CONNECT_LOG=                              # empty = shown by `logs connect-front`
    CONNECT_SCOPES=                           # scopes AI tools should ask your sign-in service for, separated by spaces (Keycloak: email)
    REQBOT_CONNECT_PORT=8780                  # where the front door listens on this machine (loopback only)
    REQBOT_CONNECT_TOOLS=get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence
