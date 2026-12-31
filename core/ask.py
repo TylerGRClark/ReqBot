@@ -371,6 +371,11 @@ def print_results_table(results: list[dict]) -> None:
         print()
 
 
+# Measured 2026-12-31: 200 over 50 on 172 reworded questions raised recall@20 from 0.436 to 0.535 (19 better, 2 worse), 78 plain ones 0.936 to 0.962. A right rule worded unlike the question often
+# misses the first 50, and the re-ranker can only promote what it is given.
+RERANK_POOL_SIZE = 200
+
+
 def rewrite_query(question: str, model: str, client: ollama.Client) -> dict:
     """Use a fast LLM to expand the query and extract structured filters.
 
@@ -989,11 +994,10 @@ def run(
         synthesis_provider=syn_provider,
         synthesis_api_key=syn_api_key,
         # Codex review, PR #385: rerank_url was only wired into services/ask_service.py
-        # (the API/MCP path) -- the CLI silently ignored the same setting. 50 matches
-        # the pool size ask_service.py uses (measured 2026-10-29, search_overnight notes).
+        # (the API/MCP path) -- the CLI silently ignored the same setting.
         rerank=bool(rerank_url),
         rerank_model=rerank_url or DEFAULT_RERANK_MODEL,
-        rerank_pool_size=50,
+        rerank_pool_size=RERANK_POOL_SIZE,
     )
 
     if not data["results"]:

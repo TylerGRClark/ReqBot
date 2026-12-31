@@ -16,10 +16,6 @@ if str(_ROOT) not in sys.path:
 log = logging.getLogger(__name__)
 
 
-# Measured 2026-10-29: pool 50 beat pool 20 on the hard question set.
-RERANK_POOL_SIZE = 50
-
-
 def ask(
     question: str,
     qdrant_url: str,
@@ -93,7 +89,7 @@ def ask(
         synthesis_api_key=synthesis_api_key,
         rerank=bool(rerank_url),
         rerank_model=rerank_url or _ask.DEFAULT_RERANK_MODEL,
-        rerank_pool_size=RERANK_POOL_SIZE,
+        rerank_pool_size=_ask.RERANK_POOL_SIZE,
     )
     return {
         "query": question,
