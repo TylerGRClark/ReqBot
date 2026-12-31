@@ -176,3 +176,17 @@ def test_old_keys_are_trusted_through_a_short_outage_but_not_forever():
     v._at -= verify.JWKS_STALE_LIMIT
     v._tried -= verify.JWKS_RETRY_SECONDS + 1
     assert _check(v, _token()) == (None, "unknown key")
+
+
+@pytest.mark.parametrize("value", [False, "false"])
+def test_an_email_address_marked_unverified_is_refused(value):
+    assert _check(_verifier(), _token(email_verified=value)) == (None, "email address not verified")
+
+
+@pytest.mark.parametrize("override", [{"email_verified": True}, {"email_verified": None}])
+def test_a_verified_address_or_no_statement_is_accepted(override):
+    assert _check(_verifier(), _token(**override)) == ("pat@example.org", "")
+
+
+def test_the_email_statement_does_not_matter_when_people_are_named_another_way():
+    assert _check(_verifier(claim="sub"), _token(sub="pat-1", email_verified=False)) == ("pat-1", "")
