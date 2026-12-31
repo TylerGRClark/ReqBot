@@ -13,6 +13,13 @@ client_body_timeout 10s;
 subrequest_output_buffer_size 16m;
 limit_req_zone $binary_remote_addr zone=connect_per_caller:1m rate=120r/m;
 
+# The sign-in signpost AI tools look for (RFC 9728, required by the MCP standard): where this connector's sign-in service is. Sent only when the deployer gives the public address;
+# leave it empty when something in front (Cloudflare Access with Managed OAuth) already answers this.
+map "${REQBOT_CONNECT_PUBLIC_URL}" $signin_hint {
+    ""      "";
+    default 'Bearer resource_metadata="${REQBOT_CONNECT_PUBLIC_URL}/.well-known/oauth-protected-resource/mcp"';
+}
+
 server {
     listen 8080 default_server;
     server_name _;
@@ -24,6 +31,17 @@ server {
         auth_request_set $auth_user $upstream_http_x_auth_user;
         js_content gate.gate;
         proxy_read_timeout 120s;
+        error_page 401 = @sign_in;
+    }
+    location @sign_in {
+        add_header WWW-Authenticate $signin_hint always;   # nginx leaves the header out when it is empty
+        return 401;
+    }
+    # Public on purpose: it says only where to sign in.
+    location ~ ^/\.well-known/oauth-protected-resource(/mcp)?$ {
+        if ($signin_hint = "") { return 404; }
+        default_type application/json;
+        return 200 '{"resource":"${REQBOT_CONNECT_PUBLIC_URL}/mcp","authorization_servers":["${REQBOT_CONNECT_ISSUER}"],"bearer_methods_supported":["header"]${REQBOT_CONNECT_SCOPES_FIELD}}';
     }
     location = /_verify {
         internal;

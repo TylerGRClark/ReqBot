@@ -61,6 +61,14 @@ def test_the_connector_reads_the_main_apps_saved_settings_read_only():
     assert "reqbot-config" in COMPOSE["volumes"]
 
 
+def test_the_sign_in_signpost_is_off_unless_the_public_address_is_given():
+    env = SERVICES["connect-front"]["environment"]
+    assert env["REQBOT_CONNECT_PUBLIC_URL"] == "${CONNECT_PUBLIC_URL:-}" and env["REQBOT_CONNECT_ISSUER"] == "${CONNECT_ISSUER:-}"
+    assert env["REQBOT_CONNECT_SCOPES"] == "${CONNECT_SCOPES:-}"
+    text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
+    assert 'if ($signin_hint = "") { return 404; }' in text and "error_page 401 = @sign_in;" in text
+
+
 def test_the_front_door_keeps_a_whole_permitted_request_in_memory():
     text = (ROOT / "deploy" / "connect" / "connect.conf.template").read_text(encoding="utf-8")
     assert "client_max_body_size 64k;" in text and "client_body_buffer_size 64k;" in text

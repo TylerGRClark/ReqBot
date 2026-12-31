@@ -230,6 +230,10 @@ services:
       - "127.0.0.1:${REQBOT_CONNECT_PORT:-8780}:8080"
     environment:
       REQBOT_CONNECT_INNER_CODE: "${REQBOT_CONNECT_INNER_CODE:-}"
+      # For the sign-in signpost (docs/CONNECTING_AI_TOOLS.md): the connector's public address, without /mcp. Leave CONNECT_PUBLIC_URL empty behind Cloudflare Access.
+      REQBOT_CONNECT_PUBLIC_URL: "${CONNECT_PUBLIC_URL:-}"
+      REQBOT_CONNECT_ISSUER: "${CONNECT_ISSUER:-}"
+      REQBOT_CONNECT_SCOPES: "${CONNECT_SCOPES:-}"
       # Comma list of the tools to offer. The default leaves out generate_checklist (its replies are large); add it here to offer it.
       REQBOT_CONNECT_TOOLS: "${REQBOT_CONNECT_TOOLS:-get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence}"
       NGINX_ENVSUBST_FILTER: "REQBOT_"

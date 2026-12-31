@@ -33,6 +33,8 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
    CONNECT_TOKEN_HEADER=Authorization        # the header carrying the token (default)
    CONNECT_IDENTITY_CLAIM=email              # the claim naming the person (default); use "sub" if there is no email in the token
    CONNECT_ALLOWED=@yourcompany.com          # people or @domains allowed; empty = anyone your sign-in service lets through
+   CONNECT_PUBLIC_URL=                       # your published address without /mcp, e.g. https://reqbot.yourcompany.com. Turns on the sign-in signpost (below). Leave empty behind Cloudflare Access.
+   CONNECT_SCOPES=                           # scopes AI tools should ask your sign-in service for, separated by spaces (Keycloak: email)
    REQBOT_CONNECT_PORT=8780                  # where the front door listens on this machine (loopback only)
    REQBOT_CONNECT_TOOLS=get_status,list_documents,search_requirements,trace_requirement,compare_documents,map_evidence
    ```
@@ -44,6 +46,20 @@ AI tool --HTTPS--> your gateway or tunnel --> connect-front --> mcp (ReqBot's co
    ```
 
 The AI tool's address is then `https://<your published host>/mcp`.
+
+### The sign-in signpost
+
+An AI tool that gets "401" from your address needs to be told where to sign in. The MCP standard does this with a small public file on the connector's own address (OAuth protected resource metadata, RFC 9728). Cloudflare Access with Managed OAuth provides it for you. With any other sign-in service in front, set `CONNECT_PUBLIC_URL` and the front door provides it, naming `CONNECT_ISSUER` as the place to sign in.
+
+### Keycloak
+
+Tested with Keycloak 26.8 and the official MCP Python client on one private network over plain HTTP, not with Claude, ChatGPT or Gemini. In your realm:
+
+1. Set `CONNECT_SCOPES=email`. Without named scopes a client asks for every scope Keycloak has and is refused (`invalid_scope`).
+2. Make tokens carry your audience: add a client scope with an *Audience* mapper (included custom audience = your `CONNECT_AUDIENCE`, added to the access token) and make it a default client scope of the realm.
+3. Give each AI tool a client entry, one of two ways:
+   - **An administrator creates it** (public client, standard flow, PKCE S256, the tool's redirect address) and the user types the client ID into the tool. No other Keycloak rule changes.
+   - **The tool registers itself.** Keycloak refuses this by default (the anonymous *Trusted Hosts* client registration policy). Allow the hosts your tools use. The test removed the policy, which lets anyone who can reach Keycloak register an app: do not do that on an exposed server.
 
 ### Sign-in service settings
 
