@@ -16,6 +16,8 @@ import os
 import secrets
 from pathlib import Path
 
+from core.private_file import write_private_json
+
 ACCESS_PATH = Path.home() / ".config" / "reqbot" / "access.json"
 ENV_ADMIN_TOKEN = "REQBOT_ADMIN_TOKEN"
 ENV_ADMIN_OPEN = "REQBOT_ADMIN_OPEN"
@@ -31,12 +33,7 @@ def _read() -> dict:
 
 
 def _write(data: dict) -> None:
-    ACCESS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ACCESS_PATH.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, ACCESS_PATH)
+    write_private_json(ACCESS_PATH, data)
 
 
 def is_open() -> bool:

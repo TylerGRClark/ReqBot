@@ -18,6 +18,8 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.private_file import write_private_json
+
 CODES_PATH = Path.home() / ".config" / "reqbot" / "mcp_codes.json"
 ENV_CODES = "REQBOT_MCP_CODES"
 ENV_CODE_FILE = "REQBOT_MCP_CODE_FILE"
@@ -44,14 +46,7 @@ def _read() -> list[dict]:
 
 
 def _write(entries: list[dict]) -> None:
-    CODES_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CODES_PATH.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    if hasattr(os, "fchmod"):
-        os.fchmod(fd, 0o600)  # a leftover .tmp file keeps its old mode otherwise
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"codes": entries}, f)
-    os.replace(tmp, CODES_PATH)
+    write_private_json(CODES_PATH, {"codes": entries})
 
 
 def _from_environment() -> tuple[list[dict], list[str]]:
