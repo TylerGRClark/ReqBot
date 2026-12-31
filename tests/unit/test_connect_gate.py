@@ -19,7 +19,7 @@ const run = async (req, upstream, env) => {
   const out = {status: null, body: null, vars: {tool: '-'}, calls: 0, headers: {}};
   const r = {method: req.method || 'POST', requestText: req.body, variables: out.vars, headersOut: out.headers,
     return: (s, b) => { out.status = s; out.body = b; },
-    subrequest: async (uri, opts) => { out.calls++; return {status: 200, headersOut: {'Content-Type': 'application/json'}, responseBuffer: Buffer.from(upstream)}; }};
+    subrequest: async (uri, opts) => { out.calls++; out.sent = opts.body; return {status: 200, headersOut: {'Content-Type': 'application/json'}, responseBuffer: Buffer.from(upstream)}; }};
   await mod.exports.gate(r);
   return out;
 };
@@ -67,6 +67,12 @@ def test_one_bad_call_in_a_batch_refuses_the_whole_batch():
     batch = json.dumps([json.loads(_rpc("tools/list")), json.loads(_call("generate_checklist"))])
     [r] = _run({"req": {"body": batch}})
     assert r["status"] == 403 and r["calls"] == 0
+
+
+def test_reqbot_is_sent_what_was_checked_not_the_callers_own_text():
+    twice = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_everything","name":"get_status"}}'
+    [r] = _run({"req": {"body": twice}})
+    assert r["status"] == 200 and "delete_everything" not in r["sent"] and json.loads(r["sent"])["params"] == {"name": "get_status"}
 
 
 def test_only_post_and_only_json_are_accepted():

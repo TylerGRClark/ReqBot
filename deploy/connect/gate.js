@@ -39,9 +39,9 @@ function onlyAllowed(text, tools) {
 
 async function gate(r) {
     if (r.method !== 'POST') { r.variables.tool = 'refused:' + r.method; reply(r, 405, null, -32600, 'POST only'); return; }
-    var msgs;
-    try { msgs = JSON.parse(r.requestText || ''); } catch (e) { r.variables.tool = 'refused:not json'; reply(r, 400, null, -32700, 'not JSON'); return; }
-    if (!Array.isArray(msgs)) { msgs = [msgs]; }
+    var parsed;
+    try { parsed = JSON.parse(r.requestText || ''); } catch (e) { r.variables.tool = 'refused:not json'; reply(r, 400, null, -32700, 'not JSON'); return; }
+    var msgs = Array.isArray(parsed) ? parsed : [parsed];
     var tools = allowedTools();
     var called = [];
     var listing = false;
@@ -64,7 +64,8 @@ async function gate(r) {
         }
     }
     r.variables.tool = called.length ? called.join(',') : 'protocol';
-    var rep = await r.subrequest('/_inner', {method: 'POST', body: r.requestText});
+    // Send on what was checked, never the caller's own text: a body with a key written twice could otherwise be read one way here and another by ReqBot.
+    var rep = await r.subrequest('/_inner', {method: 'POST', body: JSON.stringify(parsed)});
     var buf = rep.responseBuffer;
     if (buf && buf.length > MAX_REPLY) {
         r.variables.tool = r.variables.tool + ' (too large)';
