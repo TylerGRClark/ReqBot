@@ -128,7 +128,30 @@ jobs:
       - run: npm ci
       - run: npm exec tsc -- --noEmit
 
+  install-files:
+    # Does this change touch how ReqBot is built or installed? The Podman job rebuilds every image from nothing (about 16 to 20 minutes), so a pull request runs it only
+    # then. Every push to main still runs it, and so does a pull request whose changes cannot be listed.
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2   # a pull request is checked out as a merge commit: its first parent is the base
+      - id: check
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files="$(git diff --no-renames --name-only HEAD^1 HEAD)"; then
+            if ! grep -qE '^(Dockerfile|\.dockerignore|docker-compose\.example\.yml|pyproject\.toml|MANIFEST\.in|frontend/[^/]+$|\.github/workflows/ci\.yml|(deploy|build|licenses)/)' <<<"$files"; then
+              changed=false
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "install files changed: $changed"
+
   podman:
+    needs: install-files
+    if: needs.install-files.outputs.changed == 'true'
     # The same smoke test on Podman, the supported engine. Docker is stopped first, so nothing can quietly fall back to it. These runners have no SELinux and no FIPS mode:
     # those are checked on a Red Hat machine before a release.
     runs-on: ubuntu-latest
