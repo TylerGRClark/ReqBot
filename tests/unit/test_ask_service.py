@@ -152,4 +152,4 @@ def test_a_configured_rerank_url_turns_rerank_on_with_the_measured_pool(mock_ret
     kwargs = mock_retrieve.call_args.kwargs
     assert kwargs["rerank"] is True
     assert kwargs["rerank_model"] == "http://reranker:8732"
-    assert kwargs["rerank_pool_size"] == 50
+    assert kwargs["rerank_pool_size"] == 200
