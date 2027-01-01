@@ -11,6 +11,9 @@ imported without the optional 'rerank' extra installed -- only actually
 calling rerank() requires it.
 """
 import logging
+import os
+import ssl
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +46,21 @@ def _is_remote_model(model_name: str) -> bool:
     return model_name.startswith("http://") or model_name.startswith("https://")
 
 
+def _tls_context(url: str) -> ssl.SSLContext | None:
+    """How to check the re-ranker's certificate; None for a plain http address.
+
+    REQBOT_RERANK_CA names a certificate (or authority) to trust for an https address. The Compose example instead points REQBOT_RERANK_CA_FILE at the certificate
+    made for its own re-ranker, used only for that service (host `reranker`). Without either, the system's authorities are used. The certificate is always checked.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return None
+    trusted = os.environ.get("REQBOT_RERANK_CA", "").strip()
+    if not trusted and parts.hostname == "reranker":
+        trusted = os.environ.get("REQBOT_RERANK_CA_FILE", "").strip()
+    return ssl.create_default_context(cafile=trusted or None)
+
+
 def _remote_scores(query: str, candidates: list[dict], base_url: str) -> list[float]:
     """Relevance scores from a remote rerank_server.py instance's /rerank endpoint."""
     import json
@@ -55,7 +73,7 @@ def _remote_scores(query: str, candidates: list[dict], base_url: str) -> list[fl
     req = urllib.request.Request(
         base_url.rstrip("/") + "/rerank", data=payload, headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=REMOTE_TIMEOUT_SECONDS) as resp:
+    with urllib.request.urlopen(req, timeout=REMOTE_TIMEOUT_SECONDS, context=_tls_context(base_url)) as resp:
         body = json.loads(resp.read())
     return body["scores"]
 

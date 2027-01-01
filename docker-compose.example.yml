@@ -19,11 +19,13 @@ services:
     image: ${REQBOT_IMAGE:-reqbot:latest}
     user: "0:0"
     entrypoint: ["python", "/app/deploy/make_secrets.py"]
-    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key"]
+    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key", "--tls", "reranker", "/run/reqbot-rerank-tls", "/run/reqbot-rerank-ca"]
     volumes:
       - db-key:/run/reqbot-db
       - db-read-key:/run/reqbot-db-read
       - connect-code:/run/reqbot-connect
+      - rerank-tls:/run/reqbot-rerank-tls
+      - rerank-ca:/run/reqbot-rerank-ca
     network_mode: none
     read_only: true
     cap_drop:
@@ -61,6 +63,8 @@ services:
       # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       # The key made for the bundled database (keys-init). Used only for that database.
+      # Trusted for the bundled re-ranker only (https://reranker:8732).
+      REQBOT_RERANK_CA_FILE: /run/reqbot-rerank-ca/cert.pem
       REQBOT_QDRANT_API_KEY_FILE: /run/reqbot-db/key
       # Default assumes Ollama runs on the Docker host itself (see extra_hosts below).
       # If you uncomment the "ollama" service further down instead, change this to
@@ -73,6 +77,7 @@ services:
       # The settings file (made by `reqbot init` or the Settings page) and the service keys live here; a named volume so they survive `docker compose up` replacing the container.
       - reqbot-config:/root/.config/reqbot
       - db-key:/run/reqbot-db:ro
+      - rerank-ca:/run/reqbot-rerank-ca:ro
       # The folder the app and the wall runner hand PDFs and results through (docs/DEPLOYMENT.md, "Reading PDFs from outside"). The app never gets the Docker socket; it only shares this
       # folder. It is mounted at the SAME path on the host and in both containers, because the runner starts the sealed containers through the host's Docker and names this path to it.
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:z
@@ -184,6 +189,8 @@ services:
       # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       # The read-only key made for the bundled database (keys-init): the connector can search it and cannot change it. Used only for that database.
+      # Trusted for the bundled re-ranker only (https://reranker:8732).
+      REQBOT_RERANK_CA_FILE: /run/reqbot-rerank-ca/cert.pem
       REQBOT_QDRANT_API_KEY_FILE: /run/reqbot-db-read/key
       # The one thing the connector writes: its log of who asked what.
       REQBOT_MCP_LOG: /root/mcp-log/requests.jsonl
@@ -195,6 +202,7 @@ services:
       # The same saved settings as the main app (embedding and query-rewrite models), read-only: a search must use the models the library was indexed with.
       - reqbot-config:/root/.config/reqbot:ro
       - db-read-key:/run/reqbot-db-read:ro
+      - rerank-ca:/run/reqbot-rerank-ca:ro
       - connect-code:/run/reqbot-connect:ro
     depends_on:
       keys-init:
@@ -266,7 +274,7 @@ services:
 
   # Optional re-ranker: re-orders search results with a cross-encoder (measured +0.04 to +0.10 MRR
   # on the hard question set). Off unless you start it with `docker compose --profile rerank up -d`,
-  # then set REQBOT_RERANK_URL: "http://reranker:8732" on the reqbot service above. Search is
+  # then set REQBOT_RERANK_URL: "https://reranker:8732" on the reqbot service above. Search is
   # unchanged without that setting, and falls back to the normal order if this service is down.
   # CPU is too slow to be pleasant (seconds per search); on a Linux host with the NVIDIA Container
   # Toolkit, uncomment the GPU block below (the ReqBot image already carries GPU support).
@@ -288,8 +296,15 @@ services:
       # The re-ranking model is not built into the image; it is downloaded once, into the volume below.
       HF_HUB_OFFLINE: "0"
       TRANSFORMERS_OFFLINE: "0"
+      # Answers only over TLS, with the certificate made for this install.
+      RERANK_TLS_CERT: /run/reqbot-rerank-tls/cert.pem
+      RERANK_TLS_KEY: /run/reqbot-rerank-tls/key.pem
     volumes:
       - reranker-models:/models
+      - rerank-tls:/run/reqbot-rerank-tls:ro
+    depends_on:
+      keys-init:
+        condition: service_completed_successfully
     # deploy:
     #   resources:
     #     reservations:
@@ -318,6 +333,8 @@ volumes:
   db-key:
   db-read-key:
   mcp-log:
+  rerank-tls:
+  rerank-ca:
   connect-code:
   guard-socket:
   reranker-models:

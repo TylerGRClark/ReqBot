@@ -6,6 +6,7 @@ file), and the database runs as root. The volume mounts decide which container g
 """
 import os
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,8 +38,40 @@ def make(path: Path) -> bool:
     return True
 
 
+RENEW_WITHIN = 90 * 86400   # a certificate this close to running out is replaced at the next start
+CERT_DAYS = "825"
+
+
+def make_certificate(host: str, key_dir: Path, cert_dir: Path) -> bool:
+    """A self-signed TLS certificate for the service `host`, made with the image's own OpenSSL; True when written.
+
+    The private key (with its copy of the certificate) goes in `key_dir`, which only that service mounts; the certificate alone goes in `cert_dir` for its callers to trust.
+    """
+    key, own, shared = key_dir / "key.pem", key_dir / "cert.pem", cert_dir / "cert.pem"
+    for folder in (key_dir, cert_dir):
+        restrict(folder, 0o750, READERS)
+    if key.exists() and own.exists() and shared.exists() and shared.read_bytes() == own.read_bytes() and subprocess.run(
+            ["openssl", "x509", "-checkend", str(RENEW_WITHIN), "-noout", "-in", str(own)], capture_output=True).returncode == 0:
+        return False
+    for old in (key, own, shared):
+        old.unlink(missing_ok=True)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", CERT_DAYS, "-subj", f"/CN={host}",
+                    "-addext", f"subjectAltName=DNS:{host}", "-keyout", str(key), "-out", str(own)], check=True, capture_output=True)
+    shared.write_bytes(own.read_bytes())
+    for path in (key, own, shared):
+        os.chmod(path, 0o440)
+        restrict(path, 0o440, READERS)
+    return True
+
+
 if __name__ == "__main__":
-    for name in sys.argv[1:]:
+    args = sys.argv[1:]
+    if "--tls" in args:   # --tls HOST KEY_DIR CERT_DIR, after the secret files
+        at = args.index("--tls")
+        host, key_dir, cert_dir = args[at + 1:at + 4]
+        args = args[:at] + args[at + 4:]
+        print(f"{'made' if make_certificate(host, Path(key_dir), Path(cert_dir)) else 'kept'} certificate for {host}")
+    for name in args:
         target = Path(name)
         restrict(target.parent, 0o750, READERS)
         made = make(target)
