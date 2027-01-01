@@ -27,9 +27,13 @@ COPY --from=official /qdrant/entrypoint.sh /qdrant/qdrant.spdx.json ./
 # (the archive carries its builder's own account number, so ownership is reset)
 COPY --chown=0:0 --from=fetch /out/qdrant ./qdrant
 COPY --chmod=755 start.sh ./start.sh
+# The database runs as an ordinary user (10003, in group 10001 to read this install's database keys). It writes its data, its snapshots and one marker file in /qdrant;
+# the program and its settings stay owned by the administrator. A new volume takes the owner of the folder it is mounted on.
+RUN mkdir -p storage snapshots && chown 10003:10001 . storage snapshots && chmod 750 storage snapshots
 # Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
 COPY --chmod=444 licenses/ /licenses/
 # Qdrant reports anonymous usage to its maker unless told not to; this database sends nothing out. (Set QDRANT__TELEMETRY_DISABLED=false to turn it back on.)
 ENV TZ=Etc/UTC RUN_MODE=production QDRANT__TELEMETRY_DISABLED=true
 EXPOSE 6333 6334
+USER 10003:10001
 ENTRYPOINT ["./start.sh"]

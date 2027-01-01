@@ -124,9 +124,10 @@ def _job(pdf: Path, max_pages: Optional[int], timeout: float, mode: str) -> Iter
                 pass
 
     try:
+        os.chmod(staging, 0o2770)                              # before anything goes in: the runner (another user in the same group) must be able to clear it away, and
+                                                             # the setgid bit keeps the files in that group even when an administrator's shell submits the job
         shutil.copyfile(pdf, staging / INPUT_NAME)
         (staging / REQUEST_NAME).write_text(json.dumps({"version": PROTOCOL_VERSION, "mode": mode, "max_pages": max_pages, "timeout_seconds": max(1, math.ceil(timeout))}), encoding="utf-8")
-        os.chmod(staging, 0o770)                               # the runner may run as another user in the same group (see docs/DEPLOYMENT.md, "Reading PDFs from outside")
         for name in (INPUT_NAME, REQUEST_NAME):
             os.chmod(staging / name, 0o660)
         threading.Thread(target=keep_alive, daemon=True).start()

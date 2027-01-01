@@ -19,20 +19,26 @@ services:
     image: ${REQBOT_IMAGE:-reqbot:latest}
     user: "0:0"
     entrypoint: ["python", "/app/deploy/make_secrets.py"]
-    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key", "--tls", "reranker", "/run/reqbot-rerank-tls", "/run/reqbot-rerank-ca"]
+    command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key", "--tls", "reranker", "/run/reqbot-rerank-tls", "/run/reqbot-rerank-ca",
+              "--own", "/hand-over/qdrant", "10003", "10001", "--spool", "/hand-over/wall", "10002", "10001"]
     volumes:
       - db-key:/run/reqbot-db
       - db-read-key:/run/reqbot-db-read
       - connect-code:/run/reqbot-connect
       - rerank-tls:/run/reqbot-rerank-tls
       - rerank-ca:/run/reqbot-rerank-ca
+      # The database and the PDF reader's helper run as ordinary users; this one-time job gives them their folders (and nothing else).
+      - qdrant-storage:/hand-over/qdrant
+      - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:/hand-over/wall:z
     network_mode: none
     read_only: true
     cap_drop:
       - ALL
-    # Only to hand each secret to the one group that reads it.
+    # Only to hand each secret to the one group that reads it, and folders an earlier version left with the administrator to their new owners.
     cap_add:
       - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
     security_opt:
       - no-new-privileges:true
 
@@ -103,6 +109,7 @@ services:
     command: ["--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--app-gid", "10001"]
     environment:
       DOCKER_HOST: "unix:///run/guard/docker.sock"
+      HOME: /tmp
     volumes:
       - guard-socket:/run/guard
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:z
@@ -110,18 +117,20 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    # An ordinary user with no capabilities: in the app's group to pass files, and in the gatekeeper's group to reach its socket.
+    user: "10002:10001"
+    group_add: ["10002"]
     cap_drop:
       - ALL
-    # Only what handing the shared folder to the app's (non-root) user needs: give files to its group, and clear away the app's finished folders.
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - FOWNER
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - reqbot
-      - docker-guard
+      keys-init:
+        condition: service_completed_successfully
+      reqbot:
+        condition: service_started
+      docker-guard:
+        condition: service_started
 
   # The ONLY container with the Docker socket (treat that socket as root on the host). It does nothing but run the small, audited deploy/docker_guard.py: it can create a sealed reader from the one
   # image, and start, watch, stop and remove those, and refuses every other request (other images, volumes, networks, exec, privileged or host-mounted containers, other containers). No network, read-only
@@ -133,6 +142,8 @@ services:
     image: reqbot-wall-runner:latest
     restart: unless-stopped
     entrypoint: ["python", "/app/docker_guard.py"]
+    # The one service that runs as the administrator: the engine's socket is the administrator's. Its own socket belongs to a group only the runner is in.
+    user: "0:10002"
     command: ["--listen", "/run/guard/docker.sock", "--image", "${REQBOT_IMAGE:-reqbot:latest}", "--spool", "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"]
     volumes:
       # The container engine's socket: Podman's by default (`sudo systemctl enable --now podman.socket`). A missing socket stops the start with an error instead of becoming an empty folder.

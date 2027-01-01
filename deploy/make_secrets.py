@@ -6,6 +6,7 @@ file), and the database runs as root. The volume mounts decide which container g
 """
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -64,8 +65,66 @@ def make_certificate(host: str, key_dir: Path, cert_dir: Path) -> bool:
     return True
 
 
+def hand_over(root: Path, uid: int, gid: int) -> int:
+    """Give everything under `root` (and `root` itself) to `uid`:`gid`, for a service that used to run as the administrator. Returns how many items changed.
+
+    Every item is looked at on every start, so a hand-over that was interrupted, or files left by going back to the earlier version, are put right next time.
+    Links are never followed. Children go first: a folder changes hands only after what is inside it has.
+    """
+    changed = 0
+    for folder, dirs, files in os.walk(root, topdown=False, followlinks=False):
+        for name in [*files, *(d for d in dirs if os.path.islink(os.path.join(folder, d))), ""]:   # a real folder is handled when it is walked
+            path = os.path.join(folder, name) if name else folder
+            info = os.lstat(path)
+            if (info.st_uid, info.st_gid) != (uid, gid):
+                os.chown(path, uid, gid, follow_symlinks=False)
+                changed += 1
+    return changed
+
+
+SPOOL_FOLDERS = ("incoming", "work", "done", "run", "alive")
+
+
+def hand_over_spool(spool: Path, uid: int, gid: int) -> bool:
+    """Give the PDF reader's job folder to its (no longer administrator) runner; True when anything had to change.
+
+    What is in it is only jobs in flight. When the folder, or one of the runner's folders in it, belongs to someone else, they are thrown away rather than handed over:
+    the app can write there, so nothing in it is walked with administrator rights. The folder itself changes hands last, so an interrupted clean-up is done again on the
+    next start. It is not writable by the app's group, so the app cannot swap the runner's private folders.
+    """
+    info = spool.stat()
+    strangers = any(os.path.lexists(spool / name) and os.lstat(spool / name).st_uid != uid for name in SPOOL_FOLDERS)
+    if (info.st_uid, info.st_gid) == (uid, gid) and not strangers:
+        os.chmod(spool, 0o750)
+        return False
+    for name in SPOOL_FOLDERS:
+        old = spool / name
+        if old.is_symlink() or old.is_file():
+            old.unlink()
+        elif old.is_dir():
+            shutil.rmtree(old)
+    (spool / "runner.heartbeat").unlink(missing_ok=True)          # the earlier runner's; nothing else loose is touched, in case the folder holds other things
+    os.chmod(spool, 0o750)
+    os.chown(spool, uid, gid)
+    return True
+
+
+def _take(args: list[str], flag: str) -> tuple[list[str], list[str]]:
+    """(the three values after `flag`, the arguments without them); ([], args) when the flag is not there."""
+    if flag not in args:
+        return [], args
+    at = args.index(flag)
+    return args[at + 1:at + 4], args[:at] + args[at + 4:]
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
+    own, args = _take(args, "--own")          # --own FOLDER UID GID
+    if own:
+        print(f"handed over {hand_over(Path(own[0]), int(own[1]), int(own[2]))} item(s) in {own[0]}")
+    spool, args = _take(args, "--spool")      # --spool FOLDER UID GID
+    if spool:
+        print(f"{'handed over' if hand_over_spool(Path(spool[0]), int(spool[1]), int(spool[2])) else 'kept'} {spool[0]}")
     if "--tls" in args:   # --tls HOST KEY_DIR CERT_DIR, after the secret files
         at = args.index("--tls")
         host, key_dir, cert_dir = args[at + 1:at + 4]

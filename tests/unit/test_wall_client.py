@@ -378,3 +378,24 @@ def test_a_heartbeat_that_appears_while_checking_is_judged_by_its_own_age_not_as
     (spool / wc.HEARTBEAT_NAME).write_text("")                 # fresh, as if it was written an instant after a first look found nothing
     monkeypatch.setattr(wc, "runner_alive", lambda *a, **k: False)   # the stale first look
     assert wc._wait_for_first_heartbeat(spool, 5.0) is True
+
+
+def test_the_job_folder_keeps_handing_its_group_to_the_files_in_it(spool, pdf, tmp_path):
+    """The runner is not the administrator: it reads a job only through the shared group, whoever submitted it."""
+    (spool / "incoming").chmod(0o2770)
+    seen = []
+
+    real = wall_client.os.rename
+
+    def rename(src, dst):
+        seen.append(Path(src).stat().st_mode & 0o7777)
+        real(src, dst)
+
+    wall_client.os.rename = rename
+    stop = start_runner(spool, tmp_path, ok_executor)
+    try:
+        wall_client.run(pdf, tmp_path / "document.json", None, 30)
+    finally:
+        stop.set()
+        wall_client.os.rename = real
+    assert seen[0] == 0o2770
