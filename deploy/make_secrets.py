@@ -7,7 +7,6 @@ file), and the database runs as root. The volume mounts decide which container g
 import os
 import secrets
 import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -89,23 +88,24 @@ SPOOL_FOLDERS = ("incoming", "work", "done", "run", "alive")
 def hand_over_spool(spool: Path, uid: int, gid: int) -> bool:
     """Give the PDF reader's job folder to its (no longer administrator) runner; True when anything had to change.
 
-    What is in it is only jobs in flight. When it still belongs to someone else those are thrown away rather than handed over: the app can write there, so nothing in
-    it is walked with administrator rights. The folder itself is not writable by the app's group, so the app cannot swap the runner's private folders.
+    What is in it is only jobs in flight. When the folder, or one of the runner's folders in it, belongs to someone else, they are thrown away rather than handed over:
+    the app can write there, so nothing in it is walked with administrator rights. The folder itself changes hands last, so an interrupted clean-up is done again on the
+    next start. It is not writable by the app's group, so the app cannot swap the runner's private folders.
     """
-    if (spool.stat().st_uid, spool.stat().st_gid) == (uid, gid):
+    info = spool.stat()
+    strangers = any(os.path.lexists(spool / name) and os.lstat(spool / name).st_uid != uid for name in SPOOL_FOLDERS)
+    if (info.st_uid, info.st_gid) == (uid, gid) and not strangers:
         os.chmod(spool, 0o750)
         return False
-    os.chown(spool, uid, gid)
-    os.chmod(spool, 0o750)
     for name in SPOOL_FOLDERS:
         old = spool / name
         if old.is_symlink() or old.is_file():
             old.unlink()
         elif old.is_dir():
             shutil.rmtree(old)
-    for entry in spool.iterdir():
-        if not stat.S_ISDIR(entry.lstat().st_mode):
-            entry.unlink()          # the heartbeat of the earlier runner
+    (spool / "runner.heartbeat").unlink(missing_ok=True)          # the earlier runner's; nothing else loose is touched, in case the folder holds other things
+    os.chmod(spool, 0o750)
+    os.chown(spool, uid, gid)
     return True
 
 

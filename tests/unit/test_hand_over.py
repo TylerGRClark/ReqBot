@@ -44,9 +44,10 @@ def test_the_job_folder_is_emptied_rather_than_walked(tmp_path, chowns):
     outside.mkdir()
     (outside / "keep").write_text("x")
     (spool / "run").symlink_to(outside)
-    (spool / "runner.alive").write_text("")
+    (spool / "runner.heartbeat").write_text("")
+    (spool / "notes.txt").write_text("not ours")
     assert make_secrets.hand_over_spool(spool, 10002, 10001) is True
-    assert list(spool.iterdir()) == [] and (outside / "keep").exists()
+    assert [p.name for p in spool.iterdir()] == ["notes.txt"] and (outside / "keep").exists()
     assert [c[0] for c in chowns] == [spool] and spool.stat().st_mode & 0o777 == 0o750
 
 
@@ -54,3 +55,18 @@ def test_a_job_folder_already_handed_over_keeps_its_jobs(tmp_path, chowns):
     (tmp_path / "incoming").mkdir()
     assert make_secrets.hand_over_spool(tmp_path, os.getuid(), os.getgid()) is False
     assert (tmp_path / "incoming").is_dir() and chowns == []
+
+
+def test_an_interrupted_clean_up_is_done_again(tmp_path, chowns, monkeypatch):
+    (tmp_path / "incoming").mkdir()
+    real = make_secrets.shutil.rmtree
+
+    def fail(path):
+        raise OSError("stopped")
+
+    monkeypatch.setattr(make_secrets.shutil, "rmtree", fail)
+    with pytest.raises(OSError):
+        make_secrets.hand_over_spool(tmp_path, os.getuid() + 1, os.getgid())
+    assert chowns == []                       # the folder has not changed hands, so the next start still sees it as the earlier runner's
+    monkeypatch.setattr(make_secrets.shutil, "rmtree", real)
+    assert make_secrets.hand_over_spool(tmp_path, os.getuid() + 1, os.getgid()) is True and not (tmp_path / "incoming").exists()
