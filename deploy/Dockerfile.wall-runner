@@ -17,8 +17,9 @@ COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/wall_runner.py /app/wall_runner.py
 COPY deploy/docker_guard.py /app/docker_guard.py
 WORKDIR /app
-# Root on purpose, and said out loud: it hands job folders to the app's group and clears them (the Compose file drops every other capability). The guard uses this image too.
-USER root
+# An ordinary user (10002, in the app's group 10001 so that the two can pass files). The gatekeeper uses this image too; only it is started as the administrator, by the
+# Compose file, because permission to use the engine's socket is administrator power in any case.
+USER 10002:10001
 # Red Hat asks that its agreement travel with every copy of a package built on its base; /licenses is where scanners and reviewers look.
 COPY --chmod=444 LICENSE /licenses/ReqBot.LICENSE
 COPY --chmod=444 licenses/ /licenses/

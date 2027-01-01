@@ -474,6 +474,13 @@ def kill_orphans(cfg: Config, runner: Callable = subprocess.run) -> int:
 def serve(cfg: Config, interval: float = 1.0, once: bool = False, executor: Callable = default_executor) -> None:
     for sub in ("incoming", "work", "done", ALIVE_DIR):
         (cfg.spool / sub).mkdir(parents=True, exist_ok=True)
+    if cfg.gid is not None:
+        # The app reaches into the folders below and reads the heartbeat here, and must not be able to rename or replace work/ and run/.
+        try:
+            os.chmod(cfg.spool, 0o750)
+            _share(cfg, cfg.spool)
+        except OSError:
+            pass                 # a spool the runner does not own is left as the administrator set it
     # Explicit modes, so the result does not depend on the starting shell's umask. The app (another user in the same group) writes jobs into incoming/, its liveness
     # marks into alive/, and collects and deletes results in done/. work/ and run/ are the runner's own.
     for sub, mode in (("incoming", 0o2770), ("done", 0o2770), (ALIVE_DIR, 0o2770), ("work", 0o700)):

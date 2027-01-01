@@ -123,8 +123,6 @@ def test_the_app_image_drops_to_an_unprivileged_user_and_the_runner_hands_it_the
     assert "ENTRYPOINT" in docker and "reqbot-entrypoint" in docker and "useradd --uid 10001" in docker
     assert "setpriv --reuid=reqbot" in entry and "--no-new-privs" in entry and "--bounding-set=-all" in entry   # no root, and nothing to climb back with
     assert ["--app-gid", "10001"] == SERVICES["wall-runner"]["command"][-2:]
-    runner = SERVICES["wall-runner"]
-    assert runner["cap_drop"] == ["ALL"] and sorted(runner["cap_add"]) == ["CHOWN", "DAC_OVERRIDE", "FOWNER"]   # exactly these, nothing more
 
 
 def test_the_guard_allows_exactly_the_image_and_folder_the_runner_uses():
@@ -138,3 +136,13 @@ def test_the_settings_folder_is_kept_in_a_named_volume_and_handed_to_the_app_use
     assert "reqbot-config:/root/.config/reqbot" in _mounts(SERVICES["reqbot"]) and "reqbot-config" in COMPOSE["volumes"]
     entry = (ROOT / "deploy" / "docker-entrypoint.sh").read_text(encoding="utf-8")
     assert "/root/.config/reqbot" in entry and "chown -R reqbot:reqbot" in entry       # a fresh named volume is owned by root
+
+
+def test_only_the_gatekeeper_runs_as_the_administrator():
+    runner, guard = SERVICES["wall-runner"], SERVICES["docker-guard"]
+    assert runner["user"] == "10002:10001" and runner["cap_drop"] == ["ALL"] and "cap_add" not in runner
+    assert guard["user"] == "0:10002" and "10002" in runner["group_add"]          # its socket's group holds the runner and not the app
+    assert "guard-socket" not in str(SERVICES["reqbot"]["volumes"])
+    for name in ("deploy/Dockerfile.wall-runner", "deploy/qdrant/Dockerfile"):
+        users = [line.split()[1] for line in (ROOT / name).read_text(encoding="utf-8").splitlines() if line.startswith("USER ")]
+        assert users[-1].split(":")[0] not in ("0", "root"), name
