@@ -61,8 +61,9 @@ def test_scores_travel_over_tls_and_an_untrusted_certificate_is_refused(certific
 def test_the_bundled_certificate_is_used_only_for_the_bundled_service(certificate, monkeypatch):
     monkeypatch.delenv("REQBOT_RERANK_CA", raising=False)
     monkeypatch.setenv("REQBOT_RERANK_CA_FILE", str(certificate[1] / "cert.pem"))
-    assert reranker._tls_context("https://reranker:8732").cert_store_stats()["x509_ca"] == 1
-    assert reranker._tls_context("https://elsewhere.example:8732").cert_store_stats()["x509_ca"] != 1
+    own = ssl.PEM_cert_to_DER_cert((certificate[1] / "cert.pem").read_text(encoding="ascii"))
+    assert own in reranker._tls_context("https://reranker:8732").get_ca_certs(binary_form=True)
+    assert own not in reranker._tls_context("https://elsewhere.example:8732").get_ca_certs(binary_form=True)
     assert reranker._tls_context("http://reranker:8732") is None
 
 
