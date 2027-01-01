@@ -56,8 +56,9 @@ def make_certificate(host: str, key_dir: Path, cert_dir: Path) -> bool:
         return False
     for old in (key, own, shared):
         old.unlink(missing_ok=True)
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", CERT_DAYS, "-subj", f"/CN={host}",
-                    "-addext", f"subjectAltName=DNS:{host}", "-keyout", str(key), "-out", str(own)], check=True, capture_output=True)
+    names = ",".join(("IP:" if n[:1].isdigit() else "DNS:") + n for n in host.split(","))
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", CERT_DAYS, "-subj", f"/CN={host.split(',')[0]}",
+                    "-addext", f"subjectAltName={names}", "-keyout", str(key), "-out", str(own)], check=True, capture_output=True)
     shared.write_bytes(own.read_bytes())
     for path in (key, own, shared):
         os.chmod(path, 0o440)
@@ -125,7 +126,7 @@ if __name__ == "__main__":
     spool, args = _take(args, "--spool")      # --spool FOLDER UID GID
     if spool:
         print(f"{'handed over' if hand_over_spool(Path(spool[0]), int(spool[1]), int(spool[2])) else 'kept'} {spool[0]}")
-    if "--tls" in args:   # --tls HOST KEY_DIR CERT_DIR, after the secret files
+    while "--tls" in args:   # --tls HOST[,OTHER_NAME...] KEY_DIR CERT_DIR, after the secret files; may be repeated
         at = args.index("--tls")
         host, key_dir, cert_dir = args[at + 1:at + 4]
         args = args[:at] + args[at + 4:]

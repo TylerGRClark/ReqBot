@@ -20,6 +20,7 @@ services:
     user: "0:0"
     entrypoint: ["python", "/app/deploy/make_secrets.py"]
     command: ["/run/reqbot-db/key", "/run/reqbot-connect/code", "/run/reqbot-db-read/key", "--tls", "reranker", "/run/reqbot-rerank-tls", "/run/reqbot-rerank-ca",
+              "--tls", "qdrant,localhost,127.0.0.1", "/run/reqbot-db-tls", "/run/reqbot-db-ca",
               "--own", "/hand-over/qdrant", "10003", "10001", "--spool", "/hand-over/wall", "10002", "10001"]
     volumes:
       - db-key:/run/reqbot-db
@@ -27,6 +28,8 @@ services:
       - connect-code:/run/reqbot-connect
       - rerank-tls:/run/reqbot-rerank-tls
       - rerank-ca:/run/reqbot-rerank-ca
+      - db-tls:/run/reqbot-db-tls
+      - db-ca:/run/reqbot-db-ca
       # The database and the PDF reader's helper run as ordinary users; this one-time job gives them their folders (and nothing else).
       - qdrant-storage:/hand-over/qdrant
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:/hand-over/wall:z
@@ -65,7 +68,8 @@ services:
       REQBOT_SEALED_WALL_DIR: "${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}"
       # Always on: the PDF is read by a separate locked-down process with none of the app's environment (the wall implies it). It is what stays in force if the wall is turned off above.
       REQBOT_SEALED_READ: "1"
-      REQBOT_QDRANT_URL: "${REQBOT_QDRANT_URL:-http://qdrant:6333}"
+      REQBOT_QDRANT_URL: "${REQBOT_QDRANT_URL:-https://qdrant:6333}"
+      REQBOT_QDRANT_CA_FILE: /run/reqbot-db-ca/cert.pem
       # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       # The key made for the bundled database (keys-init). Used only for that database.
@@ -84,6 +88,7 @@ services:
       - reqbot-config:/root/.config/reqbot
       - db-key:/run/reqbot-db:ro
       - rerank-ca:/run/reqbot-rerank-ca:ro
+      - db-ca:/run/reqbot-db-ca:ro
       # The folder the app and the wall runner hand PDFs and results through (docs/DEPLOYMENT.md, "Reading PDFs from outside"). The app never gets the Docker socket; it only shares this
       # folder. It is mounted at the SAME path on the host and in both containers, because the runner starts the sealed containers through the host's Docker and names this path to it.
       - ${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:${REQBOT_WALL_SPOOL:-/var/lib/reqbot/wall}:z
@@ -175,6 +180,7 @@ services:
       - qdrant-storage:/qdrant/storage
       # The database answers only with this install's key.
       - db-key:/run/reqbot-db:ro
+      - db-tls:/run/reqbot-db-tls:ro
       # A second key that can only read, for the AI-tool connector.
       - db-read-key:/run/reqbot-db-read:ro
     depends_on:
@@ -196,7 +202,8 @@ services:
       # The code shared with the front door: the one made by keys-init, unless you set REQBOT_CONNECT_INNER_CODE yourself.
       REQBOT_MCP_CODES: "connect-front=${REQBOT_CONNECT_INNER_CODE:-}"
       REQBOT_MCP_CODE_FILE: "connect-front=/run/reqbot-connect/code"
-      REQBOT_QDRANT_URL: "${REQBOT_QDRANT_URL:-http://qdrant:6333}"
+      REQBOT_QDRANT_URL: "${REQBOT_QDRANT_URL:-https://qdrant:6333}"
+      REQBOT_QDRANT_CA_FILE: /run/reqbot-db-ca/cert.pem
       # Only for a database that asks for a key (set REQBOT_QDRANT_URL to its address, with the port). Empty sends none.
       REQBOT_QDRANT_API_KEY: "${REQBOT_QDRANT_API_KEY:-}"
       # The read-only key made for the bundled database (keys-init): the connector can search it and cannot change it. Used only for that database.
@@ -214,6 +221,7 @@ services:
       - reqbot-config:/root/.config/reqbot:ro
       - db-read-key:/run/reqbot-db-read:ro
       - rerank-ca:/run/reqbot-rerank-ca:ro
+      - db-ca:/run/reqbot-db-ca:ro
       - connect-code:/run/reqbot-connect:ro
     depends_on:
       keys-init:
@@ -342,6 +350,8 @@ volumes:
   qdrant-storage:
   reqbot-config:
   db-key:
+  db-tls:
+  db-ca:
   db-read-key:
   mcp-log:
   rerank-tls:

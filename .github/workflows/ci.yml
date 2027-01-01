@@ -220,8 +220,10 @@ jobs:
 
       - name: Verify this install's own database key and connector code are in force
         run: |
-          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6333/collections)"
+          code="$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:6333/collections)"
           echo "database without a key: $code"; test "$code" = 401
+          plain="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:6333/collections || true)"
+          echo "database without encryption: $plain"; test "$plain" = 000
           # From inside the front door: the connector refuses a call without the generated code and accepts one with it.
           $COMPOSE exec -T connect-front sh -c '
             # the front door answers before the connector behind it has finished starting, so wait for the connector

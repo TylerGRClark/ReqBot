@@ -179,9 +179,9 @@ def _stop_recorded_child(job: dict, grace: float = TERM_GRACE_SECONDS) -> bool:
 # Reachability checks, before any work is spawned
 # ---------------------------------------------------------------------------
 
-def _get_json(url: str, timeout: float, headers: dict | None = None) -> dict:
-    if headers:  # a key must not follow a redirect to another address, which urllib would do
-        reply = requests.get(url, timeout=timeout, allow_redirects=False, headers=headers)
+def _get_json(url: str, timeout: float, headers: dict | None = None, verify: str | None = None) -> dict:
+    if headers or verify:  # a key must not follow a redirect to another address, which urllib would do; a certificate of our own needs requests too
+        reply = requests.get(url, timeout=timeout, allow_redirects=False, headers=headers, **({"verify": verify} if verify else {}))
         if reply.status_code >= 300:
             raise OSError(f"HTTP {reply.status_code}")
         return reply.json()

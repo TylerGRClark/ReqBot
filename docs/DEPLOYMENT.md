@@ -135,10 +135,24 @@ a source install sharing the database), read the key with:
 sudo podman compose exec reqbot cat /run/reqbot-db/key
 ```
 
-and send it as the `api-key` header. Updating an existing install needs no
-action. To replace a secret, stop everything (`sudo podman compose --profile
+and send it as the `api-key` header.
+
+The bundled database also answers only over TLS, with a certificate made for
+your install, so the address is `https://127.0.0.1:6333`. To check the
+certificate from the host, copy it out and point your tool at it (for a source
+install, set `REQBOT_QDRANT_CA` to that file and use `https://localhost:6333`):
+
+```bash
+sudo podman compose exec -T reqbot cat /run/reqbot-db-ca/cert.pem > reqbot-db.pem
+```
+
+**Updating an existing install:** rebuild as usual (`up -d --build`). The one
+change to make is in anything of your own that calls port 6333: switch it from
+`http` to `https`. To replace a secret, stop everything (`sudo podman compose --profile
 connect down`), remove its volume (`sudo podman volume ls` shows the name ending
-in `db-key`, `db-read-key` or `connect-code`) and start again. `db-read-key` is a
+in `db-key`, `db-read-key` or `connect-code`; for the database certificate, remove
+both `db-tls` and `db-ca`) and start again. The certificate renews itself at a
+start within 90 days of running out. `db-read-key` is a
 second database key that can only read; the AI-tool connector gets that one. The stored documents are not
 affected. A database you run elsewhere keeps using `REQBOT_QDRANT_API_KEY`.
 
