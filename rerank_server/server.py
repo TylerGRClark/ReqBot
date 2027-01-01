@@ -20,6 +20,7 @@ background thread, extra endpoint, and caller-side wiring it would take.
 """
 import json
 import os
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +31,9 @@ PORT = int(os.environ.get("RERANK_PORT", "8732"))
 IDLE_SECONDS = float(os.environ.get("RERANK_IDLE_SECONDS", "900"))  # 0 = never unload
 MAX_LENGTH = 256
 BATCH = 16
+# With both set, the service answers only over TLS. The Compose example sets them to the certificate made for each install.
+TLS_CERT = os.environ.get("RERANK_TLS_CERT", "").strip()
+TLS_KEY = os.environ.get("RERANK_TLS_KEY", "").strip()
 
 _lock = threading.RLock()  # re-entrant: score() holds it across load + busy-mark
 _tokenizer = None
@@ -150,6 +154,8 @@ def score(query: str, texts: list[str]) -> list[float]:
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 60   # a caller that connects and says nothing does not hold a thread for ever
+
     def log_message(self, fmt, *args):
         pass
 
@@ -180,8 +186,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def make_server(address: tuple[str, int], cert: str = "", key: str = "") -> ThreadingHTTPServer:
+    """The HTTP server, wrapped in TLS when a certificate and key are given. One without the other is a mistake, not a reason to serve in the clear."""
+    if bool(cert) != bool(key):
+        raise SystemExit("Set both RERANK_TLS_CERT and RERANK_TLS_KEY, or neither.")
+    server = ThreadingHTTPServer(address, Handler)
+    if cert:
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.load_cert_chain(cert, key)
+        # The handshake happens on the first read, in the request's own thread, so a slow caller does not stall the others.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    return server
+
+
 if __name__ == "__main__":
     threading.Thread(target=_unload_if_idle, daemon=True).start()
-    print(f"listening on {HOST}:{PORT} (idle unload: "
+    server = make_server((HOST, PORT), TLS_CERT, TLS_KEY)
+    if not TLS_CERT:
+        print("WARNING: no certificate set, so questions and passages arrive unencrypted (see docs/DEPLOYMENT.md)", flush=True)
+    print(f"listening on {HOST}:{PORT}, {'TLS' if TLS_CERT else 'plain HTTP'} (idle unload: "
           f"{'disabled' if IDLE_SECONDS <= 0 else f'{IDLE_SECONDS:.0f}s'})", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    server.serve_forever()
